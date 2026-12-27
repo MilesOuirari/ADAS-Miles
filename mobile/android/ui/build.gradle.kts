@@ -10,7 +10,17 @@ android {
     defaultConfig { minSdk = 26 }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.maxHeapSize = "2g"
+            // Real text and shadows in the pictures.
+            it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            // -Pscreens=<folder> also writes every picture that the tests look at.
+            providers.gradleProperty("only").orNull?.let { shots -> it.systemProperty("miles.only", shots) }
+            providers.gradleProperty("screens").orNull?.let { folder -> it.systemProperty("miles.screens", folder); it.outputs.dir(folder) }
+        }
+    }
 }
 dependencies {
     api(project(":contracts"))
@@ -33,5 +43,6 @@ dependencies {
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.compose.test)
+    testImplementation(libs.coroutines.test)
     testImplementation(libs.androidx.test.junit)
 }

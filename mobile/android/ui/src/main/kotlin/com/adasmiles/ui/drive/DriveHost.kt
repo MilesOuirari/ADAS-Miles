@@ -1,0 +1,105 @@
+package com.adasmiles.ui.drive
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.adasmiles.contracts.DrivePhase
+import com.adasmiles.contracts.ProFeature
+import com.adasmiles.contracts.ViewMode
+import com.adasmiles.ui.Covered
+import com.adasmiles.ui.R
+import com.adasmiles.ui.Scene
+import com.adasmiles.ui.SceneLook
+import com.adasmiles.ui.UiDeps
+import com.adasmiles.ui.format
+import com.adasmiles.ui.milesModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Everything that is shown while a drive or the demo runs. */
+@Composable
+fun DriveHost(deps: UiDeps, night: Boolean, small: Boolean, destination: String? = null, onDestinationTaken: () -> Unit = {}) {
+    val state by deps.drive.state.collectAsStateWithLifecycle()
+    val settings by deps.settings.settings.collectAsStateWithLifecycle()
+    val pro by deps.pro.status.collectAsStateWithLifecycle()
+    val car by deps.cars.active.collectAsStateWithLifecycle()
+    val format = format
+    val maker = remember { DriveUiMaker() }
+    val ui = remember(state, settings, pro, car, format) { maker.make(state, settings, pro, car, format) }
+
+    DisposableEffect(Unit) {
+        deps.system.keepScreenOn(true)
+        onDispose { deps.system.keepScreenOn(false) }
+    }
+
+    val shape by deps.views.cameraShape.collectAsStateWithLifecycle()
+    val picture: @Composable (Covered, Modifier) -> Unit = { covered, modifier ->
+        if (settings.view == ViewMode.CAMERA && !small && !ui.demo) CameraScreen(state.reading?.roadUsers.orEmpty(), shape, { deps.views.CameraPicture(it) }, covered, modifier)
+        else deps.views.Scene(
+            Scene.Live,
+            SceneLook(if (settings.view == ViewMode.CAMERA) ViewMode.CHASE else settings.view, night, car.paint, simple = small || settings.powerSaving, covered = covered), modifier,
+        )
+    }
+    if (small) { SmallScreen(ui, picture); return }
+
+    val model = milesModel { DriveViewModel(deps, it) }
+    val panel by model.panel.collectAsStateWithLifecycle()
+    val refused by model.refused.collectAsStateWithLifecycle()
+    LaunchedEffect(destination, state.phase) {
+        // Android lets the drive use camera and GPS in the background only if it began while the app was on the screen.
+        if (destination != null && state.phase == DrivePhase.DRIVING) { onDestinationTaken(); model.navigateTo(destination) }
+    }
+    // Back does not end a drive by mistake; the button does it on purpose.
+    BackHandler { if (panel != DrivePanel.NONE) model.close() }
+
+    when (panel) {
+        DrivePanel.DESTINATION -> {
+            val places by model.destinations.collectAsStateWithLifecycle()
+            UnderAlert(ui) { DestinationPanel(places, typing = ui.standing || ui.demo, noMapApp = refused == DriveViewModel.Refusal.NO_MAP_APP, model::navigateTo, model::close) }
+        }
+        DrivePanel.HEAD_UP_HELP -> {
+            val scope = rememberCoroutineScope()
+            UnderAlert(ui) { HeadUpHelp(settings.headUpFlipped, { on -> scope.launch { deps.settings.update { it.copy(headUpFlipped = on) } } }, { model.open(DrivePanel.HEAD_UP, ui.standing) }, model::close) }
+        }
+        DrivePanel.HEAD_UP -> {
+            DisposableEffect(settings.headUpBrightness) {
+                deps.system.setBrightness(settings.headUpBrightness)
+                onDispose { deps.system.setBrightness(null) }
+            }
+            HeadUpScreen(ui, settings.headUpFlipped, model::close)
+        }
+        DrivePanel.NONE -> {
+            val clock by produceState(format.clock(deps.now()), format) {
+                while (true) { value = format.clock(deps.now()); delay(1000) }
+            }
+            DriveScreen(
+                ui, if (ui.demo && settings.view == ViewMode.CAMERA) ViewMode.CHASE else settings.view, clock,
+                DriveActions(
+                    end = model::end, nextView = model::nextView, destination = { model.open(DrivePanel.DESTINATION, ui.standing) },
+                    headUp = if (pro.has(ProFeature.HEAD_UP)) ({ model.open(DrivePanel.HEAD_UP_HELP, ui.standing) }) else null,
+                    incident = if (settings.incidentVideo && !ui.demo) model::saveIncident else null,
+                ),
+                notice = if (refused == DriveViewModel.Refusal.NOT_WHILE_DRIVING) stringResource(R.string.drive_not_moving) else null,
+                onNoticeSeen = model::refusalSeen,
+                extra = if (settings.view == ViewMode.CAMERA && !ui.demo) ({ s -> CameraTools(state.reading, settings.showDiagnostics, model::recalibrate, s) }) else null,
+                picture = picture,
+            )
+        }
+    }
+}
+
+/** A page over the road picture never hides a critical warning. */
+@Composable
+private fun UnderAlert(ui: DriveUi, page: @Composable () -> Unit) = BoxWithConstraints {
+    page()
+    (ui.message as? Message.Critical)?.let { AlarmLight(); CriticalAlert(it.kind, DriveScale.of(maxWidth, maxHeight)) }
+}
