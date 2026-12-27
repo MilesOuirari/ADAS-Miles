@@ -3,113 +3,38 @@
 
 /**
  * @file EnvironmentModelSWC.hpp
- * @brief Realistic traffic simulation using IDM + MOBIL models.
+ * @brief The world around the ego vehicle: road, installations and traffic.
  *
- * Core physics:
- *   - IDM (Intelligent Driver Model) for car-following
- *   - MOBIL for lane-change decision making
- *   - Persistent traffic zone management
- *   - All internal units in SI (meters, m/s)
+ * Main-road vehicles follow the Intelligent Driver Model, change lanes by the
+ * MOBIL rule and treat the ego vehicle like any other vehicle. A collision-free
+ * speed bound (traffic::safeAccel) sits on top of every driver decision.
+ *
+ * Integration is semi-implicit, so the published velocities are exactly the
+ * displacement of the last cycle divided by its duration.
  */
 
 #include "core/ComponentBase.hpp"
 #include "core/Port.hpp"
 #include "data/DataModels.hpp"
+#include "world/RoadModel.hpp"
+#include "world/TrafficCrossing.hpp"
+#include "world/TrafficModel.hpp"
+#include "world/TrafficPedestrians.hpp"
+#include "world/TrafficRoute.hpp"
 #include <vector>
-#include <cmath>
-#include <cstdlib>
-#include <algorithm>
 
 namespace adas {
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  Road Geometry Constants
-// ═══════════════════════════════════════════════════════════════════════════
-
-constexpr float32 kLaneWidth      = 3.5f;   ///< Meters per lane
-constexpr int     kNumLanes       = 4;
-/// 4 lanes on 14m road (from -7 to +7):
-///   Lane 0 (far left):  -5.25
-///   Lane 1 (center-L):  -1.75
-///   Lane 2 (center-R):   1.75   ← ego default (keep-right)
-///   Lane 3 (far right):  5.25
-constexpr float32 kLaneCenter[4]  = { -5.25f, -1.75f, 1.75f, 5.25f };
-constexpr int     kEgoDefaultLane = 2;  ///< Ego stays on right side
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  Traffic Agent — the fundamental simulated vehicle
-// ═══════════════════════════════════════════════════════════════════════════
-
-struct TrafficAgent {
-    int     id          = 0;
-
-    // --- Position (absolute world coordinates, meters) ---
-    float32 world_x     = 0.0f;   ///< Lateral position
-    float32 world_y     = 0.0f;   ///< Longitudinal position (forward)
-
-    // --- Dynamics (all in m/s) ---
-    float32 speed       = 0.0f;   ///< Current speed (m/s)
-    float32 desired_speed = 0.0f; ///< Free-flow target speed (m/s)
-
-    // --- IDM parameters (per-agent for realism) ---
-    float32 idm_s0      = 2.0f;   ///< Minimum gap (m)
-    float32 idm_T       = 1.5f;   ///< Desired time headway (s)
-    float32 idm_a       = 1.4f;   ///< Maximum acceleration (m/s²)
-    float32 idm_b       = 2.0f;   ///< Comfortable deceleration (m/s²)
-    static constexpr float32 IDM_DELTA = 4.0f; ///< Acceleration exponent
-
-    // --- Lane state ---
-    int     lane        = kEgoDefaultLane;  ///< Current lane index (0-3)
-    int     target_lane = kEgoDefaultLane;  ///< Lane being merged into
-    float32 lane_change_progress = 0.0f;    ///< 0.0 = start, 1.0 = complete
-    boolean is_changing_lane = false;
-
-    // --- Vehicle type ---
-    int     class_id    = 0;   ///< 0=Car, 1=Bus, 2=Truck, 3=Bike, 4=Pedestrian
-    float32 length      = 4.5f;
-
-    // ─── IDM: Compute acceleration given gap and leader speed ───────────
-    float32 idmAcceleration(float32 gap, float32 leader_speed) const {
-        // Free-road term: want to reach desired_speed
-        float32 v_ratio = speed / std::max(desired_speed, 0.1f);
-        float32 free_road = 1.0f - std::pow(v_ratio, IDM_DELTA);
-
-        // Interaction term: want to maintain safe distance
-        float32 delta_v = speed - leader_speed;
-        float32 s_star = idm_s0
-                       + std::max(0.0f, speed * idm_T + (speed * delta_v) / (2.0f * std::sqrt(idm_a * idm_b)));
-        float32 interaction = (gap > 0.1f) ? std::pow(s_star / gap, 2.0f) : 1.0f;
-
-        return idm_a * (free_road - interaction);
-    }
-
-    // ─── Get current world_x based on lane and transition ──────────────
-    float32 effectiveX() const {
-        int l = std::clamp(lane, 0, kNumLanes - 1);
-        if (!is_changing_lane) return kLaneCenter[l];
-        int tl = std::clamp(target_lane, 0, kNumLanes - 1);
-        float32 t = lane_change_progress;
-        float32 smooth = t * t * (3.0f - 2.0f * t);
-        return kLaneCenter[l] + (kLaneCenter[tl] - kLaneCenter[l]) * smooth;
-    }
-};
 
 class EnvironmentModelSWC : public ComponentBase {
 public:
     EnvironmentModelSWC();
 
     // ─── Ports ─────────────────────────────────────────────────────────
+    SenderPort<RoadGeometry>     port_road_geometry;
+    SenderPort<RoadFeatures>     port_road_features;
     SenderPort<ObjectList>       port_object_list;
-    SenderPort<LaneNetwork>      port_lane_network;
-    SenderPort<TrafficSignList>  port_traffic_signs;
     ReceiverPort<EgoState>       port_ego_state;
     ReceiverPort<ScenarioConfig> port_scenario_config;
-
-    // ─── Public accessors for Planner ──────────────────────────────────
-    const std::vector<TrafficAgent>& agents() const { return agents_; }
-    TrafficLightState lightState() const { return light_state_; }
-    float32 stopLineY() const { return stop_line_y_; }
-    const ScenarioConfig& getScenarioConfig() { return port_scenario_config.read(); }
 
 protected:
     bool onInit() override;
@@ -118,47 +43,118 @@ protected:
     void onShutdown() override;
 
 private:
-    std::vector<TrafficAgent> agents_;
-    int next_id_ = 1;
-
-    // Traffic light
-    float32 stop_line_y_  = 500.0f;
-    float32 light_timer_  = 0.0f;
-    TrafficLightState light_state_ = TrafficLightState::GREEN;
-
-    // Scenario tracking
-    float32 scenario_timer_ = 0.0f;
-    ScenarioType last_scenario_ = ScenarioType::HIGHWAY_CRUISE;
-    boolean scenario_initialized_ = false;
-    int spawn_timer_ = 0;   ///< Counter for continuous horizon spawning
-
-    // ─── Core simulation steps ─────────────────────────────────────────
-    void updateTrafficLights(float32 dt);
-    void updateIDM(float32 dt, float32 ego_y, float32 ego_x);
-    void updateLaneChanges(float32 dt);
-    void cleanupAndSpawn(float32 ego_y, float32 speed_limit_mps);
-    void applyScenarioModifiers(const ScenarioConfig& cfg, float32 ego_y, float32 dt);
-
-    // ─── Spawning ──────────────────────────────────────────────────────
-    TrafficAgent spawnAgent(float32 y_pos, float32 speed_limit_mps);
-    void ensureMinimumTraffic(float32 ego_y, float32 speed_limit_mps, int target_count);
-
-    // ─── Leader finding ────────────────────────────────────────────────
-    struct LeaderInfo {
-        float32 gap    = 999.0f;
-        float32 speed  = 30.0f;   ///< m/s
-        boolean found  = false;
+    /// Vehicles that play a part in the scenario instead of driving freely.
+    enum class Role : uint8 {
+        FREE,
+        LEAD,      ///< Drives ahead of the ego, will brake
+        BRAKING,   ///< Emergency braking to a standstill, then standing
+        ESCORT,    ///< Stays alongside the ego
+        SLOW       ///< The obstacle to overtake
     };
-    LeaderInfo findLeader(const TrafficAgent& agent, float32 ego_y, float32 ego_speed) const;
 
-    // ─── MOBIL lane change logic ───────────────────────────────────────
-    boolean shouldChangeLane(const TrafficAgent& agent, int new_lane,
-                             float32 ego_y, float32 ego_speed) const;
+    struct Vehicle {
+        uint32      id       = 0;
+        ObjectClass class_id = ObjectClass::CAR;
+        uint32      variant  = 0;
+        float32     length = 4.5f, width = 1.85f, height = 1.5f;
+        traffic::Driver driver;
 
-    // ─── Output builders ───────────────────────────────────────────────
-    void buildObjectList(float32 ego_y, float32 ego_x, float32 curve_val);
-    void buildLaneNetwork(float32 ego_y, float32 ego_x, float32 curve_val);
-    void buildTrafficSigns();
+        float32 s = 0.0f, d = 0.0f;
+        float32 speed = 0.0f, accel = 0.0f, lateral_speed = 0.0f, yaw = 0.0f;
+        float32 next_accel  = 0.0f;          ///< Decided for the current cycle, not applied yet [m/s²]
+        boolean brake_light = false;
+
+        int     lane = 0, target_lane = 0;   ///< Differ while moving across
+        float32 progress = 0.0f;             ///< Of the lane change, 0 → 1
+        float32 from_d = 0.0f, to_d = 0.0f;
+        int     wanted_lane   = -1;          ///< Signalling, not moving yet
+        float32 signal_time   = 0.0f;        ///< Until the wheel is turned [s]
+        float32 cooldown      = 0.0f;        ///< Until the next lane change is considered [s]
+        float32 next_decision = 0.0f;        ///< [s]
+
+        float32 ramp_start = 0.0f, ramp_end = 0.0f;   ///< Valid while lane == kRampLane
+
+        Role    role      = Role::FREE;
+        float32 escort_y  = 0.0f;            ///< ESCORT: position relative to the ego [m]
+
+        boolean changing() const { return lane != target_lane; }
+        float32 front() const { return s + 0.5f * length; }
+        float32 rear()  const { return s - 0.5f * length; }
+    };
+
+    struct LaneChange {
+        boolean safe      = false;
+        float32 incentive = 0.0f;            ///< MOBIL: own gain + politeness * others' gain [m/s²]
+    };
+
+    // ─── Run control ───────────────────────────────────────────────────
+    void startRun(const ScenarioConfig& cfg, const EgoState& ego);
+    void advance(const EgoState& ego, float32 dt);
+    void publish(const EgoState& ego);
+
+    // ─── Perception: who occupies which lane ───────────────────────────
+    void observe(const EgoState& ego);
+    traffic::Body        bodyOf(const Vehicle& v) const;
+    const traffic::Body* leaderIn(int lane, const traffic::Body& me) const;
+    const traffic::Body* followerIn(int lane, const traffic::Body& me) const;
+    const traffic::Body& egoBody() const { return bodies_.front(); }
+
+    // ─── Longitudinal behaviour ────────────────────────────────────────
+    float32 desiredSpeed(const Vehicle& v) const;
+    float32 jamSpeed(float32 s, int lane) const;
+    float32 acceleration(const Vehicle& v, const traffic::Body& me, float32 dt) const;
+
+    // ─── Lane changes ──────────────────────────────────────────────────
+    void       considerLaneChange(Vehicle& v, float32 dt);
+    void       considerMerge(Vehicle& v);
+    LaneChange assess(const Vehicle& v, int target, float32 own_decel, float32 follower_decel) const;
+    boolean    laneChangeAllowedHere(const Vehicle& v, int target) const;
+    void       beginLaneChange(Vehicle& v, int target);
+    void       moveLaterally(Vehicle& v, float32 dt);
+
+    // ─── Population ────────────────────────────────────────────────────
+    Vehicle makeVehicle(ObjectClass class_id);
+    Vehicle makeRandomVehicle();
+    void    setLane(Vehicle& v, int lane);
+    boolean placementOk(const Vehicle& v, float32 comfort) const;
+    boolean add(Vehicle v, float32 comfort);
+    size_t  objectCount() const;
+    void    populate();
+    void    populateJam();
+    void    replenish(float32 dt);
+    void    replenishJam();
+    void    removeDistant();
+    void    updateRamps(float32 dt);
+    boolean addRampVehicle(const traffic::Ramp& ramp, float32 s, float32 speed);
+
+    // ─── Scenario direction ────────────────────────────────────────────
+    void     stageEmergencyBrake();
+    void     directEmergencyBrake(float32 dt);
+    void     directSlowVehicle(float32 dt);
+    void     recruitEscorts();
+    void     releaseActors();
+    Vehicle* find(uint32 id);
+
+    RoadModel               road_;
+    traffic::Route          route_;
+    traffic::CrossTraffic   cross_traffic_;
+    traffic::Pedestrians    pedestrians_;
+    traffic::Rng            rng_;
+
+    ScenarioConfig             cfg_;
+    std::vector<Vehicle>       vehicles_;
+    std::vector<traffic::Body> bodies_;          ///< [0] = ego, [i + 1] = vehicles_[i]
+    traffic::Driver            ego_driver_;      ///< What others assume about the ego's driver
+
+    uint32  run_id_        = 0;
+    uint32  next_id_       = 1;
+    float32 time_          = 0.0f;               ///< Seconds since the run started
+    size_t  wanted_count_  = 0;                  ///< Main-road vehicles to maintain
+    float32 next_spawn_    = 0.0f;               ///< [s]
+
+    uint32  actor_id_      = 0;                  ///< Lead or slow vehicle of the current event
+    float32 event_timer_   = 0.0f;               ///< Meaning depends on the scenario [s]
+    float32 stand_time_    = 0.0f;               ///< [s]
 };
 
 } // namespace adas

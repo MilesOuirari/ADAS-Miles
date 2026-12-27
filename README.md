@@ -1,129 +1,113 @@
 # ADAS-Miles
 
-A real-time autonomous driving simulator written in C++17. The project implements a full ADAS stack — traffic simulation, trajectory planning, and OpenGL-based HMI visualization — structured around an AUTOSAR-inspired Software Component (SWC) architecture. The goal was to build something that closely mirrors how production ADAS ECU software is organized, not just a graphics demo.
+A real-time autonomous driving simulator in C++17 and OpenGL 3.3. A simulated car drives itself through eight traffic scenarios: it follows, overtakes, stops for lights and pedestrians, and brakes in an emergency. The software is split into components that talk over typed, AUTOSAR-style ports.
 
----
+![Eight scenarios](docs/scenarios.jpg)
+
+## Build and run
+
+Needs CMake 3.16+, a C++17 compiler, OpenGL 3.3, GLFW 3, GLEW and GLM.
+
+```bash
+# Debian / Ubuntu
+sudo apt install cmake g++ libglfw3-dev libglew-dev libglm-dev libgl1-mesa-dev
+
+cmake -S . -B build
+cmake --build build -j
+./build/adas_miles
+```
+
+It can be started from any directory. If you move the binary, set `ADAS_ASSETS` to the path of the `assets` folder.
+
+| Key | Action | Key | Action |
+|-----|--------|-----|--------|
+| `1` – `8` | Pick a scenario | `Space` | Auto-cycle on/off |
+| `N` / `→` | Next scenario | `R` | Restart scenario |
+| `P` / `←` | Previous scenario | `C` | Camera: chase, bird's eye, driver |
+| `Esc` | Quit | | |
+
+```
+--scenario N        start with scenario N (1-8) and stay on it
+--seed N            random seed; the same seed gives the same traffic
+--camera MODE       chase | top | driver
+--size WxH          window size, default 1280x720
+--screenshot FILE   write one PNG and exit
+--at SECONDS        simulated time of the screenshot, default 10
+```
+
+## Scenarios
+
+| # | Name | What happens |
+|---|------|--------------|
+| 1 | Highway cruise | Light traffic on sweeping bends |
+| 2 | City driving | Dense traffic between signalled junctions |
+| 3 | Emergency brake | The car ahead brakes to a standstill, both neighbouring lanes are taken |
+| 4 | Lane change | A slow truck blocks the lane |
+| 5 | Traffic jam | Stop-and-go waves |
+| 6 | Pedestrian crossing | People step onto zebra crossings |
+| 7 | Intersection | Red light with crossing traffic |
+| 8 | Highway merge | Vehicles join from an on-ramp |
 
 ## Architecture
 
-The system is split into five Software Components that communicate exclusively through a typed SignalBus, which acts as a Runtime Environment (RTE) analog. Each SWC inherits from `ComponentBase` and goes through a defined lifecycle (CREATED → INITIALIZED → CONFIGURED → RUNNING → SHUTDOWN). The Application orchestrator steps them in dependency order at ~60 Hz.
+Each component derives from `ComponentBase` and has a fixed lifecycle (created, initialised, configured, running, shut down). Components never call each other. They exchange signals through `SenderPort<T>` / `ReceiverPort<T>`, connected on a `SignalBus` that checks the types.
 
 ```
-ScenarioSWC  →  EnvironmentModelSWC  →  PlannerSWC  →  RenderingSWC  →  HudSWC
-     |                  |                    |               |
-     └──────────────────┴────────────────────┴───────────────┘
-                         SignalBus (RTE)
+ScenarioSWC ─► EgoVehicleSWC ─► EnvironmentModelSWC ─► PlannerSWC ─► HudSWC ─► RenderingSWC
+                    ▲                                      │
+                    └────── ControlCommand (E2E) ──────────┘
 ```
 
-Inter-component communication uses typed `SenderPort<T>` / `ReceiverPort<T>` pairs backed by `SignalSlot<T>`, with atomic update flags for last-is-best semantics. Signal identifiers follow the `"ComponentName/SignalName"` convention. Type safety is enforced at runtime via `std::any` + `std::type_index`.
+| Component | Responsibility |
+|-----------|----------------|
+| `ScenarioSWC` | Active scenario, auto-cycle, random seed |
+| `EgoVehicleSWC` | Vehicle dynamics, actuator limits, safe stop |
+| `EnvironmentModelSWC` | Road, traffic, pedestrians, signals |
+| `PlannerSWC` | Speed, lane changes, emergency braking |
+| `HudSWC` | What the driver is told |
+| `RenderingSWC` | Draws the world and the instruments |
 
-Platform types (`uint8`, `float32`, `E_OK`, etc.) mirror the AUTOSAR SWS_Platform specification to keep the codebase portable and industry-readable.
+The first five form the `Simulation` class, which contains no OpenGL. It advances in fixed steps of 1/60 s, and the renderer extrapolates between steps, so speed does not depend on the frame rate. The signals and their units are defined in `include/data/DataModels.hpp`.
 
----
+**Coordinates.** Everything is expressed along the road: `s` is the distance driven, `d` the lateral offset, positive to the right. `RoadGeometry` maps this onto the curved road.
 
-## Traffic Simulation (EnvironmentModelSWC)
+## How it drives
 
-The environment model runs a continuous multi-agent traffic simulation on a 4-lane highway (3.5 m per lane):
+- **Following.** Speed is set by the real bumper-to-bumper gap to whatever limits it: the vehicle ahead, one cutting in, a red light, an occupied crossing or a bend.
+- **Lane changes.** Only for a clear benefit, with a keep-right rule. The whole manoeuvre is checked against vehicles ahead, alongside and approaching from behind. The car signals first, and backs out if the gap closes early enough.
+- **Emergency braking.** Runs independently of the comfort logic, triggered by required deceleration and time to collision. It can use the full 9 m/s².
+- **Yellow lights.** The car stops if it can do so comfortably, otherwise it clears the junction.
 
-**Longitudinal control — IDM (Intelligent Driver Model)**
+Other vehicles use the Intelligent Driver Model for following and MOBIL for lane changes, with individual driver parameters.
 
-Each traffic agent computes its acceleration using:
+## Protected control path
 
-```
-a = a_max * (1 - (v / v_desired)^4 - (s_star / gap)^2)
-```
+The control command from planner to vehicle travels in a `SafePacket` with a CRC-8 (SAE J1850) and a 4-bit sequence counter. Corrupt, repeated or out-of-sequence commands are never executed. After more than six missed cycles, about 100 ms, the vehicle ignores the planner and brakes to a standstill in its lane.
 
-where `s_star` is the desired following distance as a function of speed and approach rate. This produces smooth, realistic braking and acceleration without scripted behavior.
+This follows the idea of the AUTOSAR E2E profiles. It is a demonstration, not a certified implementation.
 
-**Lane changes — MOBIL**
-
-Agents evaluate lane-change decisions using incentive/safety trade-offs: a move is accepted when the acceleration gain exceeds a politeness threshold and the resulting gap to any rear vehicle stays within a safety margin.
-
-**Traffic flow**
-
-Vehicles spawn 200–300 m ahead of the ego and are removed 300 m behind it, creating an infinite road. A traffic light state machine (GREEN 15 s → YELLOW 3 s → RED 12 s) gates traffic at intersections. Eight predefined scenarios (highway cruise, urban congestion, emergency braking, lane change, traffic jam, pedestrian crossing, intersection, highway merge) are cycled automatically or triggered via keyboard.
-
----
-
-## Planner (PlannerSWC)
-
-The planner generates up to three trajectory candidates — Keep Lane, Lane Change Left, Lane Change Right — over a 4-second horizon (0.1 s timestep) and selects the minimum-cost option.
-
-**Cost function**
-
-| Term | Weight | Description |
-|------|--------|-------------|
-| Collision | 99999 | Hard rejection of any trajectory with predicted overlap |
-| Efficiency | 1.0 | Penalizes delta from speed limit |
-| Comfort | 10.0 | Penalizes lateral deviation |
-| Lane discipline | 2.0 / 10.0 | Discourages leftmost lanes (keep-right rule) |
-
-**Safety checks**
-
-- Blind-spot TTC: For any rear vehicle within 60 m, relative speed is computed and the candidate is rejected if TTC < 3.5 s.
-- Cut-in prediction: Vehicles within 2 m of the target lane boundary are treated as already-present obstacles before they fully merge.
-- Curve speed adaptation: Target speed is reduced proportionally to road curvature.
-
-The winning trajectory's target lane and speed are applied to the ego vehicle each frame via a P-controller (lateral) and ACC logic (longitudinal).
-
----
-
-## Safety Layer (E2E Protection)
-
-Critical signals are wrapped in `SafePacket<T>` carrying a 4-bit sequence counter and a CRC-8-SAE J1850 checksum (polynomial 0x1D, initial 0xFF, final XOR 0xFF). The `E2EChecker` validates each incoming frame and rejects messages with a CRC mismatch or a non-sequential counter.
-
-Unit tests in `tests/test_e2e.cpp` cover: deterministic CRC, data-sensitivity, first-message acceptance, sequential acceptance, CRC rejection, counter-jump rejection, and reset behavior. The port/signal-bus layer has its own test suite in `tests/test_signal_bus.cpp` (6 tests including one-to-many routing and type-mismatch handling).
-
----
-
-## Visualization (RenderingSWC + HudSWC)
-
-The renderer reads published signals from the bus and drives an OpenGL 3.3 scene:
-
-- Ego-centric chase camera with smooth vertical/longitudinal interpolation and a 5 m look-ahead offset
-- Procedural 3D meshes for car, bus, truck, bike, pedestrian, sign posts, road surface, dashed/solid lane markings, path ribbon, and bounding boxes
-- Custom GLSL shaders for geometry, glass HUD panels, road surface, traffic signs, and trajectory path
-- HUD overlay: current speed, speed limit, autopilot status, object class labels, trajectory ribbon, traffic sign icons
-- Texture atlas generated by Python scripts (PIL) for labels, traffic signs, maneuver arrows, and scenario names
-
----
-
-## Build
-
-**Dependencies:** CMake 3.16+, GCC/Clang with C++17, OpenGL 3.3, GLFW3, GLEW, GLM
+## Tests
 
 ```bash
-mkdir build && cd build
-cmake ..
-make -j$(nproc)
+ctest --test-dir build --output-on-failure -j4
 ```
 
-**Targets**
+| Test | Covers |
+|------|--------|
+| `test_signal_bus`, `test_e2e`, `test_road` | Ports, protection, road geometry |
+| `test_environment` | Traffic behaviour in every scenario |
+| `test_planner` | Planner and vehicle in staged situations |
+| `test_closed_loop` | The complete system: no contact, no red light run, limits kept, every scenario does what its name says |
 
-| Target | Description |
-|--------|-------------|
-| `adas_miles` | Main binary (SWC architecture) |
-| `adas_miles_legacy` | Monolithic version (earlier iteration) |
-| `test_signal_bus` | Port and bus unit tests |
-| `test_e2e` | E2E protection unit tests |
+`./build/test_closed_loop 50 120` runs 50 seeds of 120 s per scenario. To build only the simulation and its tests, without OpenGL, use `-DADAS_BUILD_APP=OFF`.
 
-```bash
-./adas_miles          # run the simulator
-./test_signal_bus     # run port/bus tests
-./test_e2e            # run safety layer tests
-```
+## Legacy version
 
----
+`adas_miles_legacy` is the original monolithic program, kept for reference. Start it from the repository root. Skip it with `-DADAS_BUILD_LEGACY=OFF`.
 
-## Controls
+## Third-party
 
-| Key | Action |
-|-----|--------|
-| Space | Toggle auto-scenario cycling |
-| 1 – 8 | Jump to specific scenario |
-| N / Right | Next scenario |
-| P / Left | Previous scenario |
-| ESC | Exit |
+[Kenney Car Kit](https://www.kenney.nl) (CC0) · [Inter](https://rsms.me/inter/) (SIL OFL 1.1, `assets/fonts/OFL.txt`) · [stb](https://github.com/nothings/stb) (public domain / MIT) · [tinyobjloader](https://github.com/tinyobjloader/tinyobjloader) (MIT)
 
 ---
 

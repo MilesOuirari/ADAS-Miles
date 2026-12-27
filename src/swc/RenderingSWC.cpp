@@ -1,121 +1,81 @@
 #include "swc/RenderingSWC.hpp"
+#include "render/HudRenderer.hpp"
+#include "render/WorldRenderer.hpp"
 
-// Pull in the actual HMI Scene (still header-only — GPU utility code)
-#include "hmi/Scene.hpp"
-#include "hmi/MeshGenerators.hpp"
-
+#include <GL/glew.h>
+#define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
-#include <cmath>
 
 namespace adas {
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  Construction
-// ═══════════════════════════════════════════════════════════════════════════
 
 RenderingSWC::RenderingSWC(GLFWwindow* window)
     : ComponentBase("RenderingSWC"), window_(window) {}
 
-RenderingSWC::~RenderingSWC() {
-    delete scene_;
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  Lifecycle
-// ═══════════════════════════════════════════════════════════════════════════
+RenderingSWC::~RenderingSWC() = default;
 
 bool RenderingSWC::onInit() {
-    scene_ = new hmi::Scene();
-    scene_->init();
-    log_.info("OpenGL Scene initialized");
-    return true;
+    world_ = std::make_unique<render::WorldRenderer>();
+    hud_   = std::make_unique<render::HudRenderer>();
+    return world_->init() && hud_->init();
 }
 
 bool RenderingSWC::onConfigure() {
-    return scene_ != nullptr;
+    return port_scenario_config.isConnected() && port_ego_state.isConnected() &&
+           port_road_geometry.isConnected() && port_road_features.isConnected() &&
+           port_object_list.isConnected() && port_best_trajectory.isConnected() &&
+           port_hud_state.isConnected();
+}
+
+void RenderingSWC::cycleCamera() {
+    const int next = (static_cast<int>(camera_) + 1) % static_cast<int>(render::CameraMode::COUNT);
+    camera_ = static_cast<render::CameraMode>(next);
 }
 
 void RenderingSWC::onStep(float dt) {
-    sim_time_ += dt;
+    frame_.scenario   = port_scenario_config.read();
+    frame_.ego        = port_ego_state.read();
+    frame_.road       = port_road_geometry.read();
+    frame_.features   = port_road_features.read();
+    frame_.objects    = port_object_list.read();
+    frame_.trajectory = port_best_trajectory.read();
+    frame_.hud        = port_hud_state.read();
 
-    // --- Read inputs from ports ---
-    const auto& ego   = port_ego_state.read();
-    const auto& objs  = port_object_list.read();
-    const auto& lanes = port_lane_network.read();
-    const auto& signs = port_traffic_signs.read();
-    const auto& traj  = port_best_trajectory.read();
-    const auto& cfg   = port_scenario_config.read();
-
-    // --- Convert new DataModels to legacy hud:: types for Scene ---
-    // (Scene still uses the old hud:: types internally)
-    adas::hud::EgoState legacy_ego;
-    legacy_ego.speed_kph        = ego.speed_kph;
-    legacy_ego.speed_limit      = ego.speed_limit;
-    legacy_ego.autopilot_engaged = ego.autopilot_engaged;
-    legacy_ego.scenario_index   = ego.scenario_index;
-    legacy_ego.world_y          = ego.world_y;
-    legacy_ego.lane_x           = ego.lane_x;
-
-    adas::hud::ObjectList legacy_objs;
-    legacy_objs.count = objs.count;
-    legacy_objs.is_valid = objs.is_valid;
-    for (size_t i = 0; i < objs.count && i < adas::hud::kMaxObjects; ++i) {
-        legacy_objs.objects[i] = {
-            objs.objects[i].x, objs.objects[i].y,
-            objs.objects[i].width, objs.objects[i].height,
-            objs.objects[i].class_id, objs.objects[i].yaw
-        };
+    // ─── Bring everything that moves to the display time ───────────────
+    const float32 lead   = extrapolation_;
+    const float32 ego_ds = frame_.ego.speed_kph / 3.6f * lead;
+    const float32 ego_dd = frame_.ego.lateral_speed * lead;
+    frame_.ego.world_y += ego_ds;
+    frame_.ego.lane_x  += ego_dd;
+    for (size_t i = 0; i < frame_.objects.count; ++i) {
+        auto& o = frame_.objects.objects[i];
+        o.s += o.speed * lead;
+        o.d += o.lateral_speed * lead;
+        o.y  = o.s - frame_.ego.world_y;
+        o.x  = o.d - frame_.ego.lane_x;
+    }
+    for (size_t i = 0; i < frame_.trajectory.point_count; ++i) {
+        frame_.trajectory.points[i].y -= ego_ds;
     }
 
-    adas::hud::LaneNetwork legacy_lanes;
-    legacy_lanes.count = lanes.count;
-    for (size_t l = 0; l < lanes.count && l < 4; ++l) {
-        legacy_lanes.lanes[l].point_count = lanes.lanes[l].point_count;
-        legacy_lanes.lanes[l].type = lanes.lanes[l].type;
-        for (int c = 0; c < 3; ++c)
-            legacy_lanes.lanes[l].color[c] = lanes.lanes[l].color[c];
-        for (size_t p = 0; p < lanes.lanes[l].point_count && p < adas::hud::kMaxLanePoints; ++p) {
-            legacy_lanes.lanes[l].points[p] = {
-                lanes.lanes[l].points[p].x,
-                lanes.lanes[l].points[p].y
-            };
-        }
-    }
+    frame_.time    = frame_.scenario.elapsed + lead;
+    frame_.dt      = dt;
+    frame_.new_run = frame_.scenario.run_id != last_run_id_;
+    frame_.camera  = camera_;
+    frame_.auto_cycle = frame_.scenario.duration > 0.0f;
+    last_run_id_   = frame_.scenario.run_id;
 
-    adas::hud::TrafficSignList legacy_signs;
-    legacy_signs.count = signs.count;
-    for (size_t i = 0; i < signs.count && i < 8; ++i) {
-        legacy_signs.signs[i] = {
-            signs.signs[i].x, signs.signs[i].y, signs.signs[i].z,
-            signs.signs[i].type, signs.signs[i].value
-        };
-    }
+    glfwGetFramebufferSize(window_, &frame_.width, &frame_.height);
+    if (frame_.width <= 0 || frame_.height <= 0) return;   // minimised
 
-    // --- Build path ribbon from trajectory (absolute world coords) ---
-    std::vector<float> pathPts;
-    float32 curve_val = cfg.curve_intensity * 100.0f * std::sin(sim_time_ * 0.05f);
-    if (traj.valid && traj.point_count > 0) {
-        for (size_t i = 0; i < traj.point_count; ++i) {
-            float32 dist = traj.points[i].y;  // relative distance ahead
-            float32 render_x = traj.points[i].x;  // lateral position
-            float32 curve = curve_val * (dist / 100.0f);
-            pathPts.push_back(ego.lane_x + render_x + curve);
-            pathPts.push_back(-(ego.world_y + dist));  // absolute Z
-        }
-    }
-    hmi::MeshGenerators::updateRibbonMesh(scene_->pathRibbonMesh, pathPts, 2.8f);
-
-    // --- Render ---
-    int w, h;
-    glfwGetFramebufferSize(window_, &w, &h);
-    scene_->update(legacy_ego, legacy_objs, legacy_lanes, legacy_signs);
-    scene_->render(w, h, legacy_ego, legacy_objs, legacy_signs);
+    world_->render(frame_);
+    hud_->render(frame_, [this](float32 s, float32 d, float32 h) {
+        return world_->project(frame_, s, d, h);
+    });
 }
 
 void RenderingSWC::onShutdown() {
-    delete scene_;
-    scene_ = nullptr;
-    log_.info("OpenGL Scene destroyed");
+    hud_.reset();
+    world_.reset();
 }
 
 } // namespace adas

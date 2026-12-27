@@ -3,17 +3,13 @@
 
 /**
  * @file Application.hpp
- * @brief AUTOSAR RTE-inspired Application Orchestrator.
- *
- * Owns all SWCs, the SignalBus, and the main loop.
- * Manages lifecycle transitions: init → configure → run → shutdown.
+ * @brief Window, keyboard, main loop: puts the Simulation on screen.
  */
 
-#include "core/IComponent.hpp"
-#include "core/SignalBus.hpp"
+#include "app/Simulation.hpp"
 #include "core/Logger.hpp"
+#include "swc/RenderingSWC.hpp"
 
-#include <vector>
 #include <memory>
 #include <string>
 
@@ -21,68 +17,47 @@ struct GLFWwindow;
 
 namespace adas {
 
-// Forward declarations
-class ScenarioSWC;
-class EnvironmentModelSWC;
-class PlannerSWC;
-class RenderingSWC;
-class HudSWC;
+struct AppOptions {
+    int         scenario = 0;          ///< Index of the first scenario, 0-based
+    bool        hold     = false;      ///< Stay on the scenario instead of cycling
+    uint32      seed     = 1;
+    int         width    = 1280;
+    int         height   = 720;
+    render::CameraMode camera = render::CameraMode::CHASE;
+
+    std::string screenshot;            ///< Write one PNG and exit, instead of running
+    float32     screenshot_at = 10.0f; ///< Simulated seconds into the scenario
+};
 
 class Application {
 public:
-    Application();
+    explicit Application(AppOptions options);
     ~Application();
-
-    // Non-copyable, non-movable
     Application(const Application&) = delete;
     Application& operator=(const Application&) = delete;
 
-    /**
-     * @brief Initialize GLFW, create window, instantiate all SWCs.
-     * @return true on success.
-     */
     bool init();
 
-    /**
-     * @brief Run the main event loop (blocking).
-     *
-     * Calls step() on each SWC in dependency order every frame.
-     * Returns when the window is closed.
-     */
-    void run();
+    /// Blocks until the window is closed (or the screenshot is written).
+    /// @return false if the requested screenshot could not be written.
+    bool run();
 
-    /**
-     * @brief Shutdown all SWCs and destroy the window.
-     */
-    void shutdown();
+    void shutdown();   ///< Idempotent
 
 private:
-    // ─── Window ────────────────────────────────────────────────────────
-    GLFWwindow* window_ = nullptr;
-
-    // ─── Signal Bus ────────────────────────────────────────────────────
-    SignalBus bus_;
-
-    // ─── SWCs (typed pointers for direct access during wiring) ────────
-    ScenarioSWC*          scenario_   = nullptr;
-    EnvironmentModelSWC*  env_model_  = nullptr;
-    PlannerSWC*           planner_    = nullptr;
-    RenderingSWC*         rendering_  = nullptr;
-    HudSWC*               hud_        = nullptr;
-
-    // ─── Component Registry ────────────────────────────────────────────
-    std::vector<IComponent*> components_;  ///< Execution order
-
-    // ─── Infrastructure ────────────────────────────────────────────────
-    Logger log_;
-
-    // ─── Internal ──────────────────────────────────────────────────────
     bool createWindow();
-    void registerPorts();
-    void connectPorts();
+    void runInteractive();
+    bool writeScreenshot();
+    void onKey(int key);
 
     static void glfwErrorCallback(int error, const char* description);
     static void glfwKeyCallback(GLFWwindow* window, int key, int scancode, int action, int mods);
+
+    AppOptions  options_;
+    Logger      log_{"Application"};
+    GLFWwindow* window_ = nullptr;
+    Simulation  simulation_;
+    std::unique_ptr<RenderingSWC> rendering_;
 };
 
 } // namespace adas

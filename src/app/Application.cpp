@@ -1,272 +1,199 @@
 #include "app/Application.hpp"
 
-#include "swc/ScenarioSWC.hpp"
-#include "swc/EnvironmentModelSWC.hpp"
-#include "swc/PlannerSWC.hpp"
-#include "swc/RenderingSWC.hpp"
-#include "swc/HudSWC.hpp"
-#include "data/DataModels.hpp"
-
 #include <GL/glew.h>
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
+#include "stb/stb_image_write.h"
 
-#define STB_IMAGE_IMPLEMENTATION
-#include "stb/stb_image.h"
-#undef STB_IMAGE_IMPLEMENTATION
-
-#include <iostream>
-#include <thread>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <thread>
+#include <utility>
+#include <vector>
 
 namespace adas {
 
-// ═══════════════════════════════════════════════════════════════════════════
-//  Construction / Destruction
-// ═══════════════════════════════════════════════════════════════════════════
+Application::Application(AppOptions options)
+    : options_(std::move(options)) {}
 
-Application::Application() : log_("Application") {}
-
-Application::~Application() {
-    shutdown();
-}
+Application::~Application() { shutdown(); }
 
 // ═══════════════════════════════════════════════════════════════════════════
-//  Initialization
+//  Start-up / Shutdown
 // ═══════════════════════════════════════════════════════════════════════════
 
 bool Application::init() {
-    log_.info("═══════════════════════════════════════════════");
-    log_.info("  ADAS-Miles Level 4 Autonomous Pilot");
-    log_.info("  Architecture: AUTOSAR-inspired SWC Model");
-    log_.info("═══════════════════════════════════════════════");
-
-    // 1. Create Window
     if (!createWindow()) {
-        log_.fatal("Failed to create GLFW window");
+        log_.fatal("Cannot open an OpenGL 3.3 window");
         return false;
     }
 
-    // 2. Instantiate SWCs
-    log_.info("Creating Software Components...");
-    scenario_  = new ScenarioSWC();
-    env_model_ = new EnvironmentModelSWC();
-    planner_   = new PlannerSWC();
-    rendering_ = new RenderingSWC(window_);
-    hud_       = new HudSWC();
+    auto& scenario = simulation_.scenario();
+    scenario.setSeed(options_.seed);
+    if (!simulation_.init()) return false;
+    if (options_.scenario != 0) scenario.setScenario(options_.scenario);
+    if (options_.hold) scenario.setAutoCycle(false);
 
-    // Dependency injection
-    planner_->setEnvironmentModel(env_model_);
+    rendering_ = std::make_unique<RenderingSWC>(window_);
+    rendering_->setCamera(options_.camera);
+    if (!rendering_->init()) return false;
 
-    // Execution order (respects data dependencies)
-    components_ = { scenario_, env_model_, planner_, rendering_, hud_ };
+    auto& bus = simulation_.bus();
+    bool ok = true;
+    ok &= bus.connectReceiver(signal::SCENARIO_CONFIG, rendering_->port_scenario_config);
+    ok &= bus.connectReceiver(signal::EGO_STATE,       rendering_->port_ego_state);
+    ok &= bus.connectReceiver(signal::ROAD_GEOMETRY,   rendering_->port_road_geometry);
+    ok &= bus.connectReceiver(signal::ROAD_FEATURES,   rendering_->port_road_features);
+    ok &= bus.connectReceiver(signal::OBJECT_LIST,     rendering_->port_object_list);
+    ok &= bus.connectReceiver(signal::BEST_TRAJECTORY, rendering_->port_best_trajectory);
+    ok &= bus.connectReceiver(signal::HUD_STATE,       rendering_->port_hud_state);
+    if (!ok || !rendering_->configure()) return false;
 
-    // 3. Init all
-    log_.info("Phase: INIT");
-    for (auto* comp : components_) {
-        if (!comp->init()) {
-            log_.fatal("Failed to init: " + comp->name());
-            return false;
-        }
-    }
-
-    // 4. Register sender ports on the bus
-    registerPorts();
-
-    // 5. Connect receiver ports
-    connectPorts();
-
-    // 6. Configure all
-    log_.info("Phase: CONFIGURE");
-    for (auto* comp : components_) {
-        if (!comp->configure()) {
-            log_.fatal("Failed to configure: " + comp->name());
-            return false;
-        }
-    }
-
-    log_.info("All components ready — entering RUN phase");
-    log_.info("Controls: [N/Right] Next | [P/Left] Prev | [1-8] Select | [Space] Toggle Auto");
-
+    log_.info("Keys: N/P or arrows = scenario, 1-8 = pick one, Space = auto-cycle, "
+              "R = restart, C = camera, Esc = quit");
     return true;
+}
+
+bool Application::createWindow() {
+    glfwSetErrorCallback(glfwErrorCallback);
+    if (!glfwInit()) return false;
+
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+    glfwWindowHint(GLFW_SAMPLES, 4);
+    glfwWindowHint(GLFW_VISIBLE, options_.screenshot.empty() ? GLFW_TRUE : GLFW_FALSE);
+
+    window_ = glfwCreateWindow(options_.width, options_.height, "ADAS-Miles", nullptr, nullptr);
+    if (!window_) return false;
+
+    glfwMakeContextCurrent(window_);
+    glfwSwapInterval(1);
+    glfwSetWindowUserPointer(window_, this);
+    glfwSetKeyCallback(window_, glfwKeyCallback);
+
+    glewExperimental = GL_TRUE;
+    const GLenum status = glewInit();
+    // GLEW built for GLX reports this under Wayland although all entry points loaded.
+    if (status != GLEW_OK && status != GLEW_ERROR_NO_GLX_DISPLAY) return false;
+    glGetError();   // glewInit leaves a harmless GL_INVALID_ENUM behind on core profiles
+    return true;
+}
+
+void Application::shutdown() {
+    // GL objects have to go while the context still exists.
+    if (rendering_) {
+        if (rendering_->state() != ComponentState::SHUTDOWN) rendering_->shutdown();
+        rendering_.reset();
+    }
+    simulation_.shutdown();
+    if (window_) {
+        glfwDestroyWindow(window_);
+        window_ = nullptr;
+    }
+    glfwTerminate();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  Main Loop
 // ═══════════════════════════════════════════════════════════════════════════
 
-void Application::run() {
-    const float32 dt = 0.016f;   // ~60 FPS fixed timestep
-    int frame = 0;
+bool Application::run() {
+    if (!options_.screenshot.empty()) return writeScreenshot();
+    runInteractive();
+    return true;
+}
+
+void Application::runInteractive() {
+    using Clock = std::chrono::steady_clock;
+    constexpr double kMaxFrame = 0.1;     // after a stall, slow down instead of catching up
+    constexpr double kMinFrame = 0.002;   // don't spin when vsync is unavailable
+
+    auto   previous    = Clock::now();
+    double accumulated = Simulation::kStep;   // guarantees one step before the first image
 
     while (!glfwWindowShouldClose(window_)) {
-        // Step all SWCs in dependency order
-        for (auto* comp : components_) {
-            comp->step(dt);
-        }
-
-        // --- Controller: apply planner output to ego state ---
-        // Planner outputs in m/s. ScenarioSWC stores in km/h.
-        const auto& traj = planner_->port_best_trajectory.slot()->read();
-        if (traj.valid && traj.point_count > 1) {
-            // Lateral control: smooth convergence toward planner's path
-            float32 target_x = traj.points[5].x;
-            float32 diff = target_x - scenario_->ego_lane_center_;
-            scenario_->ego_lane_center_ += diff * 0.15f; // Stronger gain for decisive lane changes
-
-            // Longitudinal control: target_speed is in m/s, ego_speed_ is in km/h
-            float32 target_kph = traj.target_speed * 3.6f;
-            float32 v_diff = target_kph - scenario_->ego_speed_;
-            scenario_->ego_speed_ += v_diff * 0.02f;
-            if (scenario_->ego_speed_ < 0) scenario_->ego_speed_ = 0;
-        }
-
-        // Note: ego_world_y_ is advanced inside ScenarioSWC::onStep()
-
-        // Debug output (every 60 frames = ~1 per second)
-        if (frame++ % 60 == 0) {
-            const auto& decision = planner_->port_decision_text.slot()->read();
-            log_.info("AI Decision: " + decision +
-                      " | Speed: " + std::to_string(static_cast<int>(scenario_->ego_speed_)) + " km/h" +
-                      " | Agents: " + std::to_string(env_model_->agents().size()));
-        }
-
-        glfwSwapBuffers(window_);
         glfwPollEvents();
-        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+
+        const auto   now   = Clock::now();
+        const double frame = std::min(std::chrono::duration<double>(now - previous).count(), kMaxFrame);
+        previous = now;
+
+        accumulated += frame;
+        while (accumulated >= Simulation::kStep) {
+            simulation_.step();
+            accumulated -= Simulation::kStep;
+        }
+
+        rendering_->setExtrapolation(static_cast<float32>(accumulated));
+        rendering_->step(static_cast<float>(frame));
+        glfwSwapBuffers(window_);
+
+        const std::chrono::duration<double> spent = Clock::now() - now;
+        if (spent.count() < kMinFrame) {
+            std::this_thread::sleep_for(std::chrono::duration<double>(kMinFrame - spent.count()));
+        }
     }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-//  Shutdown
-// ═══════════════════════════════════════════════════════════════════════════
+bool Application::writeScreenshot() {
+    // Only the last images are drawn: enough for camera and HUD smoothing to settle.
+    constexpr int kWarmUpImages = 60;
+    const int steps = std::max(1, static_cast<int>(std::lround(options_.screenshot_at / Simulation::kStep)));
 
-void Application::shutdown() {
-    // Shutdown SWCs in reverse order
-    log_.info("Phase: SHUTDOWN");
-    for (auto it = components_.rbegin(); it != components_.rend(); ++it) {
-        (*it)->shutdown();
+    rendering_->setExtrapolation(0.0f);
+    for (int i = 0; i < steps; ++i) {
+        simulation_.step();
+        if (steps - i <= kWarmUpImages) rendering_->step(Simulation::kStep);
     }
+    glFinish();
 
-    // Delete SWCs
-    delete hud_;       hud_ = nullptr;
-    delete rendering_; rendering_ = nullptr;
-    delete planner_;   planner_ = nullptr;
-    delete env_model_; env_model_ = nullptr;
-    delete scenario_;  scenario_ = nullptr;
-    components_.clear();
+    int w = 0, h = 0;
+    glfwGetFramebufferSize(window_, &w, &h);
+    std::vector<unsigned char> pixels(static_cast<size_t>(w) * static_cast<size_t>(h) * 3);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
 
-    // Destroy window
-    if (window_) {
-        glfwDestroyWindow(window_);
-        window_ = nullptr;
-    }
-    glfwTerminate();
-    log_.info("Shutdown complete");
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  Window Creation
-// ═══════════════════════════════════════════════════════════════════════════
-
-bool Application::createWindow() {
-    if (!glfwInit()) return false;
-    glfwSetErrorCallback(glfwErrorCallback);
-
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-
-    window_ = glfwCreateWindow(1280, 720,
-        "Level 4 Autonomous Pilot (AUTOSAR Architecture)", nullptr, nullptr);
-    if (!window_) {
-        glfwTerminate();
+    stbi_flip_vertically_on_write(1);
+    if (!stbi_write_png(options_.screenshot.c_str(), w, h, 3, pixels.data(), w * 3)) {
+        log_.error("Cannot write " + options_.screenshot);
         return false;
     }
-
-    glfwMakeContextCurrent(window_);
-    glfwSwapInterval(1);
-
-    // Set user pointer so key callback can access the Application
-    glfwSetWindowUserPointer(window_, this);
-    glfwSetKeyCallback(window_, glfwKeyCallback);
-
-    glewExperimental = GL_TRUE;
-    if (glewInit() != GLEW_OK) return false;
-
+    log_.info("Wrote " + options_.screenshot);
     return true;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-//  Port Wiring
+//  Input
 // ═══════════════════════════════════════════════════════════════════════════
 
-void Application::registerPorts() {
-    log_.info("Registering sender ports on SignalBus...");
-
-    bus_.registerSender<ScenarioConfig>(signal::SCENARIO_CONFIG,  scenario_->port_scenario_config);
-    bus_.registerSender<EgoState>      (signal::EGO_STATE,        scenario_->port_ego_state);
-    bus_.registerSender<ObjectList>    (signal::OBJECT_LIST,      env_model_->port_object_list);
-    bus_.registerSender<LaneNetwork>   (signal::LANE_NETWORK,     env_model_->port_lane_network);
-    bus_.registerSender<TrafficSignList>(signal::TRAFFIC_SIGNS,   env_model_->port_traffic_signs);
-    bus_.registerSender<Trajectory>    (signal::BEST_TRAJECTORY,  planner_->port_best_trajectory);
-    bus_.registerSender<std::string>   (signal::PLANNER_DECISION, planner_->port_decision_text);
-
-    log_.info("Registered " + std::to_string(bus_.signalCount()) + " signals");
-}
-
-void Application::connectPorts() {
-    log_.info("Connecting receiver ports...");
-
-    // EnvironmentModelSWC reads ego state and scenario config
-    bus_.connectReceiver<EgoState>      (signal::EGO_STATE,       env_model_->port_ego_state);
-    bus_.connectReceiver<ScenarioConfig>(signal::SCENARIO_CONFIG, env_model_->port_scenario_config);
-
-    // PlannerSWC reads ego state
-    bus_.connectReceiver<EgoState>      (signal::EGO_STATE,       planner_->port_ego_state);
-
-    // RenderingSWC reads everything
-    bus_.connectReceiver<EgoState>         (signal::EGO_STATE,       rendering_->port_ego_state);
-    bus_.connectReceiver<ObjectList>       (signal::OBJECT_LIST,     rendering_->port_object_list);
-    bus_.connectReceiver<LaneNetwork>      (signal::LANE_NETWORK,    rendering_->port_lane_network);
-    bus_.connectReceiver<TrafficSignList>  (signal::TRAFFIC_SIGNS,   rendering_->port_traffic_signs);
-    bus_.connectReceiver<Trajectory>       (signal::BEST_TRAJECTORY, rendering_->port_best_trajectory);
-    bus_.connectReceiver<ScenarioConfig>   (signal::SCENARIO_CONFIG, rendering_->port_scenario_config);
-
-    // HudSWC reads ego state and objects
-    bus_.connectReceiver<EgoState>    (signal::EGO_STATE,    hud_->port_ego_state);
-    bus_.connectReceiver<ObjectList>  (signal::OBJECT_LIST,  hud_->port_object_list);
-
-    log_.info("All ports connected");
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  GLFW Callbacks
-// ═══════════════════════════════════════════════════════════════════════════
-
-void Application::glfwErrorCallback(int /*error*/, const char* description) {
-    std::cerr << "GLFW Error: " << description << std::endl;
+void Application::onKey(int key) {
+    auto& scenario = simulation_.scenario();
+    switch (key) {
+        case GLFW_KEY_ESCAPE: glfwSetWindowShouldClose(window_, GLFW_TRUE); break;
+        case GLFW_KEY_RIGHT:
+        case GLFW_KEY_N:      scenario.nextScenario(); break;
+        case GLFW_KEY_LEFT:
+        case GLFW_KEY_P:      scenario.prevScenario(); break;
+        case GLFW_KEY_R:      scenario.restartScenario(); break;
+        case GLFW_KEY_SPACE:  scenario.setAutoCycle(!scenario.autoCycle()); break;
+        case GLFW_KEY_C:      rendering_->cycleCamera(); break;
+        default:
+            if (key >= GLFW_KEY_1 && key <= GLFW_KEY_8) scenario.setScenario(key - GLFW_KEY_1);
+            break;
+    }
 }
 
 void Application::glfwKeyCallback(GLFWwindow* window, int key, int /*scancode*/, int action, int /*mods*/) {
     auto* app = static_cast<Application*>(glfwGetWindowUserPointer(window));
-    if (!app || !app->scenario_) return;
+    if (app && app->rendering_ && action == GLFW_PRESS) app->onKey(key);
+}
 
-    if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
-        glfwSetWindowShouldClose(window, GLFW_TRUE);
-    }
-
-    if (action == GLFW_PRESS) {
-        if (key == GLFW_KEY_RIGHT || key == GLFW_KEY_N)
-            app->scenario_->nextScenario();
-        if (key == GLFW_KEY_LEFT || key == GLFW_KEY_P)
-            app->scenario_->prevScenario();
-        if (key == GLFW_KEY_SPACE)
-            app->scenario_->toggleAutoCycle();
-        if (key >= GLFW_KEY_1 && key <= GLFW_KEY_8)
-            app->scenario_->setScenario(key - GLFW_KEY_1);
-    }
+void Application::glfwErrorCallback(int /*error*/, const char* description) {
+    Logger("GLFW").error(description);
 }
 
 } // namespace adas

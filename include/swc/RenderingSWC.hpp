@@ -3,38 +3,43 @@
 
 /**
  * @file RenderingSWC.hpp
- * @brief Software Component that wraps the OpenGL 3D rendering pipeline.
+ * @brief Collects all published signals into a RenderFrame and draws it.
  *
- * Receives all visualization data via ReceiverPorts and delegates
- * to the existing Scene/ShaderStore/MeshGenerators system.
- *
- * The HMI rendering primitives (Camera, MeshGenerators, ShaderStore, etc.)
- * remain header-only as they are GPU-bound utility code.
+ * Unlike the other components this one runs at display rate. The simulation
+ * advances in fixed steps, so between two steps everything that moves is
+ * extrapolated by the time left over — otherwise motion judders.
  */
 
 #include "core/ComponentBase.hpp"
 #include "core/Port.hpp"
 #include "data/DataModels.hpp"
-
-// Forward-declare the HMI Scene to avoid pulling all GL headers into every TU
-namespace adas { namespace hmi { class Scene; } }
+#include "render/RenderFrame.hpp"
+#include <memory>
 
 struct GLFWwindow;
 
 namespace adas {
+
+namespace render { class WorldRenderer; class HudRenderer; }
 
 class RenderingSWC : public ComponentBase {
 public:
     explicit RenderingSWC(GLFWwindow* window);
     ~RenderingSWC() override;
 
-    // ─── Ports (Input) ─────────────────────────────────────────────────
-    ReceiverPort<EgoState>         port_ego_state;
-    ReceiverPort<ObjectList>       port_object_list;
-    ReceiverPort<LaneNetwork>      port_lane_network;
-    ReceiverPort<TrafficSignList>  port_traffic_signs;
-    ReceiverPort<Trajectory>       port_best_trajectory;
-    ReceiverPort<ScenarioConfig>   port_scenario_config;
+    // ─── Ports ─────────────────────────────────────────────────────────
+    ReceiverPort<ScenarioConfig> port_scenario_config;
+    ReceiverPort<EgoState>       port_ego_state;
+    ReceiverPort<RoadGeometry>   port_road_geometry;
+    ReceiverPort<RoadFeatures>   port_road_features;
+    ReceiverPort<ObjectList>     port_object_list;
+    ReceiverPort<Trajectory>     port_best_trajectory;
+    ReceiverPort<HudState>       port_hud_state;
+
+    /// Simulation time not yet covered by a fixed step [s].
+    void setExtrapolation(float32 seconds) { extrapolation_ = seconds; }
+    void cycleCamera();
+    void setCamera(render::CameraMode mode) { camera_ = mode; }
 
 protected:
     bool onInit() override;
@@ -44,8 +49,12 @@ protected:
 
 private:
     GLFWwindow* window_;
-    hmi::Scene* scene_ = nullptr;   ///< Owned raw pointer (created in onInit)
-    float32 sim_time_ = 0.0f;
+    std::unique_ptr<render::WorldRenderer> world_;
+    std::unique_ptr<render::HudRenderer>   hud_;
+    render::RenderFrame frame_;      ///< Kept between frames: it is large
+    render::CameraMode  camera_        = render::CameraMode::CHASE;
+    float32             extrapolation_ = 0.0f;
+    uint32              last_run_id_   = 0;
 };
 
 } // namespace adas

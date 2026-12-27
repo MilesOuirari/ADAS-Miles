@@ -88,6 +88,50 @@ void test_e2e_reset() {
     PASS();
 }
 
+void test_crc_reference_value() {
+    TEST("CRC-8 matches the published SAE J1850 check value");
+    const char* text = "123456789";
+    ASSERT_EQ(adas::E2EChecker::compute_crc8(reinterpret_cast<const adas::uint8*>(text), 9), 0x4B);
+    PASS();
+}
+
+void test_protected_packets_roundtrip() {
+    TEST("Protected packets are accepted, also across the counter wrap");
+    adas::E2EProtector sender;
+    adas::E2EChecker   receiver;
+    for (int i = 0; i < 40; ++i) {
+        adas::ControlCommand cmd;
+        cmd.accel = 0.1f * static_cast<float>(i);
+        ASSERT_TRUE(receiver.check(sender.protect(cmd)));
+    }
+    PASS();
+}
+
+void test_corrupted_and_lost_packets() {
+    TEST("Corrupted, repeated and lost packets are rejected");
+    adas::E2EProtector sender;
+    adas::E2EChecker   receiver;
+    adas::ControlCommand cmd;
+    cmd.accel = -2.0f;
+
+    const auto first = sender.protect(cmd);
+    ASSERT_TRUE(receiver.check(first));
+    ASSERT_TRUE(!receiver.check(first));                  // repeated
+
+    adas::E2EChecker fresh;
+    ASSERT_TRUE(fresh.check(sender.protect(cmd)));
+    auto corrupt = sender.protect(cmd);
+    corrupt.payload.accel = 3.0f;
+    ASSERT_TRUE(!fresh.check(corrupt));                   // payload changed in transit
+
+    adas::E2EChecker other;
+    ASSERT_TRUE(other.check(sender.protect(cmd)));
+    sender.protect(cmd);                                  // lost
+    ASSERT_TRUE(!other.check(sender.protect(cmd)));
+    ASSERT_TRUE(other.check(sender.protect(cmd)));        // resynchronised
+    PASS();
+}
+
 int main() {
     std::cout << "═══ E2E Protection Unit Tests ═══" << std::endl;
 
@@ -98,6 +142,9 @@ int main() {
     test_e2e_wrong_crc_rejected();
     test_e2e_counter_jump_rejected();
     test_e2e_reset();
+    test_crc_reference_value();
+    test_protected_packets_roundtrip();
+    test_corrupted_and_lost_packets();
 
     std::cout << "\n" << tests_passed << "/" << tests_total << " tests passed." << std::endl;
     return (tests_passed == tests_total) ? 0 : 1;

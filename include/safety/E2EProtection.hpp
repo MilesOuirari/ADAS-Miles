@@ -3,13 +3,16 @@
 
 /**
  * @file E2EProtection.hpp
- * @brief E2E Profile compliant with ASIL-B data integrity requirements.
+ * @brief End-to-end protection modelled on the AUTOSAR E2E profiles.
  *
- * Implements CRC-8-SAE J1850 and 4-bit Sequence Counter check.
- * Used by safety-relevant SWCs (e.g., HudSWC) to validate incoming data.
+ * CRC-8-SAE J1850 plus a 4-bit sequence counter. Protects the control path
+ * PlannerSWC (E2EProtector) → EgoVehicleSWC (E2EChecker).
  */
 
 #include "core/TypeDefs.hpp"
+#include "data/DataModels.hpp"
+#include <cstring>
+#include <type_traits>
 
 namespace adas {
 
@@ -69,6 +72,15 @@ public:
         return true;
     }
 
+    /// Validates a SafePacket produced by E2EProtector.
+    template <typename T>
+    bool check(const SafePacket<T>& packet) {
+        static_assert(std::is_trivially_copyable_v<T>, "E2E payloads must be trivially copyable");
+        uint8 bytes[sizeof(T)];
+        std::memcpy(bytes, &packet.payload, sizeof(T));
+        return check(packet.sequence_counter, bytes, sizeof(T), packet.crc);
+    }
+
     void reset() {
         first_message_ = true;
         expected_counter_ = 0;
@@ -77,6 +89,26 @@ public:
 private:
     uint8   expected_counter_;
     boolean first_message_;
+};
+
+/// Sending side: stamps payloads with CRC and a rolling 4-bit counter.
+class E2EProtector {
+public:
+    template <typename T>
+    SafePacket<T> protect(const T& payload) {
+        static_assert(std::is_trivially_copyable_v<T>, "E2E payloads must be trivially copyable");
+        SafePacket<T> packet;
+        packet.sequence_counter = counter_;
+        packet.payload          = payload;
+        uint8 bytes[sizeof(T)];
+        std::memcpy(bytes, &packet.payload, sizeof(T));
+        packet.crc = E2EChecker::compute_crc8(bytes, sizeof(T));
+        counter_ = static_cast<uint8>((counter_ + 1) & 0x0F);
+        return packet;
+    }
+
+private:
+    uint8 counter_ = 0;
 };
 
 } // namespace adas

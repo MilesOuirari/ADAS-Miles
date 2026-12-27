@@ -44,13 +44,13 @@ public:
             log_.error("init() called in invalid state (expected CREATED)");
             return false;
         }
-        log_.info("Initializing...");
+        log_.debug("Initializing...");
         if (!onInit()) {
             log_.error("Initialization failed");
             return false;
         }
         state_ = ComponentState::INITIALIZED;
-        log_.info("Initialized successfully");
+        log_.debug("Initialized");
         return true;
     }
 
@@ -59,13 +59,13 @@ public:
             log_.error("configure() called in invalid state (expected INITIALIZED)");
             return false;
         }
-        log_.info("Configuring...");
+        log_.debug("Configuring...");
         if (!onConfigure()) {
             log_.error("Configuration failed");
             return false;
         }
         state_ = ComponentState::CONFIGURED;
-        log_.info("Configured successfully");
+        log_.debug("Configured");
         return true;
     }
 
@@ -85,10 +85,9 @@ public:
             log_.warn("shutdown() called on already-shutdown component");
             return;
         }
-        log_.info("Shutting down...");
         onShutdown();
         state_ = ComponentState::SHUTDOWN;
-        log_.info("Shutdown complete");
+        log_.debug("Shut down");
     }
 
 protected:

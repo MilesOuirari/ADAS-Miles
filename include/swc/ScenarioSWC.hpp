@@ -3,10 +3,10 @@
 
 /**
  * @file ScenarioSWC.hpp
- * @brief Software Component for driving scenario management.
+ * @brief Selects the active driving scenario and publishes its configuration.
  *
- * Manages a set of predefined driving scenarios (highway, city, emergency, etc.)
- * and publishes the active ScenarioConfig via SenderPort.
+ * Every (re)start increments ScenarioConfig::run_id; all other components
+ * watch that number and rebuild their world state when it changes.
  */
 
 #include "core/ComponentBase.hpp"
@@ -21,26 +21,19 @@ public:
     ScenarioSWC();
 
     // ─── Ports ─────────────────────────────────────────────────────────
-    SenderPort<ScenarioConfig>   port_scenario_config;   ///< Current scenario output
-    SenderPort<EgoState>         port_ego_state;         ///< Ego vehicle state output
+    SenderPort<ScenarioConfig> port_scenario_config;
 
-    // ─── Public Interface ──────────────────────────────────────────────
+    // ─── Operator interface (keyboard, command line, tests) ────────────
     void nextScenario();
     void prevScenario();
-    void setScenario(int idx);
-    void toggleAutoCycle();
+    void setScenario(int idx);          ///< Out-of-range indices are ignored
+    void restartScenario();
+    void setAutoCycle(boolean on);
+    void setSeed(uint32 seed);          ///< Takes effect with the next scenario (re)start
 
-    /// @return Current scenario configuration
-    const ScenarioConfig& getCurrentConfig() const;
-
-    // ─── Public State (for keyboard callback + controller access) ─────
-    int  current_scenario = 0;
-    bool auto_cycle       = true;
-
-    // Ego vehicle physics state (written by Application controller)
-    float32 ego_world_y_     = 0.0f;
-    float32 ego_speed_       = 60.0f;
-    float32 ego_lane_center_ = 1.75f;   // Lane 2 (right side, keep-right rule)
+    boolean autoCycle() const { return auto_cycle_; }
+    int     currentIndex() const { return current_; }
+    int     scenarioCount() const { return static_cast<int>(scenarios_.size()); }
 
 protected:
     bool onInit() override;
@@ -49,11 +42,15 @@ protected:
     void onShutdown() override;
 
 private:
-    std::vector<ScenarioConfig> scenarios_;
-    float32 scenario_timer_  = 0.0f;
-    float32 cycle_duration_  = 20.0f;
-
+    void start(int idx);
     void buildScenarios();
+
+    std::vector<ScenarioConfig> scenarios_;
+    int     current_    = 0;
+    boolean auto_cycle_ = true;
+    uint32  run_id_     = 0;
+    uint32  seed_       = 1;
+    float32 elapsed_    = 0.0f;
 };
 
 } // namespace adas
