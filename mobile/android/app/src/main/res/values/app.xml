@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">ADAS Miles</string>
+    <!-- Sky of the 3D view by day, so that nothing flashes while the app opens. -->
+    <color name="sky">#EEF2F6</color>
+    <style name="Theme.Miles" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/sky</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

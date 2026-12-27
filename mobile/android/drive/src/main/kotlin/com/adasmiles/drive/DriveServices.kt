@@ -28,15 +28,18 @@ import com.adasmiles.drive.storage.TripFiles
 import com.adasmiles.drive.storage.TripStore
 import com.adasmiles.drive.storage.preferences
 import com.adasmiles.engine.RecordedTrip
+import java.io.File
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.File
 
 /**
  * Everything the screens need, once per app. Get it with [DriveServices.get] in
@@ -60,12 +63,14 @@ class DriveServices private constructor(app: Application) {
     private val carStore = CarStore(db.cars(), db.trips(), scope, app.getString(R.string.default_car))
     private val proStore = ProStore(preferences(app, "pro", scope), createStore(app), scope)
     private val notifications = Notifications(app)
+    private val effective = combine(settingsStore.settings, proStore.status, ::within)
+        .stateIn(scope, SharingStarted.Eagerly, within(settingsStore.settings.value, proStore.status.value))
 
     /** Pictures for the optional camera view. */
     val camera = CameraPicture()
     val incidents = Incidents(app, db.incidents(), TripFiles(File(app.noBackupFilesDir, "incidents"), "mp4"))
     internal val control = DriveControl(
-        DriveParts(app), DriveStores(tripStore, tripFiles, incidents, PhoneMemory(preferences(app, "phone", scope)), settingsStore.settings, notifications),
+        DriveParts(app), DriveStores(tripStore, tripFiles, incidents, PhoneMemory(preferences(app, "phone", scope)), effective, notifications),
         carStore, scope, camera,
     )
 

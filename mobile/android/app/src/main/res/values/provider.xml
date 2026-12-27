@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Name, address and e-mail of the provider, required in Germany. Shown in the app under "About"; lines end with \n. -->
+    <string name="provider" translatable="false"></string>
+</resources>

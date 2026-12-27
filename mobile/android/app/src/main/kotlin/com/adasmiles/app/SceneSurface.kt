@@ -5,6 +5,7 @@ import android.content.Context
 import android.opengl.EGL14
 import android.opengl.GLSurfaceView
 import android.os.Build
+import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -30,12 +31,42 @@ import javax.microedition.khronos.opengles.GL10
 /** What a [SceneSurface] shows. Read on the GL thread for every picture. */
 class SceneFeed(val source: () -> Source?, val seconds: () -> Double)
 
+/**
+ * Lowers the quality on phones that cannot draw fast enough: first without reflections, then half as many
+ * pictures. Kept until the app ends, otherwise it would go up and down all the time.
+ */
+internal class Pace {
+    @Volatile var step = 0; private set
+    private var began = 0L
+    private var pictures = 0
+    private var slow = 0
+
+    fun detail(wanted: Int) = if (step >= 1) 0 else wanted
+    fun rate(wanted: Int) = if (step >= 2) minOf(wanted, 30) else wanted
+
+    /** After every picture. A pause in between, for example a hidden screen, starts a new count. */
+    fun picture(nanos: Long, wantedRate: Int, pause: Boolean) {
+        if (pause || began == 0L) { began = nanos; pictures = 0; return }
+        pictures++
+        val s = (nanos - began) * 1e-9
+        if (s < 3) return
+        // Two bad counts in a row: a single one can come from opening another page.
+        slow = if (pictures / s < 0.75 * rate(wantedRate)) slow + 1 else 0
+        if (slow >= 2 && step < 2) { step++; slow = 0; Log.i("miles", "3D view: quality step $step, ${pictures / s} pictures per second") }
+        began = nanos
+        pictures = 0
+    }
+
+    companion object { val ofThisPhone = Pace() }
+}
+
 /** Draws the 3D view with a fixed upper picture rate, so fast displays do not heat up the phone. */
 @SuppressLint("ViewConstructor")
 private class SceneSurfaceView(context: Context) : GLSurfaceView(context), GLSurfaceView.Renderer, Choreographer.FrameCallback {
     @Volatile var feed: SceneFeed? = null
     @Volatile var look = ViewLook()
     @Volatile var picturesPerSecond = 60
+    private val pace = Pace.ofThisPhone
     private var running = false
     private var requested = 0L
 
@@ -71,9 +102,10 @@ private class SceneSurfaceView(context: Context) : GLSurfaceView(context), GLSur
         if (!ready) return
         val now = System.nanoTime()
         val dt = if (last == 0L) 0f else ((now - last) * 1e-9f).coerceIn(0f, 0.25f)
+        pace.picture(now, picturesPerSecond, pause = last == 0L || now - last > 500_000_000L)
         last = now
         val f = feed
-        s.draw(f?.source?.invoke(), f?.seconds?.invoke() ?: 0.0, look, pixelsWide, pixelsHigh, dt)
+        s.draw(f?.source?.invoke(), f?.seconds?.invoke() ?: 0.0, look.copy(detail = pace.detail(look.detail)), pixelsWide, pixelsHigh, dt)
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
@@ -100,7 +132,7 @@ private class SceneSurfaceView(context: Context) : GLSurfaceView(context), GLSur
     override fun doFrame(nanos: Long) {
         if (!running) return
         // 10 % tolerance: display ticks are not exact.
-        if (nanos - requested >= 900_000_000L / picturesPerSecond) {
+        if (nanos - requested >= 900_000_000L / pace.rate(picturesPerSecond)) {
             requested = nanos
             requestRender()
         }

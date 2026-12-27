@@ -13,6 +13,7 @@ val signing = Properties().apply {
 android {
     namespace = "com.adasmiles.app"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
+    ndkVersion = "29.0.14206865"            // strips libmiles.so
     defaultConfig {
         applicationId = "com.adasmiles.app"
         minSdk = 26
@@ -45,6 +46,12 @@ android {
     androidResources { noCompress += listOf("onnx") }
     // The Java interface of the runtime is not used, only its C++ library.
     packaging { jniLibs { excludes += "**/libonnxruntime4j_jni.so" } }
+    // -Pmiles.desktop: see :native. With it the whole app runs in a test.
+    testOptions { unitTests {
+        isIncludeAndroidResources = true
+        isReturnDefaultValues = true
+        all { t -> t.maxHeapSize = "1536m"; providers.gradleProperty("miles.desktop").orNull?.let { t.jvmArgs("-Djava.library.path=$it"); t.systemProperty("miles.desktop", it) } }
+    } }
     sourceSets["main"].assets.srcDirs("src/main/assets", "../../models/bundled")
 }
 
@@ -59,5 +66,10 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.lifecycle.runtime.compose)
-    implementation(libs.camera.view)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.junit)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.test)
+    testImplementation(libs.lifecycle.service)
 }

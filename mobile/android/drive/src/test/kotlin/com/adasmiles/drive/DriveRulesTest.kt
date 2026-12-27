@@ -4,7 +4,10 @@ import android.content.pm.ServiceInfo
 import com.adasmiles.contracts.Alert
 import com.adasmiles.contracts.AlertKind
 import com.adasmiles.contracts.AlertLevel
+import com.adasmiles.contracts.ProKind
+import com.adasmiles.contracts.ProStatus
 import com.adasmiles.contracts.Reading
+import com.adasmiles.contracts.Settings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -80,5 +83,11 @@ class DriveRulesTest {
         assertEquals(camera, DriveService.serviceTypes(30, camera = true, location = false))
         assertEquals("Android 10 knows no camera type", location, DriveService.serviceTypes(29, camera = true, location = true))
         assertNull(DriveService.serviceTypes(36, camera = false, location = false))
+    }
+
+    @Test fun `only without Pro the speed warning is silent, all others stay`() {
+        assertEquals(Settings(), within(Settings(), ProStatus(ProKind.TRIAL, 3)))
+        assertEquals("not yet known counts as Pro", Settings(), within(Settings(), ProStatus()))
+        assertEquals(Settings(warnSpeeding = false), within(Settings(), ProStatus(ProKind.FREE)))
     }
 }

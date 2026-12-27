@@ -1,7 +1,10 @@
 package com.adasmiles.drive
 
 import com.adasmiles.contracts.AlertLevel
+import com.adasmiles.contracts.ProFeature
+import com.adasmiles.contracts.ProStatus
 import com.adasmiles.contracts.Reading
+import com.adasmiles.contracts.Settings
 import kotlin.math.abs
 
 /** Decides when a drive is over although nobody pressed the button. */
@@ -55,3 +58,6 @@ internal class IncidentTrigger {
         const val AGAIN_S = 30.0
     }
 }
+
+/** The settings a drive works with: without Pro no sound may warn of a speed limit that the display does not show. */
+internal fun within(s: Settings, pro: ProStatus) = if (pro.has(ProFeature.SPEED_LIMITS)) s else s.copy(warnSpeeding = false)
