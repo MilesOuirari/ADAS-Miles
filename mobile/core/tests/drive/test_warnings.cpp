@@ -414,6 +414,31 @@ void onlyTimeToContact() {
     silent("box jumps to another car", s, 10);
 }
 
+/// A closing speed that is hardly known is no reason to startle the driver; a well known one is.
+void uncertainSpeed() {
+    Scene s;
+    s.speed = kmh(90);
+    s.actors = {car(45, kmh(90))};
+    const auto measured = [](float vx, float sigma) {        // for 2 s after 5 s
+        return [=](LiveState& q, float t) {
+            for (Track& o : q.tracks) { o.sigma_vx = sigma; if (t > 5 && t < 7) o.vx = vx; }
+        };
+    };
+    s.edit = measured(-17, 6);
+    silent("box grows in the dark", s, 10);
+    s.edit = measured(-17, 1);
+    situation("the same, surely measured", s, 10, [](const Scene& r) { CHECK(only(r, CLOSING, 1, 2)); });
+    // As well as the tracker usually knows it, a real danger is told as early as ever.
+    s = Scene();
+    s.speed = kmh(100);
+    s.actors = {car(300, 0)};
+    s.actors[0].appears = 6;
+    s.edit = [](LiveState& q, float) { for (Track& o : q.tracks) o.sigma_vx = 0.6f + 0.02f * o.x; };
+    Times jam;
+    situation("standing traffic, usual uncertainty", s, 12, [&](const Scene& r) { jam.add(r, CLOSING); CHECK(only(r, CLOSING, 1, 2)); });
+    jam.check("usual uncertainty", 3.2f, 2.4f);
+}
+
 void persons() {
     Scene s;
     s.speed = kmh(50);
@@ -783,6 +808,7 @@ int main() {
     lateResults();
     closingInStaysSilent();
     onlyTimeToContact();
+    uncertainSpeed();
     persons();
     tooClose();
     speeding();

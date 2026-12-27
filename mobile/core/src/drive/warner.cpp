@@ -15,6 +15,8 @@ constexpr float kFirmSteady      = 3.6f;      ///< CAUTION, when it stays the sa
 constexpr float kLeastClosing    = 1.5f;      ///< Slower approaches are parking and queueing [m/s]
 constexpr float kLeastSpeed      = 3.5f;      ///< [m/s]
 constexpr float kAccelNoise      = 0.6f;      ///< Measured acceleration of others below this counts as none
+constexpr float kDoubt           = 1.5f;      ///< Even if the other one is this many sigmas faster than measured,
+constexpr float kDoubtShare      = 0.5f;      ///< this share of the braking must be needed
 constexpr float kPersonSpeed     = 110 / 3.6f;   ///< Faster only on motorways, where a "person" is a mistake
 constexpr float kPersonQuick     = 70 / 3.6f;    ///< Below, a short look at a person is enough
 constexpr float kHidden          = 0.3f;         ///< Missing in the pictures for longer than this: hidden [s]
@@ -236,7 +238,13 @@ void Warner::Impl::judge(Known& k, const Track& o, const LiveState& s) {
     const float push = (std::isfinite(o.ax) ? o.ax : 0) + accel;
     a.other_accel = std::clamp(push > 0 ? std::max(0.0f, push - kAccelNoise) : std::min(0.0f, push + kAccelNoise), -9.0f, 1.5f);
     const bool moving = speed > kLeastSpeed && closing > kLeastClosing;
-    k.needed = ahead && moving ? brakingNeeded(a, kReaction * set.closing_sensitivity) * set.closing_sensitivity : 0;
+    const auto braking_needed = [&] {
+        return ahead && moving ? brakingNeeded(a, kReaction * set.closing_sensitivity) * set.closing_sensitivity : 0;
+    };
+    k.needed = braking_needed();
+    // The benefit of the doubt: if it is as fast as it may well be, there must still be a danger.
+    a.other_speed += kDoubt * (std::isfinite(o.sigma_vx) ? std::max(0.0f, o.sigma_vx) : 0);
+    const float at_least = braking_needed() / kDoubtShare;
 
     // A driver who brakes already has seen it. The full alert stays if that is not nearly enough.
     const float braking = std::max(0.0f, -accel);
@@ -250,8 +258,8 @@ void Warner::Impl::judge(Known& k, const Track& o, const LiveState& s) {
         if (yes) { time += dt; looks += look; }
         else { time = std::max(0.0f, time - 2 * dt); if (time <= 0) looks = 0; }
     };
-    count(k.needed >= firm, k.firm_time, k.firm_looks);
-    count(k.needed >= hard, k.hard_time, k.hard_looks);
+    count(std::min(k.needed, at_least) >= firm, k.firm_time, k.firm_looks);
+    count(std::min(k.needed, at_least) >= hard, k.hard_time, k.hard_looks);
 }
 
 void Warner::Impl::closingIn(const LiveState& s, bool person) {

@@ -44,7 +44,7 @@ bool Standstill::decide(const Hints& h, double dt) {
     if (standing_) {
         if (std::fabs(pushed_) > 0.15 || (h.gps_fresh && h.gps_speed > 1.0)) {
             standing_ = false;
-            calm_time_ = silent_time_ = 0;
+            calm_time_ = silent_time_ = left_ = 0;
             return false;
         }
         f_calm_ += share(dt, 5) * (std::clamp(shake, 0.02, 0.5) - f_calm_);
@@ -61,10 +61,12 @@ bool Standstill::decide(const Hints& h, double dt) {
     const double speed = std::fabs(h.speed);
     const bool   slow = gps_zero ? speed < 0.8 : speed < 0.1 + (sure ? 1.0 : 3.0) * h.speed_sigma && !gps_moves;
     const bool   steady = std::fabs(h.accel) < (sure ? 0.25 : 0.6);
+    left_ += dt;
     calm_time_ = calm && slow && steady ? calm_time_ + dt : 0;
     // No moving car is silent for long, whatever the estimated speed says.
     silent_time_ = silent && !gps_moves ? silent_time_ + dt : 0;
-    if (calm_time_ > (sure ? 0.15 : h.speed_sigma < 6 ? 2.0 : 4.0) || silent_time_ > 5) {
+    // A car that has just begun to creep is as calm as a standing one.
+    if (calm_time_ > (sure ? (left_ < 3 ? 1.0 : 0.15) : h.speed_sigma < 6 ? 2.0 : 4.0) || silent_time_ > 5) {
         standing_ = true;
         pushed_ = stood_ = 0;
         turned_ = {};
@@ -73,10 +75,16 @@ bool Standstill::decide(const Hints& h, double dt) {
     return standing_;
 }
 
+namespace { constexpr double kLean = 0.005; }              // Nose rises by this much per m/s² [rad]
+
+void BodyPitch::reset(double accel) {
+    angle_ = std::clamp(-kLean * accel, -0.1, 0.1);
+    trend_ = 0;
+}
+
 void BodyPitch::sample(double nose_up_rate, double accel, double dt) {
-    constexpr double lean = 0.005;                         // Nose rises by this much per m/s² [rad]
     constexpr double corner = 2.5, damping = 1.2;          // [rad/s]
-    const double e = -lean * accel - angle_;
+    const double e = -kLean * accel - angle_;
     trend_ += corner * corner * e * dt;                    // Swallows gyro bias and long bends of the road
     angle_ += (-nose_up_rate + trend_ + 2 * damping * corner * e) * dt;
     angle_ = std::clamp(angle_, -0.1, 0.1);

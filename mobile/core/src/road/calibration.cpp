@@ -18,7 +18,54 @@ using calib::SIZE;
 constexpr double kDegree = 3.14159265358979323846 / 180;
 constexpr double kChunk = 1.0;               // s of usable driving summed up in one belief
 constexpr size_t kKeep = 90;                 // beliefs, about two minutes of usable driving
+constexpr int    kLoyal = 12;                // comparisons without success until an old position is doubted
 constexpr double kUsualHeight = 1.25;        // m
+constexpr double kFeltRoll = 1.3;            // degrees, enough after a turn: smooth roads never tell more
+constexpr float  kNearlyStanding = 3;        // m/s, there the camera learns nothing about its position
+constexpr double kLongestHold = 20;          // s, then nobody knows what happened to the phone
+constexpr double kStaleLines = 2.5;          // s until the lane finder has forgotten what it saw before a turn of the phone
+
+/// Two answers to the question where the phone points after the motion sensors felt a turn.
+/// The next chunks of driving decide between them.
+struct Doubt {
+    static constexpr double kMost = 2.5;     // a single chunk never decides: hills and lane changes repeat their error
+    static constexpr double kEnough = 4;     // logarithm of the likelihood ratio
+
+    bool   open = false;
+    bool   grave = false;                    ///< Distances would be wrong if the other one is true, and nobody knows
+    double here[calib::UNKNOWNS] = {}, there[calib::UNKNOWNS] = {};   ///< In use; the other one
+    double sigma[calib::UNKNOWNS] = {};      ///< Of the other one
+    double score = 0;                        ///< Positive: the other one fits better
+    double heard = 0;                        ///< What the score could be by now if all chunks agreed
+    size_t chunks = 0;
+
+    void add(const Belief& b) {
+        double gain = 0, clear = 0;
+        for (int i = 0; i < calib::UNKNOWNS; ++i) {
+            const double step = there[i] - here[i];
+            gain += step * b.value[i];
+            for (int j = 0; j < calib::UNKNOWNS; ++j) {
+                gain -= 0.5 * b.info[i][j] * (there[i] * there[j] - here[i] * here[j]);
+                clear += 0.5 * b.info[i][j] * step * (there[j] - here[j]);
+            }
+        }
+        score += std::clamp(gain, -kMost, kMost);
+        heard += std::min(clear, kMost);
+        ++chunks;
+    }
+    bool wrong() const { return open && score > kEnough; }
+    bool settled() const { return score < -kEnough || heard > 4 * kEnough; }
+};
+
+/// A position that was right once. The phone comes back to about the same one.
+Belief usual(const CameraPose& p) {
+    Belief b;
+    b.add(PITCH, p.pitch, 0.3 * kDegree);
+    b.add(YAW, p.yaw, 0.3 * kDegree);
+    b.add(ROLL, p.roll, 0.6 * kDegree);
+    b.add(SIZE, std::log(p.height), 0.04);
+    return b;
+}
 
 double median(std::vector<float>& v) {
     const size_t k = v.size() / 2;
@@ -40,10 +87,18 @@ struct Calibrator::Impl {
     calib::GroundFlow flow;
     std::vector<calib::GroundShift> shifts;
     int               attempt = 0;           ///< Which pitch angle to try for the patches
+    int               misses = 0;            ///< Comparisons since they were last found where the old position expects them
     std::vector<Belief> beliefs;             ///< Oldest first
     std::vector<float>  widths;              ///< Lane widths divided by the camera height
-    CameraPose saved;
+    Belief     saved;                        ///< Known without these chunks: from the last drive or before a turn of the phone
     bool       have_saved = false;
+    CameraPose home;                         ///< Where the phone sat before somebody took it out; valid once it is known
+
+    uint32_t   turns = 0;                    ///< Last turn of the phone that was dealt with
+    Time       turned = -1e18;               ///< When that was
+    bool       held = false;                 ///< Somebody moves the phone right now
+    bool       trusted = false;              ///< It turned, but the sensors have measured how far
+    Doubt      doubt;
 
     Time       last = 0;
     bool       started = false;
@@ -56,7 +111,10 @@ struct Calibrator::Impl {
     Belief start() const;
     void   finishChunk();
     void   solve();
-    Belief savedBelief() const;
+    void   clearChunk();
+    void   take(const MountTurn& turn);
+    void   admitDoubt();
+    void   carryOn(const double (&mean)[calib::UNKNOWNS], const double (&sigma)[calib::UNKNOWNS], size_t chunks);
     bool   moved(int k, size_t count, double limit, double share) const;
     size_t chunksSinceMove() const;
 };
@@ -65,7 +123,7 @@ struct Calibrator::Impl {
 Belief Calibrator::Impl::start() const {
     Belief b;
     b.add(PITCH, gravity ? gravity_pitch : 0.0, (gravity ? 2.5 : 6.0) * kDegree);
-    b.add(YAW, 0, 5 * kDegree);
+    b.add(YAW, 0, (trusted ? 20 : 5) * kDegree);           // Whoever turned the phone had a reason
     b.add(ROLL, gravity ? gravity_roll : 0.0, (gravity ? 1.5 : 2.5) * kDegree);
     b.add(SIZE, std::log(kUsualHeight), 0.12);
     if (widths.size() > 100) {
@@ -76,18 +134,9 @@ Belief Calibrator::Impl::start() const {
     return b;
 }
 
-Belief Calibrator::Impl::savedBelief() const {
-    Belief b;
-    b.add(PITCH, saved.pitch, 0.3 * kDegree);
-    b.add(YAW, saved.yaw, 0.3 * kDegree);
-    b.add(ROLL, saved.roll, 0.6 * kDegree);
-    b.add(SIZE, std::log(saved.height), 0.04);
-    return b;
-}
-
 void Calibrator::Impl::solve() {
     std::vector<Belief> all = beliefs;
-    if (have_saved) all.push_back(savedBelief());
+    if (have_saved) all.push_back(saved);
     now = calib::combine(start(), all);
     pose.pitch  = static_cast<float>(now.mean[PITCH]);
     pose.yaw    = static_cast<float>(now.mean[YAW]);
@@ -98,10 +147,16 @@ void Calibrator::Impl::solve() {
     const auto part = [&](int k, double sigma) { return std::min(1.0, sigma * sigma / (now.sigma[k] * now.sigma[k])); };
     const size_t needed = have_saved ? 3 : 12;
     const double seen = std::min(1.0, static_cast<double>(beliefs.size()) / static_cast<double>(needed));
-    const double sure = std::min({part(PITCH, 0.14 * kDegree), part(YAW, 0.16 * kDegree), part(SIZE, 0.05), part(ROLL, 0.9 * kDegree)});
+    const double sure = std::min({part(PITCH, 0.14 * kDegree), part(YAW, 0.16 * kDegree), part(SIZE, 0.05),
+                                  part(ROLL, (trusted ? kFeltRoll : 0.9) * kDegree)});
     pose.progress = static_cast<float>(std::min(seen, sure));
-    pose.valid = pose.progress >= 0.999f;
+    // After a turn that the sensors have measured, distances stay useful with a little less.
+    // The camera must confirm it soon.
+    const bool enough = trusted && beliefs.size() < 15 && now.sigma[PITCH] < 0.3 * kDegree && now.sigma[YAW] < 0.4 * kDegree &&
+                        now.sigma[ROLL] < kFeltRoll * kDegree && now.sigma[SIZE] < 0.06;
+    pose.valid = !held && (enough || pose.progress >= 0.999f);
     if (pose.valid) pose.progress = 1;
+    if (held) pose.progress = 0;
 }
 
 /// True if the last `count` chunks agree about the unknown `k` but are off by more than `limit`.
@@ -111,7 +166,7 @@ bool Calibrator::Impl::moved(int k, size_t count, double limit, double share) co
     const std::vector<Belief> late(beliefs.end() - static_cast<long>(count), beliefs.end());
     std::vector<Belief> early(beliefs.begin(), beliefs.end() - static_cast<long>(count));
     if (early.size() < 3 && !have_saved) return false;
-    if (have_saved) early.push_back(savedBelief());
+    if (have_saved) early.push_back(saved);
     const Estimate fresh = calib::combine(start(), late), before = calib::combine(start(), early);
     const double off = fresh.mean[k] - before.mean[k];
     if (std::fabs(off) < std::max(limit, 3.5 * std::hypot(fresh.sigma[k], before.sigma[k]))) return false;
@@ -165,22 +220,103 @@ void Calibrator::Impl::finishChunk() {
     if (!b.empty()) {
         beliefs.push_back(b);
         if (beliefs.size() > kKeep) beliefs.erase(beliefs.begin());
+        if (doubt.open) doubt.add(b);
+        if (doubt.wrong()) {
+            const Doubt d = doubt;
+            carryOn(d.there, d.sigma, std::min(d.chunks, beliefs.size()));
+        } else if (doubt.settled()) {
+            doubt.open = false;
+        }
         const size_t fresh = chunksSinceMove();
         if (fresh > 0) {
             beliefs.erase(beliefs.begin(), beliefs.end() - static_cast<long>(fresh));
-            have_saved = false;
+            have_saved = trusted = doubt.open = false;
             widths.clear();
             flow.reset();
         }
         solve();
-        attempt = 0;
+        if (!have_saved) attempt = 0;
     }
+    clearChunk();
+}
+
+void Calibrator::Impl::clearChunk() {
     pitch.clear(); yaw.clear();
     ground = calib::GroundSum();
     chunk_time = 0;
     side_pull = 0;
     side_known = false;
     side_way = 0;
+}
+
+/// Goes on from a pose that was not seen but concluded. Only the last `chunks` belong to it.
+void Calibrator::Impl::carryOn(const double (&mean)[calib::UNKNOWNS], const double (&sigma)[calib::UNKNOWNS], size_t chunks) {
+    beliefs.erase(beliefs.begin(), beliefs.end() - static_cast<long>(chunks));
+    saved = Belief();
+    for (int k = 0; k < calib::UNKNOWNS; ++k) saved.add(k, mean[k], sigma[k]);
+    have_saved = trusted = true;
+    doubt.open = false;
+    flow.reset();
+}
+
+/// The motion sensors felt that the phone was turned in its holder.
+void Calibrator::Impl::take(const MountTurn& turn) {
+    turns = turn.serial;
+    turned = turn.t;
+    if (pose.valid) home = pose;
+    held = turn.kind == MountTurn::Kind::HELD;
+    if (held) { solve(); return; }
+    clearChunk();                                          // Half of it was seen before the turn
+    if (turn.kind == MountTurn::Kind::LOST) {
+        // As at the start of a drive: it mostly goes back into the same holder, and the road checks that.
+        beliefs.clear();
+        trusted = doubt.open = gravity = false;
+        have_saved = home.valid;
+        if (have_saved) saved = usual(home);
+        flow.reset();
+        solve();
+        return;
+    }
+    // Even a good measurement may be wrong, and a weak one may be right: remember both answers.
+    const bool   sure = turn.kind == MountTurn::Kind::TURNED;
+    const double unsure[calib::UNKNOWNS] = {turn.pitch_sigma, turn.yaw_sigma, turn.roll_sigma, 0.01};
+    double by[calib::UNKNOWNS] = {turn.pitch, turn.yaw, turn.roll, 0};
+    if (!sure) for (int k = 0; k < SIZE; ++k) if (std::fabs(by[k]) < 1.5 * unsure[k]) by[k] = 0;   // Noise would spoil the comparison
+    double old[calib::UNKNOWNS], old_sigma[calib::UNKNOWNS], moved[calib::UNKNOWNS], moved_sigma[calib::UNKNOWNS];
+    for (int k = 0; k < calib::UNKNOWNS; ++k) {
+        old[k] = now.mean[k];
+        old_sigma[k] = std::max(now.sigma[k], k == SIZE ? 0.01 : 0.1 * kDegree);
+        moved[k] = old[k] + by[k];
+        moved_sigma[k] = std::hypot(old_sigma[k], unsure[k]);
+    }
+    if (sure) {
+        gravity_pitch += turn.pitch;
+        gravity_roll += turn.roll;
+        // While nothing was known yet there is nothing to carry on either.
+        const bool worth = have_saved || beliefs.size() >= 3;
+        if (worth) carryOn(moved, moved_sigma, 0);
+        else beliefs.clear();
+        flow.reset();
+        solve();
+        if (!worth) return;
+    }
+    if (std::all_of(by, by + SIZE, [](double v) { return v == 0; })) return;
+    doubt = Doubt();
+    doubt.open = true;
+    doubt.grave = !sure && (std::fabs(by[PITCH]) > 0.5 * kDegree || std::fabs(by[YAW]) > 0.6 * kDegree || std::fabs(by[ROLL]) > 1.6 * kDegree);
+    std::copy(sure ? moved : old, (sure ? moved : old) + calib::UNKNOWNS, doubt.here);
+    std::copy(sure ? old : moved, (sure ? old : moved) + calib::UNKNOWNS, doubt.there);
+    std::copy(sure ? old_sigma : moved_sigma, (sure ? old_sigma : moved_sigma) + calib::UNKNOWNS, doubt.sigma);
+}
+
+/// While the car stands or crawls the camera cannot tell which answer is right, for minutes if need be.
+/// Hardly anybody has to be warned there, so the position counts as unknown until the road has confirmed one.
+void Calibrator::Impl::admitDoubt() {
+    if (!doubt.open || !doubt.grave || !pose.valid) return;
+    double sigma[calib::UNKNOWNS];
+    for (int k = 0; k < calib::UNKNOWNS; ++k) sigma[k] = std::hypot(doubt.sigma[k], doubt.there[k] - doubt.here[k]);
+    carryOn(doubt.there, sigma, 0);
+    solve();
 }
 
 Calibrator::Calibrator() : impl_(new Impl) {}
@@ -193,8 +329,10 @@ void Calibrator::restore(const CameraPose& saved) {
     if (!sane(saved.pitch, 0.5f) || !sane(saved.yaw, 0.5f) || !sane(saved.roll, 0.3f) ||
         !(saved.height > 0.7f && saved.height < 3.0f)) return;
     reset();
-    impl_->saved = saved;
+    impl_->saved = usual(saved);
     impl_->have_saved = true;
+    impl_->home = saved;
+    impl_->home.valid = true;
     impl_->solve();
 }
 
@@ -202,8 +340,20 @@ void Calibrator::update(const Image& image, const LaneFinder& finder, const Lane
                         const EgoMotion& ego, const MotionFilter& motion) {
     Impl& m = *impl_;
     const float dt = m.started ? static_cast<float>(image.t - m.last) : 0.0f;
+    const uint32_t count = motion.mountTurns();
+    if (!m.started) m.turns = count;                       // What happened before does not matter
+    else if (count < m.turns) m.turns = 0;                 // The filter began anew
     m.last = image.t;
     m.started = true;
+    MountTurn turn;
+    while (motion.mountTurn(m.turns, turn)) m.take(turn);
+    if (m.held && image.t > m.turned + kLongestHold) {     // The sensors fell silent
+        turn = MountTurn();
+        turn.serial = m.turns;
+        turn.t = image.t;
+        m.take(turn);
+    }
+    if (ego.speed < kNearlyStanding) m.admitDoubt();
     const Intrinsics& cam = image.cam;
     const bool picture = cam.width > 32 && cam.height > 32 && cam.fx > 0 && cam.fy > 0 &&
                          image.gray.size() >= static_cast<size_t>(cam.width) * static_cast<size_t>(cam.height);
@@ -230,7 +380,8 @@ void Calibrator::update(const Image& image, const LaneFinder& finder, const Lane
 
     // Vanishing point of the lane borders.
     float u, v, confidence;
-    if (gentle && ego.speed > 8 && finder.vanishingPoint(u, v, confidence) && confidence > (straight ? 0.3f : 0.5f)) {
+    if (gentle && ego.speed > 8 && image.t > m.turned + kStaleLines &&
+        finder.vanishingPoint(u, v, confidence) && confidence > (straight ? 0.3f : 0.5f)) {
         float p, y;
         lanes::aimAt((u - cam.cx) / cam.fx, (v - cam.cy) / cam.fy, m.pose.roll, p, y);
         m.pitch.push_back(p - ego.pitch_offset);
@@ -257,15 +408,18 @@ void Calibrator::update(const Image& image, const LaneFinder& finder, const Lane
 
     // Texture of the road.
     if (std::fabs(ego.yaw_rate) < 0.12f) {
-        const bool rough = m.now.sigma[SIZE] > 0.06 || m.now.sigma[PITCH] > 0.5 * kDegree;
         // Patches are only found again if the pitch is about right: try others at the start.
         constexpr float kTry[] = {0, 2, -2, 4, -4, 6, -6};
         constexpr int   kTries = static_cast<int>(sizeof kTry / sizeof *kTry);
+        const bool search = m.beliefs.size() < 3 && (!m.have_saved || m.misses >= kLoyal);
+        const Estimate known = search && m.have_saved ? calib::combine(m.start(), {}) : m.now;   // As if there was no old position
         CameraPose guess = m.pose;
-        if (m.beliefs.size() < 3 && !m.have_saved) guess.pitch += kTry[m.attempt] * static_cast<float>(kDegree);
+        if (search) guess.pitch = static_cast<float>(known.mean[PITCH] + kTry[m.attempt] * kDegree);
+        const bool rough = known.sigma[SIZE] > 0.06 || known.sigma[PITCH] > 0.5 * kDegree;
         if (m.flow.update(image, guess, ego.pitch_offset, ahead, ego.yaw_rate * dt, rough ? 0.3f : 0.15f, m.shifts)) {
-            const bool fits = m.ground.add(m.shifts, guess, m.now);
-            if (!fits) m.attempt = (m.attempt + 1) % kTries;
+            const bool fits = m.ground.add(m.shifts, guess, known);
+            if (!fits && search) m.attempt = (m.attempt + 1) % kTries;
+            if (!search) m.misses = fits ? 0 : m.misses + 1;
             useful |= fits;
         }
     } else {

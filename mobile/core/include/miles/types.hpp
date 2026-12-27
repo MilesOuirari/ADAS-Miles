@@ -129,6 +129,7 @@ struct Track {
     float    vy       = 0;         ///< [m/s]
     float    ax       = 0;         ///< Relative acceleration [m/s²]
     float    sigma_x  = kInf;      ///< One standard deviation of x [m]
+    float    sigma_vx = 0;         ///< One standard deviation of vx at the distance x, 0 = not given [m/s]
     float    ttc      = kInf;      ///< Time to contact from closing speed [s]
     float    width    = 1.8f, height = 1.5f, length = 4.4f;   ///< [m]
     float    age      = 0;         ///< Since first seen [s]

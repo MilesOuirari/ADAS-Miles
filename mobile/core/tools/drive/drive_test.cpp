@@ -5,13 +5,15 @@
  *   ffmpeg -i <drive>/video.hevc -f rawvideo -pix_fmt yuv420p - |
  *     drive_test --drive <folder> --detector <onnx> [--signs <onnx>] --out <csv>
  *                [--size 1164x874] [--focal 910] [--every 2] [--threads 2] [--tier 1]
- *                [--trip <file>] [--car width,lens_to_bumper,lens_offset]
+ *                [--trip <file>] [--car width,lens_to_bumper,lens_offset] [--record <file>]
  *
  * --every N analyses every Nth picture (2 = 10 per second for a 20 Hz video).
+ * --record keeps what the detector saw, so that replay can repeat tracking and warnings without the pictures.
  * --slower N imitates a phone that needs N times the computing time: pictures that come during the analysis are lost.
  */
 #include "miles/engine.hpp"
 #include "miles/log.hpp"
+#include "recording.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -69,6 +71,10 @@ int main(int argc, char** argv) {
                gps = table(o["--drive"] + "/gps.csv"), baro = table(o["--drive"] + "/pressure.csv");
     if (o.count("--trip") && !engine.startTrip(o["--trip"], "{}")) return 1;
 
+    std::FILE* record = o.count("--record") ? std::fopen(o["--record"].c_str(), "w") : nullptr;
+    if (record) engine.watch([record](const TrackerInput& i) { recording::write(record, i); });
+    else if (o.count("--record")) return 1;
+
     std::FILE* out = std::fopen(o["--out"].c_str(), "w");
     if (!out) return 1;
     std::fprintf(out, "t,speed,speed_sigma,accel,yaw_rate,slope,slope_valid,pitch,yaw,roll,height,progress,valid,pitch_offset,"
@@ -119,6 +125,7 @@ int main(int argc, char** argv) {
         }
         LiveState s;
         if (!engine.stateAt(t, s)) continue;
+        if (record) recording::write(record, t, s.ego);
         const Track* lead = s.lead();
         std::fprintf(out, "%.4f,%.3f,%.3f,%.3f,%.4f,%.4f,%d,%.5f,%.5f,%.5f,%.3f,%.2f,%d,%.5f,"
                           "%d,%.3f,%.5f,%.7f,%.9f,%.2f,%.3f,%.5f,%.7f,%.9f,%.2f,%.6f,%u,%.2f,%.2f,%.2f,%.2f,%d,"
@@ -137,6 +144,7 @@ int main(int argc, char** argv) {
         std::fputc('\n', out);
     }
     std::fclose(out);
+    if (record && std::fclose(record) != 0) return 1;
     if (o.count("--trip") && !engine.stopTrip()) return 1;
     if (!times.empty()) {
         std::sort(times.begin(), times.end());

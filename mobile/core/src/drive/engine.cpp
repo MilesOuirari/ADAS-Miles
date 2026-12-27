@@ -93,6 +93,7 @@ struct Engine::Impl {
     SpeedLimit   limit;
     std::deque<Time> recent;              ///< Analysed pictures of the last two seconds
     float        latency = 0;
+    std::function<void(const TrackerInput&)> watcher;
 
     // Wishes that the vision thread fulfils before the next picture.
     std::mutex   wishes;
@@ -232,6 +233,7 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
         const bool  crop = effort.crop_from >= 0 && speed >= effort.crop_from;
         detections = detector.run(image, crop ? Detector::roadCrop(image.cam, s->pose, s->lanes.curvature) : Box());
     }
+    if (!rests && watcher) watcher({p.t, image.cam, s->pose, ego, s->lanes, detections});
     if (!rests) tracker.update(p.t, image.cam, s->pose, ego, s->lanes, detections);
     s->tracks = tracker.tracks(p.t);
     // Up to here the lines were as the lens sees them; road users already belong to the middle of the car.
@@ -460,5 +462,10 @@ void Engine::recalibrate() {
 
 bool Engine::startTrip(const std::string& path, const std::string& info_json) { return impl_->recorder.start(path, info_json); }
 bool Engine::stopTrip() { return impl_->recorder.stop(); }
+
+void Engine::watch(std::function<void(const TrackerInput&)> watcher) {
+    const std::lock_guard<std::mutex> hold(impl_->vision);
+    impl_->watcher = std::move(watcher);
+}
 
 } // namespace miles

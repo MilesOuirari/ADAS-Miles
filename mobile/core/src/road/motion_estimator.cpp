@@ -65,6 +65,18 @@ void Estimator::newMount() {
     refresh();
 }
 
+void Estimator::turnMount(double pitch, double yaw, double sigma_pitch, double sigma_yaw) {
+    // Attitude and gyroscope were right all the time. The driving direction moved in
+    // the frame of the phone, and the turn was taken for a turn of the car.
+    x_[UP]     += pitch;
+    x_[SIDE]   -= yaw;
+    x_[COURSE] -= yaw;
+    widen(UP, sigma_pitch);
+    widen(SIDE, sigma_yaw);
+    widen(COURSE, sigma_yaw);
+    refresh();
+}
+
 void Estimator::refresh() {
     sn_ = std::sin(x_[NOSE]); cn_ = std::cos(x_[NOSE]);
     sb_ = std::sin(x_[BANK]); cb_ = std::cos(x_[BANK]);

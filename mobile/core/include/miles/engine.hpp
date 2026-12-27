@@ -5,6 +5,7 @@
 #include "miles/source.hpp"
 #include "miles/tracker.hpp"
 #include "miles/warnings.hpp"
+#include <functional>
 #include <memory>
 
 namespace miles {
@@ -15,6 +16,16 @@ struct EngineConfig {
     int          threads = 2;         ///< For the neural networks
     VehicleShape car;
     WarningSettings warnings;
+};
+
+/// Everything the tracker gets from one picture.
+struct TrackerInput {
+    Time       t = 0;
+    Intrinsics cam;
+    CameraPose pose;
+    EgoMotion  ego;
+    LaneState  lanes;
+    std::vector<Detection> detections;
 };
 
 /**
@@ -45,6 +56,10 @@ public:
 
     bool startTrip(const std::string& path, const std::string& info_json);
     bool stopTrip();                  ///< False if none was running or anything could not be written
+
+    /// Hands out what the tracker gets, from the vision thread. For desktop tools: tools/drive/replay.cpp
+    /// repeats tracking and warnings from it. Call it before the first picture.
+    void watch(std::function<void(const TrackerInput&)> watcher);
 
 private:
     struct Impl;

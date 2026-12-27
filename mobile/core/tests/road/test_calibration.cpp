@@ -1,5 +1,7 @@
 #include "check.hpp"
 #include "road/test_lanes_scene.hpp"
+#include "road/test_motion_sim.hpp"
+#include <memory>
 #include <limits>
 
 using namespace miles;
@@ -18,6 +20,10 @@ struct Rig {
     Road         road = scene::lane(3.6);
     float        speed_sigma = 0.2f;
     bool         lanes_known = true;            // false: only the vanishing point is passed on
+    std::unique_ptr<sim::Drive> sensors;        // of the phone; without them the own movement is simply known
+    CameraPose   from, by;                      // The phone is turned by `by` ...
+    double       turned = 1e9, takes = 0.4;     // ... from this moment on, within `takes` seconds
+    bool         only_felt = false;             // The camera does not see the turn
 
     /// Drives `seconds` or until the calibration becomes valid (or invalid); returns the time needed.
     enum Until { END, VALID, INVALID };
@@ -27,6 +33,7 @@ struct Rig {
             car.move(0.1);
             EgoMotion ego = car.ego();
             ego.speed_sigma = speed_sigma;
+            if (sensors) ego = feel();
             const Image picture = car.look(road);
             const LaneState lanes = finder.update(picture, calibrator.pose(), ego);
             calibrator.update(picture, finder, lanes_known ? lanes : LaneState(), ego, motion);
@@ -38,6 +45,51 @@ struct Rig {
         return car.t - begin;
     }
     bool sane = true;
+
+    /// Lets the phone have sensors, which `motion` gets to see.
+    void addSensors() {
+        sim::Setup s;
+        s.start_speed = car.speed;
+        car.t = 0;
+        from = car.pose;
+        sensors = std::make_unique<sim::Drive>(s);
+    }
+    CameraPose mountAt(double t) const {
+        const float k = static_cast<float>(0.5 - 0.5 * std::cos(sim::kPi * std::clamp((t - turned) / takes, 0.0, 1.0)));
+        CameraPose p = from;
+        p.pitch += k * by.pitch; p.yaw += k * by.yaw; p.roll += k * by.roll;
+        return p;
+    }
+    void turn(double pitch, double yaw, double roll) {
+        from = mountAt(car.t);
+        by.pitch = static_cast<float>(pitch * kDegree);
+        by.yaw = static_cast<float>(yaw * kDegree);
+        by.roll = static_cast<float>(roll * kDegree);
+        turned = car.t;
+    }
+    EgoMotion feel() {
+        while (sensors->now.t < car.t) {
+            const CameraPose p = mountAt(sensors->now.t);
+            sensors->s.pitch = p.pitch; sensors->s.yaw = p.yaw; sensors->s.roll = p.roll;
+            sensors->run(motion, sensors->now.t + 0.005, [](const sim::Truth&, const EgoMotion&) {});
+        }
+        if (!only_felt) car.pose = mountAt(car.t);
+        car.speed = static_cast<float>(sensors->now.speed);
+        return motion.at(car.t);
+    }
+    /// Seconds with a wrong pose that claims to be right, and without any.
+    struct Time { double wrong = 0, none = 0; };
+    Time judge(double seconds) {
+        Time sum;
+        for (int i = 0; i < static_cast<int>(10 * seconds + 0.5); ++i) {
+            drive(0.05);
+            const CameraPose p = calibrator.pose();
+            const bool right = std::fabs(p.pitch - car.pose.pitch) < 0.6 * kDegree && std::fabs(p.yaw - car.pose.yaw) < 0.8 * kDegree &&
+                               std::fabs(p.roll - car.pose.roll) < 2 * kDegree;
+            if (!p.valid) sum.none += 0.1; else if (!right) sum.wrong += 0.1;
+        }
+        return sum;
+    }
 };
 
 void aim(Car& car, double pitch, double yaw, double roll, double height) {
@@ -124,6 +176,62 @@ void noticesSmallMoves() {
     }
 }
 
+/// The sensors feel a slip long before the camera can be sure of it.
+void feelsMoves() {
+    Rig r;
+    aim(r.car, 2, 0, 0, 1.3);
+    r.addSensors();
+    r.drive(60, Rig::VALID);
+    CHECK(r.calibrator.pose().valid);
+    r.drive(5);
+    struct Case { double pitch, yaw, roll; };
+    for (const Case& c : {Case{1.2, 0, 0}, Case{-1.2, 0, 0}, Case{0, 1.6, 0}, Case{0, 0, 5}, Case{-1.8, -1.8, -4}}) {
+        r.turn(c.pitch, c.yaw, c.roll);
+        const Rig::Time t = r.judge(9);
+        std::printf("felt %.1f %.1f %.1f deg: pose wrong for %.1f s, missing for %.1f s\n", c.pitch, c.yaw, c.roll, t.wrong, t.none);
+        CHECK(t.wrong < 2.2);
+        CHECK(t.none < 0.5);                                    // Small and well measured: no need to stop
+        compare(r.calibrator.pose(), r.car.pose, 0.4, 0.05);
+    }
+
+    // Somebody aims the phone anew: no distances until the road has confirmed it.
+    r.turn(9, -5, 4);
+    r.takes = 0.7;
+    const Rig::Time t = r.judge(20);
+    std::printf("aimed anew: pose wrong for %.1f s, missing for %.1f s\n", t.wrong, t.none);
+    CHECK(t.wrong < 1);
+    CHECK(t.none > 1);
+    CHECK(r.calibrator.pose().valid);
+    compare(r.calibrator.pose(), r.car.pose, 0.4, 0.05);
+
+    // The sensors are wrong for once: the camera takes it back.
+    r.only_felt = true;
+    r.takes = 0.4;
+    r.turn(2, 0, 0);
+    r.drive(1.6);
+    const Rig::Time lie = r.judge(10);
+    std::printf("felt but not real: pose wrong for %.1f s, missing for %.1f s\n", lie.wrong, lie.none);
+    CHECK(lie.wrong + lie.none < 6);
+    compare(r.calibrator.pose(), r.car.pose, 0.3, 0.05);
+    CHECK(r.sane);
+}
+
+/// Too little for the sensors alone, or too slow a road: then the camera has to agree, which takes seconds only.
+void confirmsWeakSigns() {
+    Rig r;
+    aim(r.car, 2, 0, 0, 1.3);
+    r.car.speed = 10;
+    r.addSensors();
+    r.drive(60, Rig::VALID);
+    CHECK(r.calibrator.pose().valid);
+    r.drive(15);
+    r.turn(0.85, 0, 0);
+    const Rig::Time t = r.judge(12);
+    std::printf("weak sign: pose wrong for %.1f s, missing for %.1f s\n", t.wrong, t.none);
+    CHECK(t.wrong < 5);
+    compare(r.calibrator.pose(), r.car.pose, 0.4, 0.05);
+}
+
 void noticesRollOnSmoothRoad() {
     // Only rough asphalt shows roll and height, and here it is rare; the lines go on all the time.
     Rig r;
@@ -199,6 +307,53 @@ void savedPose() {
     }
 }
 
+/// The driver starts the app and then takes the phone once more out of its holder.
+void putBack() {
+    CameraPose saved;
+    saved.pitch = static_cast<float>(2 * kDegree);
+    saved.height = 1.3f;
+    saved.valid = true;
+    Rig r;
+    aim(r.car, 2, 0, 0, 1.3);
+    r.car.speed = 0;
+    r.addSensors();
+    r.calibrator.restore(saved);
+    r.sensors->accel = [](double t) { return t > 20 && t < 28 ? 1.75 : 0.0; };
+    r.takes = 0.8;
+    r.drive(6);
+    r.turn(35, 0, 60);
+    r.drive(4);
+    r.turn(-35, 0, -60);
+    r.drive(12);
+    MountTurn turn;
+    CHECK(r.motion.mountTurn(r.motion.mountTurns() - 1, turn) && turn.kind == MountTurn::Kind::LOST);
+    const double needed = r.drive(40, Rig::VALID);
+    std::printf("taken out and put back: valid after %.1f s\n", needed);
+    CHECK(r.calibrator.pose().valid);
+    CHECK(needed < 9);
+    r.drive(5);
+    compare(r.calibrator.pose(), r.car.pose, 0.4, 0.05);
+}
+
+/// A saved position that is no longer right must not blind the search on roads without markings.
+void staleSavedPose() {
+    CameraPose saved;
+    saved.pitch = static_cast<float>(5 * kDegree);
+    saved.yaw = static_cast<float>(1 * kDegree);
+    saved.height = 1.3f;
+    saved.valid = true;
+    Rig r;
+    aim(r.car, 2, 1, 0, 1.3);
+    r.road.stripes.clear();
+    r.car.speed = 14;
+    r.calibrator.restore(saved);
+    const double needed = r.drive(90, Rig::VALID);
+    std::printf("saved position 3 deg wrong, no markings: valid after %.1f s\n", needed);
+    CHECK(r.calibrator.pose().valid);
+    CHECK(needed < 45);
+    compare(r.calibrator.pose(), r.car.pose, 0.4, 0.05);
+}
+
 void withoutMarkings() {
     // Only the grain of the asphalt: pitch, yaw and height come from the known speed.
     Rig r;
@@ -239,6 +394,31 @@ void extremeInput() {
     CHECK(r.calibrator.pose().progress < 0.1f);
 }
 
+/// The camera of a standing car cannot tell whether the phone was turned.
+void doubtsAtRedLight() {
+    Rig r;
+    aim(r.car, 2, 0, 0, 1.3);
+    r.car.speed = 20;
+    r.addSensors();
+    r.drive(60, Rig::VALID);
+    r.drive(5);
+    const double t0 = r.car.t;
+    r.sensors->accel = [t0](double t) { return t < t0 ? 0.0 : t < t0 + 10 ? -2.0 : t < t0 + 30 ? 0.0 : t < t0 + 38 ? 2.5 : 0.0; };
+    r.drive(15);
+    CHECK(r.calibrator.pose().valid);
+    CHECK(r.car.speed < 0.1f);
+    r.turn(0, 1.5, 0);
+    const Rig::Time stands = r.judge(14);
+    CHECK(stands.wrong < 2);
+    CHECK(!r.calibrator.pose().valid);
+    const Rig::Time drives = r.judge(20);
+    std::printf("weak sign at a red light: pose wrong for %.1f s, then for %.1f s and missing for %.1f s\n", stands.wrong, drives.wrong, drives.none);
+    CHECK(drives.wrong == 0);
+    CHECK(drives.none < 15);
+    CHECK(r.calibrator.pose().valid);
+    compare(r.calibrator.pose(), r.car.pose, 0.4, 0.05);
+}
+
 } // namespace
 
 int main() {
@@ -246,9 +426,14 @@ int main() {
     needsMovement();
     noticesMovedPhone();
     noticesSmallMoves();
+    feelsMoves();
+    confirmsWeakSigns();
+    doubtsAtRedLight();
     noticesRollOnSmoothRoad();
     laneChangeIsNoMove();
     savedPose();
+    putBack();
+    staleSavedPose();
     withoutMarkings();
     extremeInput();
     return REPORT();

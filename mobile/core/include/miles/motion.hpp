@@ -14,6 +14,21 @@ struct GpsFix {
     bool   has_speed = false, has_heading = false, has_altitude = false;
 };
 
+/// The phone was turned in its holder, as far as the inertial sensors can tell.
+struct MountTurn {
+    enum class Kind : uint8_t {
+        MAYBE,          ///< It looks like one, but a bad road can do that too: let the camera decide
+        TURNED,         ///< Certain
+        HELD,           ///< Somebody is moving the phone right now; TURNED or LOST follows
+        LOST            ///< It sits differently, nobody knows how
+    };
+    uint32_t serial = 0;                              ///< Counts from 1
+    Time     t = 0;                                   ///< When it happened
+    Kind     kind = Kind::LOST;
+    float    pitch = 0, yaw = 0, roll = 0;            ///< Change of the angles in CameraPose [rad]
+    float    pitch_sigma = kInf, yaw_sigma = kInf, roll_sigma = kInf;
+};
+
 /**
  * Fuses GPS, accelerometer, gyroscope and barometer into the own movement.
  *
@@ -37,6 +52,11 @@ public:
 
     /// Mount angles from gravity and acceleration: a start value for the calibration.
     bool mountAngles(float& pitch, float& roll) const;
+
+    /// The first turn of the phone after the one with number `after`; false if there was none.
+    /// About one second passes between a turn and its report.
+    bool mountTurn(uint32_t after, MountTurn& out) const;
+    uint32_t mountTurns() const;                      ///< Number of the latest one, 0 = none yet
 
 private:
     struct Impl;

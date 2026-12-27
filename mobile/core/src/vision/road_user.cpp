@@ -39,27 +39,54 @@ constexpr double kSameBuild     = 0.5;     ///< Correlation of width and height:
 constexpr double kSizeWalk      = 0.004;   ///< Relative change of the visible size per square root second
 constexpr float  kUsefulPitch   = 0.02f;   ///< Up to this uncertainty the ground tells which side of a vehicle is seen [rad]
 constexpr double kOutlier       = 3.0;     ///< Beyond this many sigmas a measurement loses weight
+constexpr double kStrange       = 3.5;     ///< Beyond this many a box has not grown but frames something else
+constexpr int    kStrangeLooks  = 3;       ///< In a row, then that is what we follow
+constexpr double kApproaching   = 6.0;     ///< What comes closer this fast may well do so even faster [m/s]
+constexpr double kWander        = 0.016;   ///< Slow error of the width of a clear box, relative,
+constexpr double kWanderTime    = 1.0;     ///< and how long it stays alike [s]
+constexpr double kUnrestMemory  = 0.9;     ///< Weight of the boxes before when learning how much they jump
+constexpr double kLargestUnrest = 9.0;     ///< Against the usual variance
+constexpr double kRoofError     = 1.4;     ///< Errors of the height of a vehicle against those of its width
 constexpr float  kVoteMemory    = 0.92f;   ///< Weight of the kinds seen before against the new one
 constexpr float  kEdgeSpread    = 0.13f;   ///< Usual error of an edge when finding a vehicle again, share of the size
 constexpr float  kLargestJump   = 0.6f;    ///< Of the size in the picture between two sightings, natural logarithm
 constexpr float  kBonnetHides   = 0.20f;   ///< Below this slope the own bonnet may hide the wheels
 
 double sq(double v) { return v * v; }
+double tallError(ObjClass c) { return vehicle(c) ? kRoofError : 1; }
 
 } // namespace
 
+/// Measured against the radar: 1.3 % error in the width at a score of 0.8, 4 % at 0.4, 8 % at 0.25.
+float boxDoubt(float score) { return std::clamp(std::pow(0.8f / std::max(0.05f, score), 1.6f), 1.0f, 5.0f); }
+
 RoadUser::RoadUser(uint32_t id, Time t, const Sighting& s, const Surroundings& around)
-    : id_(id), born_(t), seen_(t), sized_(t), now_(t), cls_(s.detection.cls),
+    : id_(id), born_(t), begun_(t), seen_(t), sized_(t), now_(t), cls_(s.detection.cls),
       camera_height_(around.camera_height), pitch_sigma_(around.pitch_sigma) {
+    begin(s, around);
+    measure(s, around);
+}
+
+/// Forgets everything but this sighting.
+void RoadUser::begin(const Sighting& s, const Surroundings& around) {
+    begun_ = now_;
+    looks_ = strange_ = 0;
+    unrest_ = 1;
+    z_ = {};
+    p_ = {};
     resize(s);
+    p_[GROUND][GROUND] = groundVariance();
+    p_[WIDE_ERROR][WIDE_ERROR] = sq(kWander * boxDoubt(s.detection.score));
+    p_[TALL_ERROR][TALL_ERROR] = sq(tallError(cls_)) * p_[WIDE_ERROR][WIDE_ERROR];
     // Nothing is known about the movement: standing, oncoming or driving along.
     const double x = std::exp(z_[DIST]);
     p_[RATE][RATE] = sq(std::min(1.0, std::max(5.0, 0.8 * around.speed) / x));
     p_[PUSH][PUSH] = sq(kind(cls_).agility / x);
     bearing_ = (s.left + s.right) / 2;
+    drift_ = 0;
     pbb_ = static_cast<float>(sq(0.3 * (s.right - s.left) + s.noise));
+    pbd_ = 0;
     pdd_ = static_cast<float>(sq(3.0 / x));
-    measure(s, around);
 }
 
 /// (Re)starts size and distance from what is usual for the kind.
@@ -79,7 +106,6 @@ void RoadUser::resize(const Sighting& s) {
     const double tall = std::max(1e-3f, s.bottom - s.top), wide = std::max(1e-3f, s.right - s.left);
     z_[DIST] = turned_ || !vehicle(cls_) ? z_[HEIGHT] - std::log(tall) : z_[WIDTH] - std::log(wide);
     p_[DIST][DIST] = 1.0;                  // open: the measurement that follows decides
-    if (hits_ == 0) { z_[GROUND] = 0; p_[GROUND][GROUND] = groundVariance(); }
 }
 
 float RoadUser::depthShare() const {
@@ -115,11 +141,15 @@ void RoadUser::predict(Time t, const Surroundings& around) {
     f[PUSH][PUSH] = keep / grow;
     const double tilt = std::exp(-dt * (1 / kSlopeTime + (around.speed_known ? around.speed : kUsualSpeed) / kSlopeWay));
     f[GROUND][GROUND] = tilt;
+    const double same = std::exp(-dt / kWanderTime);
+    f[WIDE_ERROR][WIDE_ERROR] = f[TALL_ERROR][TALL_ERROR] = same;
 
     z_[DIST] += std::log(grow) + std::log(std::max(0.5, 1 + bearing_ * turn));
     z_[RATE] = (rate + total * dt) / grow;
     z_[PUSH] *= keep / grow;
     z_[GROUND] *= tilt;
+    z_[WIDE_ERROR] *= same;
+    z_[TALL_ERROR] *= same;
     push_ = static_cast<float>(z_[PUSH] + own / grow);
 
     std::array<Row, N> a{}, b{};
@@ -132,6 +162,9 @@ void RoadUser::predict(Time t, const Surroundings& around) {
     p_[WIDTH][WIDTH] += sq(kSizeWalk) * dt;
     p_[HEIGHT][HEIGHT] += sq(kSizeWalk) * dt;
     p_[GROUND][GROUND] += groundVariance() * (1 - tilt * tilt);
+    const double wander = sq(kWander * boxDoubt(score_)) * std::max(1.0, unrest_) * (1 - same * same);
+    p_[WIDE_ERROR][WIDE_ERROR] += wander;
+    p_[TALL_ERROR][TALL_ERROR] += sq(tallError(cls_)) * wander;
 
     // Sideways: the same scaling by the distance, plus the turn of the own car.
     const float g = static_cast<float>(grow), d = static_cast<float>(dt);
@@ -142,6 +175,12 @@ void RoadUser::predict(Time t, const Surroundings& around) {
     pbb_ = (pbb_ + 2 * d * pbd_ + d * d * pdd_) / (g * g) + q * d * d * d / 3;
     pbd_ = (pbd_ + d * pdd_) / (g * g) + q * d * d / 2;
     pdd_ = pdd_ / (g * g) + q * d;
+}
+
+/// How many sigmas a measured number is off.
+double RoadUser::misfit(const Row& h, double innovation, double variance) const {
+    for (size_t i = 0; i < N; ++i) for (size_t j = 0; j < N; ++j) variance += h[i] * p_[i][j] * h[j];
+    return std::fabs(innovation) / std::sqrt(std::max(1e-12, variance));
 }
 
 /// Kalman update with one number.
@@ -204,9 +243,12 @@ void RoadUser::measure(const Sighting& s, const Surroundings& around) {
     const bool renamed = cls != cls_ && *best > 2 * votes_[static_cast<size_t>(cls_)];
     if (renamed) cls_ = cls;
     const bool side = judgeShape(s, around);
-    if (renamed || side != turned_) { turned_ = side; resize(s); }
+    turning_ = side == turned_ ? 0 : turning_ + 1;             // one odd box does not turn a vehicle round
+    if (renamed || hits_ == 0 || turning_ >= kStrangeLooks) { turned_ = side; turning_ = 0; resize(s); }
 
-    measureRange(s, around);
+    ++looks_;
+    strange_ = measureRange(s, around) ? 0 : strange_ + 1;
+    if (strange_ >= kStrangeLooks) { begin(s, around); ++looks_; measureRange(s, around); }
     measureSide(s);
     if (s.bottom_edge != Sighting::CUT) seat_ = s.bottom - camera_height_ / (x() + kind(cls_).overhang);
     const float outline = x() + kind(cls_).corner;
@@ -220,15 +262,25 @@ void RoadUser::measure(const Sighting& s, const Surroundings& around) {
     ++hits_;
 }
 
-void RoadUser::measureRange(const Sighting& s, const Surroundings& around) {
+/// False if the box has suddenly got another size.
+bool RoadUser::measureRange(const Sighting& s, const Surroundings& around) {
     // Size in the picture = size / distance of the outline. Of a vehicle that is
     // not seen completely the size is at least that much.
     Row h{};
-    auto size = [&](State what, double seen, double variance, bool complete) {
-        const double x = std::exp(z_[DIST]), at = x + kind(cls_).corner, more = std::log(seen) - (z_[what] - std::log(at));
+    bool fits = true;
+    auto size = [&](State what, State error, double seen, double noise, bool complete) {
+        const double x = std::exp(z_[DIST]), at = x + kind(cls_).corner, more = std::log(seen) - (z_[what] + z_[error] - std::log(at));
+        // Against the expected size: against the seen one, boxes that are too large would count more.
+        const double usual = noise / sq(seen / std::exp(more)), variance = usual * std::max(1.0, unrest_);
         if (more < 0 && !complete) return;
         h = {};
-        h[what] = 1; h[DIST] = -x / at;
+        h[what] = h[error] = 1; h[DIST] = -x / at;
+        // Unless it is coming closer already: then it brakes harder than we thought, and to begin
+        // anew would take the time that is left.
+        const bool harder = more > 0 && -vx() > kApproaching;
+        if (misfit(h, more, variance) > kStrange && !harder) { fits = false; return; }
+        // Not for persons: arms and legs swing at every step, and there the time is short.
+        if (vehicle(cls_)) unrest_ += (1 - kUnrestMemory) * (std::min(sq(misfit(h, more, usual)), kLargestUnrest) - unrest_);
         correct(h, more, variance);
         sized_ = now_;
     };
@@ -237,12 +289,12 @@ void RoadUser::measureRange(const Sighting& s, const Surroundings& around) {
         rear(s, lo, hi);
         const double wide = hi - lo, flank = std::fabs(lo - s.left) + std::fabs(hi - s.right);
         const bool complete = s.left_edge == Sighting::CLEAR && s.right_edge == Sighting::CLEAR && lost_width_ <= 0;
-        if (wide > 1e-4) size(WIDTH, wide, (2 * sq(s.noise) + sq(0.15 * flank)) / sq(wide), complete);
+        if (wide > 1e-4) size(WIDTH, WIDE_ERROR, wide, 2 * sq(s.noise) + sq(0.15 * flank), complete);
     }
     if (s.heightSeen() && s.bottom - s.top > 1e-4f) {
         const double tall = s.bottom - s.top;
         const bool complete = s.top_edge == Sighting::CLEAR && s.bottom_edge == Sighting::CLEAR && lost_height_ <= 0;
-        size(HEIGHT, tall, 2 * sq(s.noise) / sq(tall), complete);
+        size(HEIGHT, TALL_ERROR, tall, 2 * sq(tallError(cls_) * s.noise), complete);
     }
     if (s.bottom_edge == Sighting::CLEAR) {
         const double x = std::exp(z_[DIST]), wheels = x + kind(cls_).overhang;
@@ -253,6 +305,7 @@ void RoadUser::measureRange(const Sighting& s, const Surroundings& around) {
         if (s.bottom > kBonnetHides) variance += sq(0.3 * s.bottom);
         correct(h, s.bottom - (slope + z_[GROUND]), variance);
     }
+    return fits;
 }
 
 void RoadUser::measureSide(const Sighting& s) {

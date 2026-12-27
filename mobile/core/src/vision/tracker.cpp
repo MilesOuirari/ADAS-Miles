@@ -20,10 +20,14 @@ constexpr float  kSamePlace    = 0.5f;     ///< Overlap from which an unseen tra
 constexpr double kLongestGap   = 2.0;      ///< Pause between pictures after which all starts again [s]
 constexpr float  kKnownRange   = 0.15f;    ///< Largest uncertainty of a reliable track, share of the distance
 constexpr float  kRoughRange   = 0.3f;     ///< Enough to warn: time to contact does not depend on the distance
-constexpr float  kKnownSpeed   = 2.0f;     ///< Of its speed [m/s], as warnings rest on it;
+constexpr float  kKnownSpeed   = 4.0f;     ///< Of its speed [m/s];
 constexpr float  kKnownFar     = 0.05f;    ///< far away, where there is time, per metre of distance;
 constexpr float  kKnownShare   = 0.15f;    ///< when it comes closer quickly, share of that speed
+constexpr float  kSureScore    = 0.25f;    ///< Of a reliable track, where pictures without it count as 0;
+constexpr float  kSureFrom     = 50.0f;    ///< closer than this less will do, as there is less time [m]
 constexpr float  kShapeError   = 0.35f;    ///< Rounded rears, towbars, place of the lens in the car [m]
+constexpr float  kNearSlope    = 0.20f;    ///< Wheels seen this steeply are closer than about 6 m
+constexpr float  kLowestCar    = 1.25f;    ///< Few cars are lower than that [m]
 constexpr float  kPitchSigma   = 0.0055f;  ///< Calibration and hills together, measured on real drives [rad]
 constexpr float  kUnknownPitch = 0.06f;    ///< Before the calibration is done
 
@@ -94,7 +98,7 @@ void Tracker::Impl::see(const Intrinsics& cam, const SightLines& lines, const st
         s.top = lines.at(u, b.y0).down;
         s.bottom = lines.at(u, b.y1).down;
         if (!std::isfinite(s.left + s.right + s.top + s.bottom + d.score)) continue;
-        s.noise = ((d.from_crop ? 0.4f : 0.9f) + 0.01f * std::max(b.width(), b.height())) * lines.perPixel();
+        s.noise = ((d.from_crop ? 0.3f : 0.6f) + 0.008f * boxDoubt(d.score) * std::max(b.width(), b.height())) * lines.perPixel();
         if (d.truncated) {
             if (b.x0 <= rim) s.left_edge = Sighting::CUT;
             if (b.x1 >= w - 1 - rim) s.right_edge = Sighting::CUT;
@@ -107,7 +111,12 @@ void Tracker::Impl::see(const Intrinsics& cam, const SightLines& lines, const st
         // the bonnet and the own dashboard do not.
         if (pose.valid && s.bottom_edge == Sighting::CLEAR) {
             const float least = d.cls == ObjClass::PERSON ? 0.8f : 1.0f;
-            if (s.top > s.bottom * std::max(0.0f, 1 - least / around.camera_height) + 0.04f) continue;
+            const auto lowest = [&](float tall) { return s.bottom * std::max(0.0f, 1 - tall / around.camera_height); };
+            if (s.top > lowest(least) + 0.04f) continue;
+            // Close to us almost all cars reach clearly higher. What does not is mostly wet
+            // road or a reflection. It may go on being a car that came closer, but does not start one.
+            const bool car = d.cls == ObjClass::CAR || d.cls == ObjClass::TRUCK || d.cls == ObjClass::BUS;
+            s.low = car && s.whole() && s.bottom > kNearSlope && s.top > lowest(kLowestCar);
         }
         sightings.push_back(s);
     }
@@ -238,10 +247,11 @@ void Tracker::update(Time t, const Intrinsics& cam, const CameraPose& pose, cons
     for (Followed& f : m.users) f.user.predict(t, a);
     m.associate(true);
     m.associate(false);
+    for (Followed& f : m.users) if (f.user.lastSeen() != t) f.user.miss();
 
     for (size_t j = 0; j < m.sightings.size(); ++j) {
         const Sighting& s = m.sightings[j];
-        if (m.taken[j] || s.detection.score < kStartScore || !(s.widthSeen() || s.heightSeen())) continue;
+        if (m.taken[j] || s.low || s.detection.score < kStartScore || !(s.widthSeen() || s.heightSeen())) continue;
         m.users.push_back({RoadUser(m.next_id++, t, s, a)});
     }
     for (Followed& f : m.users) {
@@ -270,6 +280,7 @@ std::vector<Track> Tracker::tracks(Time t) const {
         o.vy = u.vy(m.around.yaw_rate);
         o.ax = u.ax();
         o.sigma_x = std::hypot(u.sigmaX(), kShapeError);
+        o.sigma_vx = u.sigmaRate() * u.x();
         if (o.vx < -0.1f) o.ttc = o.x / -o.vx;
         o.width = u.width();
         o.height = u.height();
@@ -277,8 +288,8 @@ std::vector<Track> Tracker::tracks(Time t) const {
         o.age = static_cast<float>(t - u.born());
         o.unseen = static_cast<float>(t - u.lastSeen());
         o.in_path = f.in_path;
-        const bool known = m.pose.valid && u.hits() >= 6 && o.age > 0.7f && o.unseen < 0.35f &&
-                           u.sigmaRate() * u.x() < std::max({kKnownSpeed, kKnownFar * u.x(), -kKnownShare * u.vx()});
+        const bool known = m.pose.valid && u.looks() >= 6 && t - u.begun() > 0.7 && o.unseen < 0.35f && u.score() > kSureScore * std::min(1.0f, u.x() / kSureFrom) &&
+                           o.sigma_vx < std::max({kKnownSpeed, kKnownFar * u.x(), -kKnownShare * u.vx()});
         o.reliable = known && u.cuesAgree() && u.sigmaX() < kKnownRange * u.x();
         o.ttc_reliable = known && u.possible() && u.sigmaX() < kRoughRange * u.x();
         o.box = u.box();

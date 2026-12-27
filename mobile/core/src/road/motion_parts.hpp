@@ -50,6 +50,7 @@ private:
     double f_calm_ = 0.12, w_calm_ = 0.003;         ///< Usual vibration of this car when it stands
     double level_ = 0, pushed_ = 0;
     double calm_time_ = 0, silent_time_ = 0, stood_ = 0;
+    double left_ = 1e9;                             ///< Time since the car began to move [s]
     bool   begun_ = false, standing_ = false;
 };
 
@@ -60,7 +61,8 @@ private:
  */
 class BodyPitch {
 public:
-    void   reset() { angle_ = trend_ = 0; }
+    /// Back to the lean of a car that accelerates like this [m/s²].
+    void   reset(double accel = 0);
     void   sample(double nose_up_rate, double accel, double dt);
     double angle() const { return angle_; }
 private:

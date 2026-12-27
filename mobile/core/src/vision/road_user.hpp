@@ -6,6 +6,10 @@
 
 namespace miles {
 
+/// How much worse than usual the box of a detection is: the less sure the detector
+/// was, the more it wanders, above all in the dark.
+float boxDoubt(float score);
+
 /// A detection as sight lines (see sight_line.hpp), with what can be used of it.
 struct Sighting {
     enum Edge : uint8_t {
@@ -18,6 +22,7 @@ struct Sighting {
     float left = 0, right = 0;             ///< Sideways, per metre ahead
     float top = 0, bottom = 0;             ///< Downwards, per metre ahead
     float noise = 0;                       ///< Of each edge, one standard deviation
+    bool  low = false;                     ///< Too low for a vehicle that close
     Edge  left_edge = CLEAR, right_edge = CLEAR, top_edge = CLEAR, bottom_edge = CLEAR;
     bool  widthSeen() const { return left_edge != CUT && right_edge != CUT; }
     bool  heightSeen() const { return top_edge != CUT && bottom_edge != CUT; }
@@ -42,6 +47,13 @@ struct Surroundings {
  * size carries over to the distance by itself. The size of this vehicle is part
  * of the state: it starts with what is usual for its kind and is learned while
  * the point where the wheels touch the road tells the distance well.
+ *
+ * Boxes are wrong in two ways: a little in every picture, and slowly, over about a
+ * second, when the detector frames more or less of the vehicle. The slow part looks
+ * like movement, so it has states of its own. A box that suddenly has another size
+ * frames something else: it is not taken for movement, and if it stays, all begins anew.
+ * How much the boxes of a vehicle jump is learned while following it: the more, the
+ * longer it takes until its movement counts as known.
  */
 class RoadUser {
 public:
@@ -49,6 +61,7 @@ public:
 
     void predict(Time t, const Surroundings& around);
     void measure(const Sighting& s, const Surroundings& around);
+    void miss() { score_ *= 0.8f; }                     ///< Not found in this picture
 
     /// How badly a sighting fits, 0 = perfectly. Infinite if it cannot be this one.
     float mismatch(const Sighting& s) const;
@@ -78,6 +91,8 @@ public:
     ObjClass cls() const { return cls_; }
     float    score() const { return score_; }
     Time     born() const { return born_; }
+    Time     begun() const { return begun_; }           ///< Since then all boxes belong together,
+    int      looks() const { return looks_; }           ///< and there were this many
     Time     lastSeen() const { return seen_; }
     Time     lastSized() const { return sized_; }      ///< Seen well enough to tell its distance
     int      hits() const { return hits_; }
@@ -85,22 +100,27 @@ public:
     const Box& box() const { return box_; }
 
 private:
-    enum State { DIST, RATE, PUSH, WIDTH, HEIGHT, GROUND, N };
+    enum State { DIST, RATE, PUSH, WIDTH, HEIGHT, GROUND, WIDE_ERROR, TALL_ERROR, N };
     using Row = std::array<double, N>;
 
     double groundVariance() const;
+    void   begin(const Sighting& s, const Surroundings& around);
     void   resize(const Sighting& s);
     void   vote(const Sighting& s);
+    double misfit(const Row& h, double innovation, double variance) const;
     void   correct(const Row& h, double innovation, double variance);
     bool   judgeShape(const Sighting& s, const Surroundings& around);
     void   rear(const Sighting& s, float& lo, float& hi) const;
-    void   measureRange(const Sighting& s, const Surroundings& around);
+    bool   measureRange(const Sighting& s, const Surroundings& around);
     void   measureSide(const Sighting& s);
     float  depthShare() const;             ///< Distance of the near end / of the far end
 
     uint32_t id_;
-    Time born_, seen_, sized_, now_;
+    Time born_, begun_, seen_, sized_, now_;
     int  hits_ = 0;
+    int  looks_ = 0, strange_ = 0;         ///< Boxes since `begun_`, and those in a row that did not fit
+    int  turning_ = 0;                     ///< Boxes in a row that show the other side
+    double unrest_ = 1;                    ///< How much more than usual its boxes jump, variance
     ObjClass cls_;
     float camera_height_, pitch_sigma_;
     float score_ = 0;
@@ -109,7 +129,8 @@ private:
     Box  box_;
 
     /// ln distance, relative speed / distance, own acceleration of the object /
-    /// distance, ln width, ln height, tilt of the ground below it against our pose.
+    /// distance, ln width, ln height, tilt of the ground below it against our pose,
+    /// slow errors of width and height of the box, as shares.
     std::array<double, N> z_{};
     std::array<Row, N>    p_{};
     float push_ = 0;                       ///< Relative acceleration / distance

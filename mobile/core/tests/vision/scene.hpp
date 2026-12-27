@@ -6,6 +6,7 @@
 #include "miles/road.hpp"
 #include "miles/tracker.hpp"
 #include <algorithm>
+#include <cmath>
 #include <random>
 
 namespace scene {
@@ -21,6 +22,9 @@ struct Body {
     float score = 0.8f;
     /// The wheels and the full width begin this far beyond the near end [m].
     float round = 0.5f;
+    /// The detector frames sometimes more, sometimes less of it, relative, changing within about a second.
+    float wander = 0;
+    float too_wide = 0, too_tall = 0;      ///< Momentary, set by Run
 };
 
 struct Camera {
@@ -45,10 +49,11 @@ struct Camera {
         RoadView view{cam, pose, 0};
         view.pose.pitch += true_pitch_error;
         const float x = b.ahead + car.lens_to_bumper, y = b.right - car.lens_offset;
+        const float width = b.width * (1 + b.too_wide), height = b.height * (1 + b.too_tall);
         Box box{1e9f, 1e9f, -1e9f, -1e9f};
-        for (float dx : {0.0f, b.length}) for (float side : {-0.5f, 0.5f}) for (float z : {0.0f, b.height}) {
+        for (float dx : {0.0f, b.length}) for (float side : {-0.5f, 0.5f}) for (float z : {0.0f, height}) {
             float u, v;
-            if (!view.toPixel(x + (dx > 0 ? dx - b.round : b.round), y + side * b.width, z, u, v)) return false;
+            if (!view.toPixel(x + (dx > 0 ? dx - b.round : b.round), y + side * width, z, u, v)) return false;
             box = {std::min(box.x0, u), std::min(box.y0, v), std::max(box.x1, u), std::max(box.y1, v)};
         }
         std::normal_distribution<float> n(0, 1);
@@ -90,6 +95,12 @@ struct Run {
             b.ahead += b.speed * dt;
             // In a bend the world turns the other way.
             b.right += b.sideways * dt - ego.yaw_rate * dt * (b.ahead + camera.car.lens_to_bumper);
+            if (b.wander > 0) {
+                std::normal_distribution<float> n(0, b.wander);
+                const float keep = std::exp(-dt), fresh = std::sqrt(1 - keep * keep);
+                b.too_wide = keep * b.too_wide + fresh * n(camera.random);
+                b.too_tall = keep * b.too_tall + fresh * n(camera.random);
+            }
             Detection d;
             if (camera.see(b, d) && !drop(i, d)) seen.push_back(d);
         }

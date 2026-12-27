@@ -48,6 +48,8 @@ struct LaneFinder::Impl {
     float      offset = 0;              ///< Pitch offset in use
     float      conflict = 0;            ///< Time the votes disagree with the given pose [s]
     bool       sure = false;            ///< The pose in use is confirmed
+    CameraPose told;                    ///< The pose that was given last time
+    bool       known = false;           ///< It was valid
     float      width = 0;               ///< Of the own lane, smoothed [m]
     float      width_proof = 0;         ///< Driven while the lane had this width [m]
     float      since_width = 0;         ///< Driven since the width was seen [m]
@@ -255,6 +257,15 @@ LaneState LaneFinder::update(const Image& image, const CameraPose& given, const 
     m.course.heading_sigma = pose.valid ? std::clamp(0.6f / std::max(speed, 1.0f), 0.02f, 0.05f) : 0.08f;
     const bool  turning = std::fabs(yaw_rate) > 0.08f && std::fabs(yaw_rate) > kSharpest * speed;
     const bool  straight = std::fabs(yaw_rate) < 0.08f && std::fabs(m.course.curvature) < 2e-3f;
+
+    // The phone was turned: what was seen before would argue for the old position.
+    constexpr float kTurned = 0.007f;
+    if (m.known && (std::fabs(pose.pitch - m.told.pitch) > kTurned || std::fabs(pose.yaw - m.told.yaw) > kTurned)) {
+        m.votes.reset();
+        m.conflict = 0;
+    }
+    m.known = pose.valid;
+    m.told = pose;
 
     // Where the lines meet tells the mounting angles before the calibration is ready.
     CameraPose use = pose;

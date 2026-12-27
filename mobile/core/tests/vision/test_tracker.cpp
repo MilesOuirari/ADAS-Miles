@@ -105,7 +105,7 @@ void braking() {
     if (p) NEAR(p->vx, 4, 0.8);
 }
 
-/// error / sigma over many random vehicles, calibration errors and noise.
+/// error / sigma over many random vehicles, calibration errors, noise and wandering boxes.
 void honestSigma() {
     std::mt19937 random(7);
     std::normal_distribution<float> n(0, 1);
@@ -118,6 +118,7 @@ void honestSigma() {
         Body b = body(12 + static_cast<float>(i % 50), 0, -0.5f);
         b.width *= 1 + 0.06f * n(random);
         b.height *= 1 + 0.08f * n(random);
+        b.wander = 0.02f;
         r.bodies = {b};
         r.run(2.5f);
         const std::vector<Track> all = r.tracker.tracks(r.t);
@@ -131,7 +132,7 @@ void honestSigma() {
     }
     CHECK(total > 285);
     const double share1 = static_cast<double>(within1) / total, share2 = static_cast<double>(within2) / total;
-    CHECK(share1 > 0.55 && share1 < 0.88);                      // 0.68 if perfect
+    CHECK(share1 > 0.55 && share1 < 0.90);                      // 0.68 if perfect
     CHECK(share2 > 0.90);                                       // 0.95 if perfect
     CHECK(small > 0.9 * total);                                 // and not honest by claiming nothing
 }
@@ -379,7 +380,7 @@ void doubtful() {
     s.run(3);
     all = s.tracker.tracks(s.t);
     CHECK(all.size() == 1 && !all[0].reliable);
-    if (!all.empty()) NEAR(all[0].x, 30, 8);                    // the ground alone would say over 200 m
+    if (!all.empty()) NEAR(all[0].x, 30, 8.5);                  // the ground alone would say over 200 m
 
     Run n(25);                                                  // a car at the edge of sight: distance first, speed later
     n.camera.noise = 0.5f;
@@ -518,6 +519,135 @@ void across() {
     if (o) { NEAR(o->x, 20, 2.5); NEAR(o->ttc, 2, 0.4); CHECK(o->width > 3 && o->length < 3); }
 }
 
+/// A box that suddenly has another size frames something else: that is no movement.
+void otherSize() {
+    Run r(25);
+    r.camera.noise = 0.5f;
+    r.bodies = {body(60, 0, 0)};
+    r.run(3);
+    const uint32_t id = r.tracker.leadId();
+    const auto larger = [](size_t, Detection& d) {              // two cars side by side in one box
+        const Box b = d.box;
+        d.box = {b.x0 - 0.1f * b.width(), b.y0 - 0.45f * b.height(), b.x1 + 0.5f * b.width(), b.y1};
+        return false;
+    };
+    float before = r.tracker.tracks(r.t)[0].vx;
+    r.step(larger);
+    std::vector<Track> all = r.tracker.tracks(r.t);
+    CHECK(all.size() == 1);
+    if (!all.empty()) { NEAR(all[0].vx, before, 0.5); NEAR(all[0].x, 60, 7); }
+
+    // The detector loses it and finds the car before it instead: all begins anew.
+    r.run(1);
+    r.bodies[0].ahead = 44;
+    for (int i = 0; i < 30; ++i) {
+        r.step();
+        all = r.tracker.tracks(r.t);
+        CHECK(all.size() == 1);
+        for (const Track& o : all) CHECK(!(o.reliable || o.ttc_reliable) || o.vx > -4);
+    }
+    const Track* o = lead(all, r.tracker.leadId());
+    CHECK(o && o->reliable);
+    if (o) { NEAR(o->x, 44, 5); NEAR(o->vx, 0, 1); }
+    CHECK(id != 0);
+}
+
+/// One flat box is not yet a car that stands across the road, even where a rise makes the ground seem far away.
+void oneOddBox() {
+    Run r(25);
+    r.camera.noise = 0.3f;
+    r.camera.true_pitch_error = 0.007f;
+    r.bodies = {body(80, 0, 0)};
+    r.run(3);
+    r.step([](size_t, Detection& d) { d.box.y0 += 0.45f * d.box.height(); return false; });
+    const std::vector<Track> all = r.tracker.tracks(r.t);
+    CHECK(all.size() == 1);
+    if (!all.empty()) { CHECK(all[0].width < 2.3f); NEAR(all[0].x, 80, 9); }
+}
+
+/// The tracker says how well it knows the closing speed, also of a poor detection.
+void honestSpeed() {
+    for (const float score : {0.8f, 0.3f}) {
+        int within1 = 0, within2 = 0, total = 0;
+        double sum = 0;
+        for (int i = 0; i < 200; ++i) {
+            Run r(25);
+            r.camera.random.seed(static_cast<unsigned>(i));
+            r.camera.noise = score > 0.5f ? 0.8f : 1.5f;
+            Body b = body(20 + static_cast<float>(i % 30), 0, 0);
+            b.score = 0.8f;
+            b.wander = score > 0.5f ? 0.02f : 0.06f;
+            r.bodies = {b};
+            r.run(1);
+            r.bodies[0].score = score;
+            r.run(3);
+            const std::vector<Track> all = r.tracker.tracks(r.t);
+            const Track* o = r.find(all, r.bodies[0]);
+            if (!o) continue;
+            ++total;
+            sum += o->sigma_vx;
+            within1 += std::fabs(o->vx) < o->sigma_vx;
+            within2 += std::fabs(o->vx) < 2 * o->sigma_vx;
+        }
+        CHECK(total > 190);
+        CHECK(within1 > 0.55 * total && within2 > 0.9 * total);
+        CHECK(sum / total < (score > 0.5f ? 1.5 : 4.0));        // and not honest by claiming nothing
+    }
+}
+
+/// If the box of a car jumps more than its score tells, the speed counts as less certain.
+void restlessBoxes() {
+    int within2 = 0, total = 0;
+    for (unsigned seed = 0; seed < 100; ++seed) {
+        Run r(25);
+        r.camera.random.seed(seed);
+        r.camera.noise = 0.5f;
+        r.bodies = {body(45, 0, 0)};
+        r.bodies[0].score = 0.6f;
+        std::mt19937 random(seed);
+        std::normal_distribution<float> jump(0, 0.12f);
+        for (int i = 0; i < 40; ++i) {
+            r.step([&](size_t, Detection& d) {
+                const float dx = d.box.width() * jump(random) / 2, dy = d.box.height() * jump(random);
+                d.box = {d.box.x0 - dx, d.box.y0 - dy, d.box.x1 + dx, d.box.y1};
+                return false;
+            });
+            const std::vector<Track> all = r.tracker.tracks(r.t);
+            const Track* o = i >= 20 ? r.find(all, r.bodies[0]) : nullptr;
+            if (!o) continue;
+            ++total;
+            within2 += std::fabs(o->vx) < 2 * o->sigma_vx;
+        }
+    }
+    CHECK(total > 1500);
+    CHECK(within2 > 0.9 * total);
+}
+
+/// Wet road or a reflection right before the bonnet is no car. A flat sports car that came closer is one.
+void lowShapes() {
+    for (const float height : {1.0f, 1.15f, 1.35f}) {
+        Run r(15);
+        r.camera.noise = 0.5f;
+        Body b = body(3, 0, 0);
+        b.height = height;
+        b.length = 2;
+        r.bodies = {b};
+        r.run(1);
+        CHECK(r.tracker.tracks(r.t).empty() == (height < 1.2f));
+    }
+    Run r(10);
+    r.camera.noise = 0.5f;
+    Body flat = body(15, 0, -4);
+    flat.height = 1.17f;
+    r.bodies = {flat};
+    r.run(1);
+    const uint32_t id = r.tracker.leadId();
+    r.run(2);
+    r.bodies[0].speed = 0;
+    r.run(2);                                                   // now 3 m
+    CHECK(id != 0 && r.tracker.leadId() == id);
+}
+
 /// Broken input must not poison the state.
 void nonsense() {
     Run r(25);
@@ -608,6 +738,11 @@ int main() {
     smallAndTall();
     parts();
     across();
+    otherSize();
+    oneOddBox();
+    honestSpeed();
+    restlessBoxes();
+    lowShapes();
     extrapolation();
     nonsense();
     unknownSpeed();

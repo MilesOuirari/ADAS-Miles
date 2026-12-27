@@ -54,6 +54,8 @@ public:
     void start();
     /// New phone position: attitude and driving direction are unknown again.
     void newMount();
+    /// The phone was turned by these angles (signs of CameraPose), the car was not.
+    void turnMount(double pitch, double yaw, double sigma_pitch, double sigma_yaw);
 
     /// Moves the state by one inertial sample (level frame). `dt` in seconds.
     void move(const V3& force, const V3& turn, double dt);

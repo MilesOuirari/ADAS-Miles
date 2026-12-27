@@ -1,5 +1,6 @@
 #include "miles/motion.hpp"
 #include "motion_parts.hpp"
+#include "mount_watch.hpp"
 #include <algorithm>
 #include <cstdlib>
 
@@ -12,10 +13,12 @@ constexpr double kPi          = 3.14159265358979323846;
 constexpr double kStep        = 0.04;   ///< Period of the uncertainty [s]
 constexpr double kCheck       = 0.1;    ///< Period of the slow measurements [s]
 constexpr double kGap         = 0.25;   ///< Longer pauses of the inertial sensors are not integrated over [s]
+constexpr double kBlink       = 0.05;   ///< Longer ones hide too much of a bump from the watch over the holder [s]
 constexpr double kJump        = 1.0;    ///< Clock steps beyond this must be confirmed by a second sample [s]
 constexpr double kLevelTime   = 0.5;    ///< Average that defines "level" at the start [s]
 constexpr double kLongPause   = 20;     ///< After this the phone may sit differently [s]
 constexpr double kUnknown     = 6;      ///< Speed with a larger sigma counts as unknown [m/s]
+constexpr double kSettling    = 15;     ///< Until the attitude is exact after a new start [s]
 constexpr double kPressStep   = 0.2;    ///< Barometer samples are averaged over this time [s]
 
 constexpr double sq(double v) { return v * v; }
@@ -32,6 +35,16 @@ struct MotionFilter::Impl {
     BodyPitch  body;
     History    past;
     Position   place;
+
+    MountWatch watch;
+    bool   parked = false;              ///< Stands, also while the level is searched again
+    Time   level_from = 0;              ///< The level belongs to the position since then
+    bool   level_known = false;
+    Time   steady = 0;                  ///< Before this speed and attitude are too uncertain for the watch
+    Time   watched = 0;                 ///< Last sample given to the watch
+    double since_watch = 0;
+    std::array<MountTurn, 8> turns;     ///< The latest ones, by serial number
+    uint32_t turned = 0;                ///< Number of the last one
 
     bool running  = false;              ///< The estimator has a start
     bool levelled = false;              ///< Inertial samples can be used
@@ -74,8 +87,11 @@ struct MotionFilter::Impl {
 
     void imu(Time t, const Vec3& a, const Vec3& g);
     bool collect(Time t, const V3& a, const V3& g);
-    void integrate(V3 force, const V3& turn, double dt);
+    void integrate(V3 force, const V3& turn, const V3& lost, double dt);
     void check(double dt);
+    void watchMount(Time t, const V3& force, const V3& turn, const V3& lost);
+    void report(const MountWatch::Turn& turn);
+    void lose(Time t);
     void coast(Time t);
     void restart(Time t);
     void record();
@@ -117,6 +133,7 @@ void MotionFilter::Impl::imu(Time t, const Vec3& a, const Vec3& g) {
     odd = -1;
     imu_seen = true;
     if (!levelled) {
+        if (level_known) watchMount(t, {}, level.toLevel(turn), {});
         if (collect(t, force, turn)) { force_before = level.toLevel(force); turn_before = level.toLevel(turn); }
         return;
     }
@@ -128,17 +145,18 @@ void MotionFilter::Impl::imu(Time t, const Vec3& a, const Vec3& g) {
     constexpr double limit = 8;
     const V3 d = force - base;
     const V3 cut = base + V3{std::clamp(d.x, -limit, limit), std::clamp(d.y, -limit, limit), std::clamp(d.z, -limit, limit)};
-    const double lost = (force - cut).norm();
-    if (lost > 0) est.widen(SPEED, 0.5 * lost * std::min(dt, kGap));
+    const V3     lost = force - cut;
+    if (lost.norm() > 0) est.widen(SPEED, 0.5 * lost.norm() * std::min(dt, kGap));
 
     const V3 f = level.toLevel(cut), w = level.toLevel(turn);
-    if (dt <= kGap) integrate(0.5 * (f + force_before), 0.5 * (w + turn_before), dt);
+    if (dt <= kGap) integrate(0.5 * (f + force_before), 0.5 * (w + turn_before), level.toLevel(lost), dt);
     force_before = f;
     turn_before = w;
     now = t;
     if (est.healthy()) {
         record();
     } else {
+        lose(t);
         begin(t);
         past.clear();
         levelled = course_known = height_known = press_known = false;
@@ -165,7 +183,10 @@ bool MotionFilter::Impl::collect(Time t, const V3& a, const V3& g) {
         est.newMount();
     }
     est.gravity = std::clamp(mean.norm(), 9.6, 10.05);
-    levelled = true;
+    if (watch.farAway()) lose(t);                          // It rests again, and this is the level of the new position
+    levelled = level_known = true;
+    level_from = t;
+    steady = t + kSettling;
     now = t;
     still.reset();
     body.reset();
@@ -181,7 +202,7 @@ bool MotionFilter::Impl::collect(Time t, const V3& a, const V3& g) {
     return true;
 }
 
-void MotionFilter::Impl::integrate(V3 force, const V3& turn, double dt) {
+void MotionFilter::Impl::integrate(V3 force, const V3& turn, const V3& lost, double dt) {
     still.sample(force, turn, force.dot(est.forward()), dt);
     if (still.disturbed()) { levelled = false; summed = 0; return; }
     if (still.standing()) {
@@ -191,6 +212,7 @@ void MotionFilter::Impl::integrate(V3 force, const V3& turn, double dt) {
         place.move(course_known ? est[SPEED] : 0, est[COURSE], dt);
     }
     body.sample(est.climb_rate, est.accel, dt);
+    watchMount(now + dt, force + lost, turn, lost);
 
     // Neither a road nor a hard braking lifts the nose this fast this far. It is
     // the phone that was turned, so the driving direction has to be found again.
@@ -235,6 +257,8 @@ void MotionFilter::Impl::check(double dt) {
         return;
     }
     if (was) {
+        if (watch.tipped()) { levelled = false; summed = 0; return; }   // Gravity only seems to push
+        parked = false;
         const bool pushed = std::fabs(still.startSpeed()) > 0.1;
         est.set(SPEED, pushed ? still.startSpeed() : fix.speed, pushed ? 0.15 : 0.5);
     }
@@ -255,7 +279,87 @@ void MotionFilter::Impl::check(double dt) {
     // No road is that steep: somebody has turned the phone.
     const bool impossible = std::fabs(slope) > 0.35 || std::fabs(est[BANK] - bank) > 0.25;
     tilted = impossible ? tilted + dt : 0;
-    if (tilted > 1) { levelled = false; summed = 0; }
+    if (tilted > 1) lose(now);
+}
+
+// ---------------------------------------------------------------- phone turned in its holder
+
+/// `force` is only used while the level is known; `lost` is the part that the estimator does not get.
+void MotionFilter::Impl::watchMount(Time t, const V3& force, const V3& turn, const V3& lost) {
+    const double dt = t - watched;
+    watched = t;
+    if (!(dt > 0)) return;
+    if (dt > (watch.holding() ? kGap : kBlink)) {          // What the phone did meanwhile is unknown
+        if (watch.holding()) lose(t);
+        watch.reset();
+        return;
+    }
+    const double speed = std::fabs(est[SPEED]);
+    parked = (levelled && still.standing()) || (parked && speed < 1);
+
+    const V3 w = turn - V3{est[BIAS_X], est[BIAS_Y], est[BIAS_Z]};
+    MountWatch::Input in;
+    in.roll_rate = w.x;
+    in.standing = parked;
+    if (parked || !levelled) {
+        in.pitch_rate = -w.y;
+        in.yaw_rate = w.z;
+        in.sure = parked;
+    } else {
+        in.pitch_rate = -est.climb_rate;
+        in.yaw_rate = est.course_rate;
+        in.push_up = force.dot(est.upward()) - est.gravity;
+        in.push_right = force.dot(est.sideward());
+        in.accel = est.accel;
+        in.blow = lost.norm();
+        in.sure = t > steady && est.sigma(SPEED) < std::max(1.0, 0.15 * speed);
+    }
+    if (!parked) in.speed = speed;
+    watch.sample(t, dt, in);
+
+    since_watch += dt;
+    if (since_watch < kCheck) return;
+    since_watch = 0;
+    MountWatch::Turn moved;
+    if (watch.found(moved)) report(moved);
+}
+
+void MotionFilter::Impl::report(const MountWatch::Turn& turn) {
+    ++turned;
+    MountTurn& out = turns[turned % turns.size()];
+    out = MountTurn();
+    out.serial = turned;
+    out.t = turn.t;
+    out.kind = turn.kind;
+    if (turn.kind == MountTurn::Kind::LOST) { levelled = false; summed = 0; }
+    if (turn.kind != MountTurn::Kind::TURNED && turn.kind != MountTurn::Kind::MAYBE) return;
+    // Most turns are about one axis only: what is not larger than the noise is probably nothing.
+    const auto angle = [&](int k) {
+        const double square = sq(turn.angle[k]);
+        return static_cast<float>(turn.angle[k] * square / (square + sq(turn.sigma[k])));
+    };
+    const auto sigma = [&](int k) { return static_cast<float>(turn.sigma[k]); };
+    out.pitch = angle(0);
+    out.yaw = angle(1);
+    out.roll = angle(2);
+    out.pitch_sigma = sigma(0);
+    out.yaw_sigma = sigma(1);
+    out.roll_sigma = sigma(2);
+    // If the level was found after that turn, it already belongs to the new position.
+    if (turn.kind != MountTurn::Kind::TURNED || !levelled || turn.t < level_from) return;
+    correct([&] { est.turnMount(out.pitch, out.yaw, turn.sigma[0], turn.sigma[1]); });
+    bank += out.roll;
+    body.reset(est.accel);
+    tilted = pitched = 0;
+    if (std::max({std::fabs(out.pitch), std::fabs(out.yaw), std::fabs(out.roll)}) > 0.12f) steady = now + kSettling;
+}
+
+void MotionFilter::Impl::lose(Time t) {
+    MountWatch::Turn turn;
+    turn.t = t;
+    turn.kind = MountTurn::Kind::LOST;
+    watch.reset();
+    report(turn);
 }
 
 /// Bridges a time without inertial samples.
@@ -478,6 +582,22 @@ bool MotionFilter::mountAngles(float& pitch, float& roll) const {
     const V3 down = s.level.toCamera({std::sin(up), std::cos(up) * std::sin(s.bank), std::cos(up) * std::cos(s.bank)});
     pitch = static_cast<float>(std::asin(std::clamp(down.x, -1.0, 1.0)));
     roll  = static_cast<float>(std::atan2(down.y, down.z));
+    return true;
+}
+
+uint32_t MotionFilter::mountTurns() const { return impl_->turned; }
+
+bool MotionFilter::mountTurn(uint32_t after, MountTurn& out) const {
+    const Impl& s = *impl_;
+    if (after >= s.turned) return false;
+    const uint32_t size = static_cast<uint32_t>(s.turns.size());
+    if (s.turned - after > size) {                         // Nobody asked for long: some are forgotten
+        out = MountTurn();
+        out.serial = s.turned;
+        out.t = s.turns[s.turned % size].t;
+        return true;
+    }
+    out = s.turns[(after + 1) % size];
     return true;
 }
 
