@@ -10,6 +10,8 @@
     <string name="drive_blind_text">The camera sees nothing, so there are no warnings about traffic. Speed and trip go on.</string>
     <string name="drive_hot">Phone too hot</string>
     <string name="drive_hot_text">The camera is resting, so there are no warnings about traffic. Speed and trip go on.</string>
+    <string name="drive_waiting">Drive is waiting</string>
+    <string name="drive_waiting_text">Goes on by itself when you drive. The camera rests until then.</string>
     <string name="drive_saving">Saving the trip</string>
     <string name="drive_saving_text">This takes a few seconds.</string>
     <string name="drive_stop">End drive</string>

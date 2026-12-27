@@ -22,6 +22,7 @@ val Message.words: Words
         is Message.Caution -> alert(kind)
         is Message.Info -> alert(kind)
         is Message.Rest -> Words(R.string.rest, R.string.rest_detail, Icons.clock)
+        is Message.Waiting -> Words(R.string.waiting, R.string.waiting_detail, Icons.pause)
         is Message.Trouble -> trouble(problem)
         is Message.PoorSight -> Words(
             if (sight == Sight.BLIND) R.string.sight_blind else R.string.sight_reduced,

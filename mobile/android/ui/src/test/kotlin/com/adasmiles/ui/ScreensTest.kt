@@ -99,6 +99,7 @@ class ScreensTest(private val shot: Shot) {
         private val newcomer = { FakeApp(settings = Settings(), cars = emptyList(), trips = emptyList(), views = StillViews, grants = AppPermission.entries.associateWith { Grant.ASKABLE }) }
         private val free = ProStatus(ProKind.FREE)
         private val standing = Samples.driving.copy(reading = Samples.following.copy(speed = 0f, leadDistance = 6f, headway = null, limit = Limit.Kmh(50, false)), energyNow = 0.8)
+        private val waits = Samples.driving.copy(reading = Samples.following.copy(speed = 0f, sight = Sight.BLIND, leadDistance = null, leadReliable = false, headway = null, roadUsers = emptyList()), energyNow = null, waiting = true)
         private val near = Samples.following.copy(leadDistance = 15f, leadRelativeSpeed = -9f, headway = 0.5f)
         private val seen = listOf(
             SeenRoadUser(1, RoadUser.CAR, 41f, -0.4f, -1f, reliable = true, inPath = true, left = 0.354f, top = 0.45f, rightEdge = 0.442f, bottom = 0.535f),
@@ -122,6 +123,7 @@ class ScreensTest(private val shot: Shot) {
             )
             for (l in listOf(Device.Tall, Device.Wide)) add(Shot("sight", l, { app(Samples.driving.copy(reading = Samples.following.copy(sight = Sight.REDUCED, sightReason = SightReason.GLARE, leadReliable = false, limit = Limit.None))) }, driving = true))
             add(Shot("trouble", Device.Tall, { app(Samples.driving.copy(reading = Samples.following.copy(speed = null, gpsOk = false, roadUsers = emptyList(), leadDistance = null, leadReliable = false, limit = Limit.Unknown), problems = setOf(Problem.LOCATION_OFF))) }, driving = true))
+            for (l in listOf(Device.Tall, Device.Wide, Device.DayEnglish, Device.Large, Device.Small, Device.SmallWide, Device.Tablet)) add(Shot("waiting", l, { app(waits) }, driving = true))
             for (l in listOf(Device.Tall, Device.Wide)) add(Shot("hidden", l, { app(Samples.driving, Samples.settings.copy(incidentVideo = true)) }, driving = true) { later(9000) })
             for (l in listOf(Device.Tall, Device.Wide)) add(Shot("incident", l, { app(standing, Samples.settings.copy(incidentVideo = true)) }, driving = true))
             add(Shot("free", Device.Tall, { app(Samples.driving, pro = free) }, driving = true))
@@ -135,6 +137,7 @@ class ScreensTest(private val shot: Shot) {
                 add(Shot("caution", l, { app(Samples.with(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, Samples.following.copy(speed = 142 / 3.6f))) }, pip = true))
                 add(Shot("learning", l, { app(Samples.driving.copy(reading = Samples.following.copy(calibration = 0.4f, calibrated = false, limit = Limit.Unknown))) }, pip = true))
                 add(Shot("blind", l, { app(Samples.driving.copy(reading = Samples.following.copy(sight = Sight.BLIND, sightReason = SightReason.COVERED))) }, pip = true))
+                add(Shot("waiting", l, { app(waits) }, pip = true))
             }
             for (l in listOf(Device.Tall, Device.Wide, Device.DayEnglish, Device.Large)) {
                 add(Shot("headuphelp", l, { app(standing) }) { tap("Head-up") })
@@ -193,7 +196,12 @@ class ScreensTest(private val shot: Shot) {
             add(Shot("tripsnone", Device.Tall, { FakeApp(trips = emptyList(), views = StillViews) }) { tap("Fahrten") })
             add(Shot("tripfree", Device.Tall, { app(DriveState(finishedTrip = 12), pro = free) }))
             add(Shot("tripfree-1", Device.Tall, { app(DriveState(finishedTrip = 12), pro = free) }) { down() })
-            add(Shot("share", Device.Tall, { app(DriveState(finishedTrip = 12)) }) { tap("Fahrt teilen") })
+            for (l in listOf(Device.Tall, Device.DayEnglish, Device.Large, Device.Small)) {
+                add(Shot("homehints", l, { app(DriveState(problems = setOf(Problem.STORAGE_FULL)), pro = ProStatus(ProKind.TRIAL, 1)) }))
+                add(Shot("share", l, { app(DriveState(finishedTrip = 12)) }) { tap(l.t("Fahrt teilen", "Share trip")) })
+                add(Shot("privacy-1", l, { app() }) { tap(l.t("Einstellungen", "Settings")); tap(l.t("Datenschutz", "Privacy")); down() })
+                add(Shot("incidentsfailed", l, { FakeApp(views = StillViews, clips = listOf(IncidentClip(1, Samples.millis(2026, 12, 9, 17, 12), 24.0, false))).apply { incidents.room = false } }) { tap(l.t("Einstellungen", "Settings")); tap(l.t("Gesicherte Videos", "Saved videos")); tap(l.t("Teilen", "Share")) })
+            }
             add(Shot("incidents", Device.Tall, { FakeApp(views = StillViews, clips = listOf(IncidentClip(1, Samples.millis(2026, 12, 9, 17, 12), 24.0, false), IncidentClip(2, Samples.millis(2026, 11, 20, 8, 3), 31.0, true))) }) { tap("Einstellungen"); tap("Gesicherte Videos") })
             for (l in pages + Device.SmallWide) {
                 val open: Steps.() -> Unit = { tap(l.t("Einstellungen", "Settings")); tap(l.t("Zweites Handy", "Second phone")) }
@@ -207,6 +215,7 @@ class ScreensTest(private val shot: Shot) {
                 shown("glassblind", Receiving.Connected(arrived.copy(sight = Sight.BLIND, sightReason = SightReason.GLARE, headway = null, limit = Limit.Kmh(80, false))))
                 shown("glasslearning", Receiving.Connected(arrived.copy(calibrated = false, headway = null, limit = Limit.Unknown)))
                 shown("glassbrake", Receiving.Connected(arrived.copy(alert = Alert(AlertKind.PERSON_AHEAD, AlertLevel.CRITICAL, 1, 0))))
+                shown("glasswaiting", Receiving.Connected(arrived.copy(speed = 0f, sight = Sight.BLIND, headway = null, waiting = true)))
                 shown("glasslost", Receiving.Lost, flipped = l == Device.Tall)
                 shown("glasswait", Receiving.Connecting)
                 shown("glassversion", Receiving.WrongVersion("ADAS Miles 1.2.10"))

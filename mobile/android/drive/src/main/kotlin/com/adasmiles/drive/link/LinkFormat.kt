@@ -62,6 +62,7 @@ internal object LinkFormat {
     private const val WET_ONLY = 8
     private const val MILES = 16
     private const val REST = 32
+    private const val WAITING = 64
 
     fun bytes(m: Message): ByteArray {
         val content = ByteArrayOutputStream()
@@ -126,7 +127,7 @@ internal object LinkFormat {
         fun flag(on: Boolean, bit: Int) = if (on) bit else 0
         writeByte(
             flag(m.demo, DEMO) + flag(m.calibrated, CALIBRATED) + flag(m.leadReliable, LEAD_RELIABLE) +
-                flag((limit as? Limit.Kmh)?.wetOnly == true, WET_ONLY) + flag(m.miles, MILES) + flag(m.rest, REST),
+                flag((limit as? Limit.Kmh)?.wetOnly == true, WET_ONLY) + flag(m.miles, MILES) + flag(m.rest, REST) + flag(m.waiting, WAITING),
         )
         writeFloat(m.speed ?: Float.NaN)
         writeShort(when (limit) { is Limit.Kmh -> limit.value; Limit.None -> -1; Limit.Unknown -> 0 })
@@ -152,7 +153,7 @@ internal object LinkFormat {
             on(DEMO), speed,
             when { limit > 0 -> Limit.Kmh(limit, on(WET_ONLY)); limit < 0 -> Limit.None; else -> Limit.Unknown },
             margin, on(MILES), alert, headway, on(LEAD_RELIABLE), sight, reason, on(CALIBRATED),
-            Problem.entries.filterTo(mutableSetOf()) { problems and (1 shl it.ordinal) != 0 }, on(REST),
+            Problem.entries.filterTo(mutableSetOf()) { problems and (1 shl it.ordinal) != 0 }, on(REST), on(WAITING),
         )
     }
 

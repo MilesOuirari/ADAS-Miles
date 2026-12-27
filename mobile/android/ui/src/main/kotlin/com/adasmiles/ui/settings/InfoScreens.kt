@@ -40,6 +40,7 @@ import com.adasmiles.ui.design.Miles
 import com.adasmiles.ui.design.Note
 import com.adasmiles.ui.design.Page
 import com.adasmiles.ui.design.Section
+import com.adasmiles.ui.design.ShareFailed
 import com.adasmiles.ui.design.Space
 import com.adasmiles.ui.design.SwitchRow
 import com.adasmiles.ui.design.Text
@@ -144,6 +145,7 @@ fun IncidentsScreen(deps: UiDeps, back: () -> Unit) {
     val clips by (shelf?.clips ?: flowOf(emptyList())).collectAsStateWithLifecycle(null)
     val scope = rememberCoroutineScope()
     var deleting by rememberSaveable { mutableLongStateOf(0) }
+    var failed by rememberSaveable { mutableStateOf(false) }
     val f = format
     Page(stringResource(R.string.incidents), back) {
         val list = clips ?: return@Page
@@ -158,10 +160,11 @@ fun IncidentsScreen(deps: UiDeps, back: () -> Unit) {
                     Hint(stringResource(if (c.kept) R.string.incident_kept else R.string.incident_temporary, f.number(c.seconds)))
                 }
                 IconButton(if (c.kept) Icons.lock else Icons.clock, stringResource(if (c.kept) R.string.incident_release else R.string.incident_keep_clip), { scope.launch { shelf.keep(c.id, !c.kept) } }, tint = if (c.kept) Miles.colors.accentInk else Miles.colors.quiet)
-                IconButton(Icons.share, stringResource(R.string.share), { scope.launch { shelf.share(c.id)?.let { deps.system.share(it, "video/mp4") } } })
+                IconButton(Icons.share, stringResource(R.string.share), { scope.launch { shelf.share(c.id)?.let { deps.system.share(it, "video/mp4") } ?: run { failed = true } } })
                 IconButton(Icons.trash, stringResource(R.string.delete), { deleting = c.id })
             }
         }
     }
     if (deleting != 0L) Confirm(stringResource(R.string.incident_delete), stringResource(R.string.incident_delete_text), stringResource(R.string.delete), { val id = deleting; deleting = 0; scope.launch { shelf?.delete(id) } }, { deleting = 0 })
+    if (failed) ShareFailed { failed = false }
 }

@@ -255,6 +255,22 @@ class AppTest {
         assertEquals(41.3, app.cars.fills.value.maxBy { it.id }.amount, 1e-9)
     }
 
+    @Test fun fromTheProPageTheTabLeadsBackToTheCar() = use(FakeApp(pro = free), Device.Wide) {
+        act.tap("Auto")
+        act.tap("Kostenlos und Pro vergleichen")
+        hides("Tankfüllungen")
+        act.tap("Auto")
+        shows("Tankfüllungen")
+
+        act.tap("Auto bearbeiten")
+        rule.onNode(hasText(Samples.golf.name) and hasSetTextAction()).performTextReplacement("Der Rote")
+        act.tap("Kostenlos und Pro vergleichen")
+        act.tap("Einstellungen")
+        shows("Anzeige")
+        act.tap("Auto")
+        shows("Der Rote")
+    }
+
     @Test fun onAWidePhoneTheTabAsksToo() = use(FakeApp(), Device.Wide) {
         act.tap("Auto")
         act.tap("Tankfüllung eintragen")
@@ -278,6 +294,27 @@ class AppTest {
         act.tap("Speichern")
         assertEquals("the trips stay with it", 1L, app.cars.cars.value.single().id)
         hides("Ohne dein Auto", part = true)
+    }
+
+    @Test fun theLastDayOfTheTrialIsTheSameOnBothPages() = use(FakeApp(pro = ProStatus(ProKind.TRIAL, 1))) {
+        hides("morgen", part = true)
+        shows("Letzter Tag deines Tests", part = true)
+        act.tap("Kostenlos und Pro vergleichen")
+        shows("Test, letzter Tag")
+    }
+
+    @Test fun aVideoThatCannotBeSharedSaysSo() = use(FakeApp(clips = listOf(IncidentClip(1, Samples.NOW, 24.0, false)))) {
+        act.tap("Einstellungen")
+        act.tap("Gesicherte Videos")
+        app.incidents.room = false
+        act.tap("Teilen")
+        shows("Das hat nicht geklappt")
+        assertEquals(emptyList<String>(), app.system.calls)
+        act.tap("OK")
+        hides("Das hat nicht geklappt")
+        app.incidents.room = true
+        act.tap("Teilen")
+        assertEquals(listOf("share content://incident/1 video/mp4"), app.system.calls)
     }
 
     // More than one car
@@ -381,6 +418,23 @@ class AppTest {
         assertTrue(app.system.screenOn)
         set(DriveState())
         assertFalse(app.system.screenOn)
+    }
+
+    /** The display needs more than everything else that stays on meanwhile. */
+    @Test fun aWaitingDriveDimsTheDisplayUntilItIsTouched() = use(FakeApp(standing)) {
+        set(standing.copy(waiting = true))
+        shows("Fahrt wartet")
+        shows("Geht von selbst weiter, wenn du fährst")
+        assertNull("first there is time to read it", app.system.light)
+        act.later(31_000)
+        assertTrue("${app.system.light}", app.system.light!! < 0.2f)
+        act.tap("Ziel")
+        assertNull(app.system.light)
+        act.later(31_000)
+        assertTrue("${app.system.light}", app.system.light!! < 0.2f)
+        set(Samples.driving)
+        assertNull(app.system.light)
+        hides("Fahrt wartet")
     }
 
     @Test fun aCriticalWarningCoversEveryPanel() = use(FakeApp(standing)) {

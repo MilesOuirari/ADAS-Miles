@@ -59,4 +59,6 @@ data class SharedMoment(
     val problems: Set<Problem> = emptySet(),
     /** The driver is reminded of a break. */
     val rest: Boolean = false,
+    /** The car stands for long and the camera rests, see [DriveState.waiting]. */
+    val waiting: Boolean = false,
 )

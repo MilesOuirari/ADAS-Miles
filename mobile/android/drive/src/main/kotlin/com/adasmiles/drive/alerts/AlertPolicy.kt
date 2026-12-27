@@ -33,7 +33,7 @@ internal class AlertPolicy {
         level = a.level
         if (seconds < busyUntil && a.level < busyLevel) return null
 
-        val quiet = !s.sound || s.volume <= 0f || (a.level == AlertLevel.INFO && inCall())
+        val quiet = !s.sound || (s.volume <= 0f && a.level != AlertLevel.CRITICAL) || (a.level == AlertLevel.INFO && inCall())
         val tone = if (quiet) null else tone(a)
         val buzz = if (s.vibration) buzz(a.level) else null
         if (tone == null && buzz == null) return null

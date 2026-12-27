@@ -13,8 +13,9 @@ deines Verhaltens. Deine Fahrten bleiben auf deinem Telefon.
 |---|---|---|
 | Kamerabilder | Fahrzeuge, Personen, Fahrspuren und Verkehrszeichen erkennen | Nur im Arbeitsspeicher; jedes Bild wird sofort überschrieben. Gesichter und Kennzeichen werden nicht erkannt |
 | Standort, Bewegungssensoren, Luftdruck | Geschwindigkeit, Strecke, Verbrauch, Warnungen | Auf dem Telefon, bis du die Fahrt löschst |
-| Aufzeichnung einer Fahrt | 3D-Wiedergabe: einfache Formen, Geschwindigkeit, Strecke; keine Bilder | Auf dem Telefon; du wählst, wie lange. Ohne „Orte speichern“ enthält sie keine Orte |
+| Aufzeichnung einer Fahrt | 3D-Wiedergabe: einfache Formen, Geschwindigkeit, Strecke; keine Bilder | Auf dem Telefon; du wählst, wie lange. Ohne „Orte speichern“ enthält sie keine Orte, aber weiter Tempo und Kurven |
 | Adressen von Start und Ziel | Fahrtenbuch | Android fragt dafür seinen Adressdienst, meist von Google, und übermittelt diese zwei Punkte. Abschaltbar unter „Orte speichern“. Die Zeile im Fahrtenbuch bleibt, wenn du eine einzelne Fahrt löschst; „Alle Fahrten löschen“ entfernt auch sie |
+| Angaben zu deinem Auto, Kilometerstand, Tankfüllungen | Verbrauch, Abstände, Fahrtenbuch | Auf dem Telefon, bis du das Auto löschst. Gibt es Fahrten mit ihm, verschwinden nur die Tankfüllungen: Die übrigen Angaben bleiben unsichtbar gespeichert, bis du die letzte dieser Fahrten löschst |
 | Namen gekoppelter Bluetooth-Geräte | Erinnerung im Auto und Verbindung mit einem zweiten Handy, nur wenn du sie nutzt | Gespeichert wird nur die Kennung des gewählten Geräts |
 | Geschwindigkeit, Limit, Warnungen, Abstand und Sicht der Kamera | Head-up-Display auf einem zweiten Handy, nur wenn du es einschaltest | Während der Fahrt per Bluetooth direkt an ein Handy, das du gekoppelt hast; dort nur angezeigt, nicht gespeichert. Standort und Strecke gehören nicht dazu |
 | Vorfallvideo | Beweis nach einem Vorfall, nur wenn du es einschaltest | Die letzten Sekunden im Arbeitsspeicher; gespeichert wird nur nach einem Vorfall, gelöscht nach 14 Tagen, wenn du es nicht behältst |
@@ -22,7 +23,8 @@ deines Verhaltens. Deine Fahrten bleiben auf deinem Telefon.
 
 **Käufe** laufen über Google Play. Wir erfahren weder Namen noch Zahlungsdaten. Es gilt die Datenschutzerklärung von Google.
 
-**Weitergabe:** Dateien verlassen das Telefon nur, wenn du sie teilst, die Anzeige nur zu deinem zweiten Handy. Öffnest du ein Ziel, bekommt die Karten-App dieses Ziel.
+**Weitergabe:** Dateien verlassen das Telefon nur, wenn du sie teilst, die Anzeige nur zu deinem zweiten Handy. Eine geteilte Fahrt enthält keine Orte,
+außer du schickst sie mit. Tempo und Kurven bleiben darin: Mit einer Karte könnte jemand den Weg trotzdem herausfinden. Öffnest du ein Ziel, bekommt die Karten-App dieses Ziel.
 Beim Umzug auf ein neues Telefon kann Android Fahrten und Fahrtenbuch direkt übertragen; in eine Sicherung im Internet gelangen sie nicht.
 
 **Rechtsgrundlage:** Erfüllung des Vertrags (Art. 6 Abs. 1 lit. b DSGVO), für Kamera, Standort und Bluetooth deine Einwilligung, die du
@@ -41,8 +43,9 @@ Weil alle Daten nur auf deinem Telefon liegen, kannst du sie dort selbst ansehen
 |---|---|---|
 | Camera pictures | To recognise vehicles, people, lanes and signs | Only in memory; every picture is overwritten at once. Faces and number plates are not recognised |
 | Location, motion sensors, air pressure | Speed, route, consumption, warnings | On the phone until you delete the trip |
-| Recording of a trip | 3D replay: simple shapes, speed, route; no pictures | On the phone; you choose how long. Without "Save places" it contains no places |
+| Recording of a trip | 3D replay: simple shapes, speed, route; no pictures | On the phone; you choose how long. Without "Save places" it contains no places, but still speed and bends |
 | Addresses of start and destination | Logbook | Android asks its address service for them, usually from Google, and sends these two points. Can be switched off under "Save places". The line in the logbook stays when you delete a single trip; "Delete all trips" removes it too |
+| Details of your car, odometer, fill-ups | Consumption, distances, logbook | On the phone until you delete the car. If there are trips with it, only the fill-ups go: the other details stay stored, hidden, until you delete the last of these trips |
 | Names of paired Bluetooth devices | Reminder in the car and link to a second phone, only if you use them | Only the identifier of the chosen device is stored |
 | Speed, limit, warnings, distance and what the camera can see | Head-up display on a second phone, only if you switch it on | During the drive, by Bluetooth, directly to a phone you have paired; shown there and not stored. Location and route are not included |
 | Incident video | Evidence after an incident, only if you switch it on | The last seconds in memory; saved only after an incident, deleted after 14 days unless you keep it |
@@ -50,7 +53,8 @@ Weil alle Daten nur auf deinem Telefon liegen, kannst du sie dort selbst ansehen
 
 **Purchases** run through Google Play. We learn neither your name nor your payment data. Google's privacy policy applies.
 
-**Sharing:** Files leave the phone only when you share them, the display only for your second phone. When you open a destination, the map app receives it. When you move to a new
+**Sharing:** Files leave the phone only when you share them, the display only for your second phone. A shared trip has no places unless you add
+them. Speed and bends stay in it: with a map somebody could still work out the way. When you open a destination, the map app receives it. When you move to a new
 phone, Android can transfer trips and logbook directly; they are never put into an online backup.
 
 **Your rights:** access, correction, deletion, restriction, portability, objection, and complaint to a supervisory authority. As all data

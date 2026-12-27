@@ -10,6 +10,8 @@
     <string name="drive_blind_text">Die Kamera sieht nichts, es gibt keine Warnungen zum Verkehr. Geschwindigkeit und Aufzeichnung laufen weiter.</string>
     <string name="drive_hot">Handy zu heiß</string>
     <string name="drive_hot_text">Die Kamera macht Pause, es gibt keine Warnungen zum Verkehr. Geschwindigkeit und Aufzeichnung laufen weiter.</string>
+    <string name="drive_waiting">Fahrt wartet</string>
+    <string name="drive_waiting_text">Geht von selbst weiter, wenn du fährst. Bis dahin macht die Kamera Pause.</string>
     <string name="drive_saving">Fahrt wird gespeichert</string>
     <string name="drive_saving_text">Das dauert ein paar Sekunden.</string>
     <string name="drive_stop">Fahrt beenden</string>

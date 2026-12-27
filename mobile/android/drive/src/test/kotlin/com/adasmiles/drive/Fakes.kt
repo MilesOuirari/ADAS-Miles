@@ -14,6 +14,7 @@ import com.adasmiles.engine.Source
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.robolectric.Shadows.shadowOf
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -30,6 +31,17 @@ internal class Steps(var seconds: Double = 5000.0, val wall: Long = 1_780_000_00
     fun run(steps: Int) = repeat(steps) {
         runBlocking { withTimeout(10_000) { permits.send(Unit) } }
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** Lets time pass for a drive that may end by itself: then nobody waits for the next step any more. */
+    fun pass(duration: Int, goesOn: () -> Boolean) {
+        val end = seconds + duration
+        var missed = 0
+        while (goesOn() && seconds < end) {
+            missed = if (runBlocking { withTimeoutOrNull(100) { permits.send(Unit) } } == null) missed + 1 else 0
+            if (missed == 100) throw AssertionError("the drive neither goes on nor ends")
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 
     /** Waits for work on other threads, up to ten seconds. */

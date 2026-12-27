@@ -116,6 +116,28 @@ class CarFormTest {
         assertTrue(saved.full)
     }
 
+    /** The tank and a can on the same spot: the odometer has not moved. */
+    @Test fun fillingTwiceInTheSamePlaceIsAllowed() {
+        val (_, m) = fillUp()
+        m.set("amount", "10")
+        m.set("odometer", german.number(Samples.fillUps.maxOf { it.odometerKm!! }))
+        assertFalse(m.odometerTooLow(m.odometer.value))
+        assertTrue(m.valid.value)
+    }
+
+    /** After the system has ended the app in the background, the page is there before the database has answered. */
+    @Test fun priceAndUnitWaitForTheCar() {
+        val app = FakeApp(cars = emptyList())
+        val m = FillUpViewModel(app.deps, SavedStateHandle(), Samples.zoe.id)
+        assertEquals("nothing is better than the price of another car", "", m.price.value)
+        app.cars.cars.value = listOf(Samples.golf, Samples.zoe)
+        assertEquals("%.2f".format(Samples.zoe.pricePerUnit), m.price.value)
+        assertFalse("nobody has typed anything", m.changed)
+        m.set("price", "")
+        assertEquals("an emptied field stays empty", "", m.price.value)
+        assertTrue(m.changed)
+    }
+
     @Test fun milesAreStoredAsKilometres() {
         val (_, m) = fillUp(miles = true)
         assertEquals(64_373.76, m.odometerOf("40000")!!, 0.01)

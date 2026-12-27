@@ -71,7 +71,7 @@ class LinkFormatTest {
         val none = SharedMoment()
         for (m in listOf(
             none, none.copy(demo = true), none.copy(speed = 0f), none.copy(speed = 12.5f), none.copy(limit = Limit.None), none.copy(limit = Limit.Kmh(5, false)), none.copy(limit = Limit.Kmh(80, true)),
-            none.copy(speedMarginKmh = 30), none.copy(miles = true), none.copy(headway = 0.4f), none.copy(leadReliable = true), none.copy(calibrated = true), none.copy(rest = true),
+            none.copy(speedMarginKmh = 30), none.copy(miles = true), none.copy(headway = 0.4f), none.copy(leadReliable = true), none.copy(calibrated = true), none.copy(rest = true), none.copy(waiting = true),
         ) + AlertKind.entries.map { none.copy(alert = Alert(it, AlertLevel.CAUTION, Long.MAX_VALUE, 0)) } + AlertLevel.entries.map { none.copy(alert = Alert(AlertKind.TOO_CLOSE, it, 1, 0)) } +
             Sight.entries.map { none.copy(sight = it) } + SightReason.entries.map { none.copy(sightReason = it) } + Problem.entries.map { none.copy(problems = setOf(it)) }) assertEquals(m, again(m))
         assertEquals("the longest name still fits", 60, (read(LinkFormat.bytes(Message.Hello(1, "€".repeat(300), "€".repeat(300)))) as Message.Hello).app.length)
@@ -142,6 +142,7 @@ class LinkFormatTest {
         )
         val d = DriveState(DrivePhase.DEMO, r, problems = full.problems, restAfterS = 7200.0)
         assertEquals(full, d.shared(Settings(speedMarginKmh = 10, miles = true)))
+        assertEquals(full.copy(waiting = true), d.copy(waiting = true).shared(Settings(speedMarginKmh = 10, miles = true)))
         assertEquals("before the first reading nothing is known", SharedMoment(speedMarginKmh = 5), DriveState(DrivePhase.STARTING).shared(Settings()))
     }
 }

@@ -101,6 +101,6 @@ internal fun DriveState.shared(s: Settings): SharedMoment {
         alert = r?.alert?.copy(track = 0) ?: Alert.None,
         headway = r?.headway, leadReliable = r?.leadReliable == true,
         sight = r?.sight ?: Sight.GOOD, sightReason = r?.sightReason ?: SightReason.NONE,
-        calibrated = r?.calibrated == true, problems = problems, rest = restAfterS != null,
+        calibrated = r?.calibrated == true, problems = problems, rest = restAfterS != null, waiting = waiting,
     )
 }

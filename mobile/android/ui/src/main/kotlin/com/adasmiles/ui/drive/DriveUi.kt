@@ -25,6 +25,8 @@ sealed interface Message {
     data class Caution(val kind: AlertKind) : Message
     /** At the wheel for hours; stays for half a minute. */
     data object Rest : Message
+    /** The car stands for so long that the camera rests. */
+    data object Waiting : Message
     /** Something is missing, so warnings are not complete. */
     data class Trouble(val problem: Problem) : Message
     data class Info(val kind: AlertKind) : Message
@@ -34,7 +36,7 @@ sealed interface Message {
 }
 
 /** What only explains why warnings may be missing stays calm; what wants something from the driver is yellow. */
-val Message.calm get() = this is Message.Info || this is Message.Learning || (this is Message.PoorSight && sight != Sight.BLIND)
+val Message.calm get() = this is Message.Info || this is Message.Learning || this is Message.Waiting || (this is Message.PoorSight && sight != Sight.BLIND)
 
 /** Limit as on the road sign. */
 @Immutable
@@ -141,6 +143,8 @@ class DriveUiMaker {
             }
             // Before what lasts, or a dark night would hide it for the whole drive.
             if (state.restAfterS != null) return Message.Rest
+            // Nothing is missing while the car stands. Only a phone that is too hot keeps the camera off longer than that.
+            if (state.waiting && Problem.TOO_HOT !in state.problems) return Message.Waiting
             if (state.phase != DrivePhase.DEMO) TROUBLE.firstOrNull { it in state.problems }?.let { return Message.Trouble(it) }
             if (r == null) return null
             if (alert != null && alert.level == AlertLevel.INFO && alert.kind !in setOf(AlertKind.NONE, AlertKind.LIMITED_VIEW, AlertKind.SPEEDING)) return Message.Info(alert.kind)

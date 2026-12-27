@@ -131,19 +131,20 @@ fun FillUpScreen(deps: UiDeps, carId: Long, back: () -> Unit) {
     val valid by model.valid.collectAsStateWithLifecycle()
     var picking by rememberSaveable { mutableStateOf(false) }
     val f = format
-    val electric = model.car.energy.isElectric
+    val car = model.car.collectAsStateWithLifecycle().value ?: run { Page("", back) {}; return }
+    val electric = car.energy.isElectric
     val range = @Composable { from: Double, to: Double -> stringResource(R.string.field_range, f.plain(from), f.plain(to)) }
     Page(
         stringResource(if (electric) R.string.charge_add else R.string.fill_up_add), guarded(model::changed, back),
         bottom = { Button(stringResource(R.string.save), { model.save(back) }, Modifier.fillMaxWidth(), icon = Icons.check, enabled = valid) },
     ) {
-        Hint(carName(model.car))
+        Hint(carName(car))
         Field(
-            amount, { model.set("amount", it) }, stringResource(if (electric) R.string.fill_energy else R.string.fill_amount), Modifier.padding(top = Space.m), suffix = f.energyUnit(model.car.energy),
+            amount, { model.set("amount", it) }, stringResource(if (electric) R.string.fill_energy else R.string.fill_amount), Modifier.padding(top = Space.m), suffix = f.energyUnit(car.energy),
             number = true, error = if (amount.isNotBlank() && model.amountOf(amount) == null) range(0.5, 300.0) else null,
         )
         Field(
-            price, { model.set("price", it) }, stringResource(R.string.entry_price), Modifier.padding(top = Space.m), suffix = "${f.currencySymbol}/${f.energyUnit(model.car.energy)}",
+            price, { model.set("price", it) }, stringResource(R.string.entry_price), Modifier.padding(top = Space.m), suffix = "${f.currencySymbol}/${f.energyUnit(car.energy)}",
             number = true, error = if (price.isNotBlank() && model.priceOf(price) == null) range(0.01, 20.0) else null,
         )
         Field(

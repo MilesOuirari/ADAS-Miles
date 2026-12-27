@@ -38,7 +38,8 @@ internal class MountTurn(initial: Int) {
     @Volatile var degrees = initial
         private set
 
-    private val gravity = FloatArray(3)
+    /** Smoothed, in phone axes; points up, because that is what a phone at rest measures. Changes with every sample. */
+    val gravity = FloatArray(3)
     private var began = 0.0
     private var last = 0.0
     private var other = 0

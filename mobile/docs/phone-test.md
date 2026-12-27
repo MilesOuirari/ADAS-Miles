@@ -34,7 +34,10 @@ at home, the rest with **somebody else watching the phone** while you drive.
 | Connect the phone to the car and let the car play its **radio**; start the demo. Once with Bluetooth, once with USB or AUX, once with Android Auto if the car has it | Every warning is heard, because it also comes from the phone itself. Note whether it is loud enough, and how often it is heard twice |
 | Turn the phone's volume down to nothing, start a drive | "Sound is too low" appears. The volume keys change the volume of the warnings |
 | The same with the demo | "Brake!" is heard all the same, as loud as the alarm clock is set; the other warnings are not |
-| Leave the drive running with the engine off and the charger unplugged | After five minutes a tone and a notification "Drive ended". A tap on it starts the next one |
+| Leave the drive running with the engine off and the charger unplugged | After five minutes "Waiting" on the screen and in the notification, without a tone, and the camera is off. Half a minute later the display is dim; a touch makes it bright |
+| Then drive a few metres. Once with the app on the screen, once with the screen off for a while | Within about five seconds the notification says again that warnings are on, and the camera view shows the road |
+| The same, but take the phone out and walk around with it before you drive on. Once put it back into the holder, once keep it in the pocket | Back in the holder everything goes on. In the pocket a tone and "Drive ended" come at about 25 km/h |
+| Leave it waiting for 40 more minutes, note the battery before and after | A tone and "Drive ended", 45 minutes after the car stopped. A tap on it starts the next drive |
 
 ## 3. First drive, 20 minutes, dry and by day
 
@@ -52,7 +55,7 @@ at home, the rest with **somebody else watching the phone** while you drive.
 * **Battery:** does the phone still charge in the holder?
 * **Night, rain, low sun:** does the app say that it sees less?
 * **Motorway and country road,** a traffic jam, a roundabout, a tunnel.
-* **Traffic jam:** does the drive go on while the cars only creep, with and without a charger? If it ends, was the tone heard?
+* **Traffic jam:** does the drive go on while the cars only creep, with and without a charger? After a long stop: did it go on by itself?
 * **Incident video** switched on: is one saved after very hard braking (empty road, nobody behind you), and none after potholes?
 * **Head-up display** at night: is it readable, or do you see it twice?
 * **Consumption:** compare a few trips with the display of the car; then fill up twice and enter both.

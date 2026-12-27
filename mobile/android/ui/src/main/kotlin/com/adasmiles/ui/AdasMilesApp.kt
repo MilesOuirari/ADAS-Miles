@@ -252,7 +252,11 @@ private fun Tabs(chosen: Tab?, nav: NavHostController, rail: Boolean) {
             m.heightIn(min = 60.dp).selectable(on, role = Role.Tab) {
                 // From a page below a tab back to the tab itself. If it is one step, it goes like the back key: the page may ask first.
                 if (on && keys != null && nav.previousBackStackEntry?.destination?.route == t.route) keys.onBackPressed()
-                else if (!on || !nav.popBackStack(t.route, false)) nav.navigate(t.route) { popUpTo(Routes.HOME) { saveState = true }; launchSingleTop = true; restoreState = true }
+                else {
+                    // Every tab can open this page. Kept with its tab, it would come up again instead of the tab.
+                    if (nav.currentDestination?.route == Routes.PRO) nav.popBackStack()
+                    if (!on || !nav.popBackStack(t.route, false)) nav.navigate(t.route) { popUpTo(Routes.HOME) { saveState = true }; launchSingleTop = true; restoreState = true }
+                }
             }.padding(vertical = Space.s),
             Arrangement.spacedBy(Space.xs, Alignment.CenterVertically), Alignment.CenterHorizontally,
         ) {

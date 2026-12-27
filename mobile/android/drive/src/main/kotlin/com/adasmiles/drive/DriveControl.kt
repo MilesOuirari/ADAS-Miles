@@ -122,17 +122,19 @@ internal class DriveControl(
     private fun moment(m: Moment) {
         stateFlow.update {
             if (it.phase != DrivePhase.DRIVING && it.phase != DrivePhase.STARTING) it
-            else it.copy(reading = m.reading, trip = m.totals, energyNow = m.energyNow, problems = m.problems, restAfterS = m.restAfterS)
+            else it.copy(reading = m.reading, trip = m.totals, energyNow = m.energyNow, problems = m.problems, restAfterS = m.restAfterS, waiting = m.waiting)
         }
-        blind = if (m.reading?.sight == Sight.BLIND) blind + 1 else 0
+        blind = if (m.reading?.sight == Sight.BLIND && !m.waiting) blind + 1 else 0
         val what = when {
             !m.plan.camera -> Notifications.Drive.TOO_HOT
+            m.waiting -> Notifications.Drive.WAITING
             !permissions.granted(Permission.CAMERA) -> Notifications.Drive.NO_CAMERA
             m.problems.any { it in NO_WARNINGS } -> Notifications.Drive.NO_WARNINGS
             blind > BLIND_MOMENTS -> Notifications.Drive.BLIND
             else -> Notifications.Drive.RUNNING
         }
-        synchronized(notice) { if (what != shown) { shown = what; stores.notifications.update(what) } }
+        // The last step of a drive may still be on its way when it is already being saved.
+        synchronized(notice) { if (what != shown && shown != Notifications.Drive.SAVING) { shown = what; stores.notifications.update(what) } }
     }
 
     override fun stop() { end(parked = false) }
@@ -140,11 +142,11 @@ internal class DriveControl(
 
     private fun end(parked: Boolean, tell: Boolean = false) {
         if (stateFlow.value.phase == DrivePhase.DEMO) { scope.launch { endDemo() }; return }
-        if (!phase(setOf(DrivePhase.STARTING, DrivePhase.DRIVING), DrivePhase.STOPPING) { it.copy(reading = null) }) return
+        if (!phase(setOf(DrivePhase.STARTING, DrivePhase.DRIVING), DrivePhase.STOPPING) { it.copy(reading = null, waiting = false) }) return
         scope.launch {
             val (drive, trip) = steps.withLock {
                 val drive = session
-                stores.notifications.takeIf { service != null }?.update(Notifications.Drive.SAVING)
+                synchronized(notice) { shown = Notifications.Drive.SAVING; if (service != null) stores.notifications.update(shown) }
                 sceneFlow.value = null
                 val trip = try { drive?.close(parked) } catch (e: RuntimeException) {
                     // What was saved last is recovered at the next start of the app.
@@ -230,9 +232,10 @@ internal class DriveControl(
     /** The app left the screen; a drive goes on, a demo does not. */
     fun hidden() { if (stateFlow.value.phase == DrivePhase.DEMO) stop() }
 
+    /** What can be known before a drive; everything else shows with its first seconds. */
     private fun standing() = DriveSession.standingProblems(
         permissions, LocationManagerCompat.isLocationEnabled(context.getSystemService(LocationManager::class.java)), stores.notifications.allowed,
-    )
+    ) + setOfNotNull(Problem.STORAGE_FULL.takeIf { stores.settings.value.recordTrips && !stores.tripFiles.roomToStart })
 
     override fun recalibrate() { session?.recalibrate() }
     override fun saveIncident() { session?.saveIncident() }

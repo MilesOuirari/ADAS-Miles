@@ -81,8 +81,10 @@ internal class DriveStores(
     val notifications: Notifications,
 )
 
-/** What a drive tells its surroundings ten times per second. */
-internal class Moment(val reading: Reading?, val totals: TripTotals, val energyNow: Double?, val problems: Set<Problem>, val plan: HeatPlan, val restAfterS: Double?)
+/** What a drive tells its surroundings ten times per second, twice while it waits. */
+internal class Moment(
+    val reading: Reading?, val totals: TripTotals, val energyNow: Double?, val problems: Set<Problem>, val plan: HeatPlan, val restAfterS: Double?, val waiting: Boolean,
+)
 
 /**
  * One live drive from start to end. Threads: camera pictures are analysed on the vision thread,
@@ -147,6 +149,9 @@ internal class DriveSession(
     private var lastSecond: Double? = null
     private var restAfterS: Double? = null
     private var restUntil = 0.0
+    /** The car stands for long: only the sensors that notice when it moves go on. */
+    private var waiting = false
+    private val pace get() = if (waiting) WAITING_PACE else 1L
 
     /** Loads the models and opens all sources. Takes a few seconds. */
     suspend fun open() {
@@ -164,7 +169,7 @@ internal class DriveSession(
         loadModels()
         started = true
         jobs = listOf(
-            scope.launch { while (isActive) { carefully { tick() }; parts.pause(TICK_MS) } },
+            scope.launch { while (isActive) { carefully { tick() }; parts.pause(TICK_MS * pace) } },
             scope.launch { stores.settings.collect { engine.configure(car, it) } },
             scope.launch {
                 CarBluetooth.changes.collect { e ->
@@ -239,7 +244,7 @@ internal class DriveSession(
         }
     }
 
-    /** One step of the drive, 20 times per second. */
+    /** One step of the drive, 20 times per second, twice while it waits. */
     internal fun tick() {
         val now = parts.seconds()
         val r = engine.reading(now)
@@ -247,13 +252,14 @@ internal class DriveSession(
         if (r != null) { alerts.offer(r.alert, settings, now); passOn(r) }
         if (count % 20 == 0L) second(now, r)
         if (count % 2 == 0L) {
-            if (r != null) {
+            // Nobody knows whether the engine runs in a closed road. The trip counts the time afterwards, without any use.
+            if (r != null && !waiting) {
                 recorder.add(r, parts.millis())
                 if (settings.incidentVideo && incident.update(r)) video.save()
             }
-            onMoment(Moment(r, recorder.totals, recorder.energyNow, problems, heat.plan, restAfterS))
+            onMoment(Moment(r, recorder.totals, if (waiting) null else recorder.energyNow, problems, heat.plan, restAfterS, waiting))
         }
-        count++
+        count += pace
     }
 
     private fun second(now: Double, r: Reading?) {
@@ -264,21 +270,27 @@ internal class DriveSession(
         val plan = heat.update(now, phone.heat(if (r != null && analysing) r.latencyMs else null), settings.powerSaving)
         engine.tier(plan.tier)
         camera.tier(plan.tier)
-        // Compressing video also makes heat: it is the first thing to go.
-        video.enabled = settings.incidentVideo && plan.camera && (plan.tier > 0 || settings.powerSaving)
-        steerCamera(plan.camera)
 
         val speed = r?.speed
-        if (parked.update(now, speed, sensors.shaking, phone.charging, carGone)) {
-            // In a long traffic jam this is the last sign of the app. Who switched the car off needs none.
+        val course = parked.update(now, speed, sensors.shaking, phone.charging, carGone, turn.gravity)
+        // All the time it waited the car stood. Else the trip would guess a way from the speed with which it drives off.
+        if (waiting && course != ParkedWatch.Course.WAITING && r != null) recorder.add(r.copy(speed = 0f), parts.millis())
+        waiting = course == ParkedWatch.Course.WAITING
+        if (course == ParkedWatch.Course.OVER) {
+            // In a closed road this is the last sign of the app. Who switched the car off needs none.
             if (!carGone) alerts.hint(settings, now)
             onParked(carGone)
         } else if (parked.lastMoved == now) recorder.moved()
+        val watching = plan.camera && course == ParkedWatch.Course.DRIVING
+        // Compressing video also makes heat: it is the first thing to go.
+        video.enabled = settings.incidentVideo && watching && (plan.tier > 0 || settings.powerSaving)
+        // The service began on the screen, so it may open the camera again although the display is off or another app in front.
+        steerCamera(watching)
 
         remindOfRest(now, speed)
         if (count % (20 * STORAGE_S) == 0L) checkStorage()
         problems = problems(plan)
-        if (count > 0 && count % (20 * SAVE_S) == 0L) saveSoon(r)
+        if (count > 0 && count % (20 * SAVE_S) == 0L && !waiting) saveSoon(r)
     }
 
     private fun remindOfRest(now: Double, speed: Float?) {
@@ -315,7 +327,7 @@ internal class DriveSession(
         if (storageFull) add(Problem.STORAGE_FULL)
         if (!plan.camera) add(Problem.TOO_HOT)
         if (cameraOpen) camera.problem?.let(::add)
-        if (settings.sound && settings.volume > 0f && alerts.muted) add(Problem.SOUND_OFF)
+        if (settings.sound && alerts.muted) add(Problem.SOUND_OFF)
     }
 
     private fun saveSoon(r: Reading?) {
@@ -363,7 +375,8 @@ internal class DriveSession(
             rememberDrive()
             // Waits for a picture that is still being analysed.
             engine.close()
-            try { recorder.finish(parked) } catch (e: SQLiteException) {
+            // Whoever ends a waiting drive arrived where the car stopped.
+            try { recorder.finish(parked || waiting) } catch (e: SQLiteException) {
                 // The state of the last autosave is recovered at the next start.
                 Log.e("miles", "save: ${e.message}")
                 null
@@ -376,6 +389,8 @@ internal class DriveSession(
 
     companion object {
         private const val TICK_MS = 50L
+        /** Steps made in one while waiting; a second phone still gets something fresh within a second. */
+        private const val WAITING_PACE = 10L
         private const val SAVE_S = 5
         /** Long enough to notice it between two looks at the road. */
         private const val REST_SHOWN_S = 30.0

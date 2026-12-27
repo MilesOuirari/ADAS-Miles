@@ -8,54 +8,128 @@ import com.adasmiles.contracts.ProKind
 import com.adasmiles.contracts.ProStatus
 import com.adasmiles.contracts.Reading
 import com.adasmiles.contracts.Settings
+import com.adasmiles.drive.ParkedWatch.Course.DRIVING
+import com.adasmiles.drive.ParkedWatch.Course.OVER
+import com.adasmiles.drive.ParkedWatch.Course.WAITING
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DriveRulesTest {
-    /** Runs one second per step; returns when the drive ended, or null. */
-    private fun ends(seconds: Int, shaking: Float? = 0f, charging: Boolean = false, gone: (Int) -> Boolean = { false }, speed: (Int) -> Float?): Int? {
+    private val NOTHING = emptyList<Pair<Int, ParkedWatch.Course>>()
+
+    /** Runs one second per step until the drive is over; returns every change with its second. */
+    private fun courses(
+        seconds: Int, shaking: (Int) -> Float? = { 0f }, charging: (Int) -> Boolean = { false }, gone: (Int) -> Boolean = { false }, gravity: (Int) -> FloatArray? = { null },
+        speed: (Int) -> Float?,
+    ): List<Pair<Int, ParkedWatch.Course>> {
         val w = ParkedWatch()
-        return (0..seconds).firstOrNull { w.update(1000.0 + it, speed(it), shaking, charging, gone(it)) }
+        val all = mutableListOf<Pair<Int, ParkedWatch.Course>>()
+        for (i in 0..seconds) {
+            val c = w.update(1000.0 + i, speed(i), shaking(i), charging(i), gone(i), gravity(i))
+            if (c != (all.lastOrNull()?.second ?: DRIVING)) all += i to c
+            if (c == OVER) break
+        }
+        return all
     }
 
-    @Test fun `parking ends the drive after five minutes`() {
-        assertEquals(100 + 300, ends(1000) { if (it <= 100) 14f else 0f })
+    @Test fun `after five minutes the drive waits, after 45 it is over`() {
+        assertEquals(listOf(100 + 300 to WAITING, 100 + 2700 to OVER), courses(5000) { if (it <= 100) 14f else 0f })
     }
 
-    @Test fun `a traffic jam does not`() {
+    @Test fun `when the traffic moves off again the drive goes on at once`() {
+        assertEquals(listOf(400 to WAITING, 1500 to DRIVING), courses(1700) { if (it <= 100 || it >= 1500) 14f else 0f })
+        assertEquals("rolling is enough", listOf(400 to WAITING, 1500 to DRIVING), courses(1700, shaking = { 0.2f }) { if (it <= 100 || it >= 1500) 1.2f else 0f })
+        assertEquals("closed again: another 45 minutes", listOf(400 to WAITING, 1500 to DRIVING, 1820 to WAITING, 1520 + 2700 to OVER), courses(5000) { if (it <= 100 || it in 1500..1520) 14f else 0f })
+    }
+
+    @Test fun `a traffic jam does not even make it wait`() {
         // Creeps forward every four minutes.
-        assertNull(ends(3600) { if (it % 240 < 5) 3f else 0.2f })
+        assertEquals(NOTHING, courses(3600) { if (it % 240 < 5) 3f else 0.2f })
     }
 
     @Test fun `rolling along at walking speed in a jam is driving`() {
-        assertNull(ends(3600, shaking = 0.4f) { 1.5f })
-        assertEquals("GPS wanders a little while the car stands", 300, ends(1000, shaking = 0.02f) { 0.7f })
+        assertEquals(NOTHING, courses(3600, shaking = { 0.4f }) { 1.5f })
+        assertEquals("GPS wanders a little while the car stands", listOf(300 to WAITING), courses(1000, shaking = { 0.02f }) { 0.7f })
     }
 
-    @Test fun `charging makes the wait longer but not endless`() {
-        assertNull(ends(3500, charging = true) { 0f })
-        assertEquals(3600, ends(4000, charging = true) { 0f })
+    @Test fun `charging keeps everything on, but not endlessly`() {
+        assertEquals(listOf(3600 to OVER), courses(4000, charging = { true }) { 0f })
+        assertEquals("plugged in while waiting", listOf(300 to WAITING, 600 to DRIVING, 3600 to OVER), courses(4000, charging = { it >= 600 }) { 0f })
+        assertEquals("unplugged after an hour's rest", listOf(3000 to OVER), courses(4000, charging = { it < 3000 }) { 0f })
     }
 
-    @Test fun `walking away with the phone is not driving`() {
-        assertEquals(100 + 300, ends(1000, shaking = 3f) { if (it <= 100) 14f else 1.5f })
+    @Test fun `walking around with the phone is not driving`() {
+        assertEquals(listOf(100 + 300 to WAITING, 100 + 2700 to OVER), courses(5000, shaking = { 3f }) { if (it <= 100) 14f else 1.5f })
     }
 
     @Test fun `with unknown speed shaking decides`() {
-        assertNull("tunnel or broken GPS while driving", ends(2000, shaking = 0.8f) { null })
-        assertEquals("garage", 300, ends(2000, shaking = 0.02f) { null })
-        assertEquals("no sensor at all", 300, ends(2000, shaking = null) { null })
+        assertEquals("tunnel or broken GPS while driving", NOTHING, courses(2000, shaking = { 0.8f }) { null })
+        assertEquals("garage", listOf(300 to WAITING), courses(2000, shaking = { 0.02f }) { null })
+        assertEquals("no sensor at all", listOf(300 to WAITING), courses(2000, shaking = { null }) { null })
+        assertEquals("closed tunnel that opens", listOf(300 to WAITING, 1000 to DRIVING), courses(1200, shaking = { if (it < 1000) 0.02f else 0.5f }) { null })
+    }
+
+    // Out of the car with the phone
+
+    private val inHolder = floatArrayOf(0f, 9.5f, 2.4f)
+    private val inPocket = floatArrayOf(3f, -9f, -2f)
+    /** Drives, stands from 100 on, walks around with the phone from 350 to 900. */
+    private fun walk(seconds: Int, afterwards: FloatArray, again: Int = 1000, shaking: Float = 0.4f, speed: (Int) -> Float?) = courses(
+        seconds, shaking = { if (it in 350 until 900) 2.5f else if (it in 100 until again) 0.02f else shaking }, gravity = { if (it < 350) inHolder else if (it < 900) inPocket else afterwards },
+    ) { if (it <= 100) 14f else if (it in 350 until 900) 1.4f else if (it < again) 0f else speed(it) }
+
+    @Test fun `who stretches his legs with the phone and puts it back drives on`() {
+        assertEquals(listOf(400 to WAITING, 1000 to DRIVING), walk(1300, inHolder) { 3f })
+        // It never sits quite as before, and the car pushes while it drives off.
+        assertEquals(listOf(400 to WAITING, 1000 to DRIVING), walk(1300, floatArrayOf(1f, 8f, 6.5f)) { 3f })
+        assertEquals("in a tunnel", listOf(400 to WAITING, 1000 to DRIVING), walk(1300, inHolder) { null })
+    }
+
+    @Test fun `who takes the train has left the car`() {
+        assertEquals("at 25 km/h", listOf(400 to WAITING, 1007 to OVER), walk(3000, inPocket) { (it - 1000f).coerceAtMost(30f) })
+        assertEquals("an underground without GPS wakes nothing", listOf(400 to WAITING, 100 + 2700 to OVER), walk(4000, inPocket) { null })
+    }
+
+    /** Nobody has pressed the button. Without GPS all the phone feels of a day at work is steps and hands. */
+    @Test fun `who parks in a garage and keeps the phone has left the car`() {
+        fun walks(s: Int) = s in 130 until 250 || (s > 250 && s % 1800 < 60)
+        fun day(charging: (Int) -> Boolean) = courses(
+            8 * 3600, shaking = { if (walks(it)) 2.5f else if (it <= 100 || it % 600 < 20) 0.5f else 0.05f }, charging = charging,
+            gravity = { if (it < 130) inHolder else if (walks(it)) inPocket else floatArrayOf(9f, 2f, 3f) },
+        ) { if (it <= 100) 14f else if (it < 130) 0f else null }
+        val over = listOf(400 to WAITING, 100 + 2700 to OVER)
+        assertEquals(over, day { false })
+        assertEquals("charged at the desk", over, day { it >= 300 })
+        assertEquals("plugged in while it waits", over, day { it >= 900 })
+    }
+
+    @Test fun `a phone that was only taken out goes on with the car`() {
+        fun lap(speed: Float) = courses(1200, shaking = { 0.1f }, gravity = { if (it < 500) inHolder else inPocket }) { if (it <= 100) 14f else if (it < 1000) 0f else speed }
+        assertEquals(listOf(400 to WAITING, 1000 to DRIVING), lap(3f))
+        assertEquals("until the car is clearly driving it may be a hand", listOf(400 to WAITING), lap(1.5f))
+    }
+
+    @Test fun `a phone back in its holder counts as never taken`() {
+        // A passenger holds it when the traffic moves off again.
+        val all = courses(1200, shaking = { if (it in 350 until 900) 2.5f else 0.1f }, gravity = { if (it in 350 until 900 || it >= 1000) inPocket else inHolder }) { if (it <= 100) 14f else if (it < 1000) 0f else 10f }
+        assertEquals(listOf(400 to WAITING, 1000 to DRIVING), all)
+    }
+
+    @Test fun `within five minutes the phone may be anywhere`() {
+        // Paid for petrol with it, then thrown it onto the seat.
+        assertEquals(NOTHING, courses(1000, shaking = { if (it in 120..250) 2.5f else 0.3f }, gravity = { if (it < 120) inHolder else inPocket }) { if (it in 101..280) 0.5f else 14f })
     }
 
     @Test fun `switching the car off ends the drive soon`() {
-        assertEquals(120, ends(1000, gone = { it >= 100 }) { if (it <= 100) 5f else 0f })
-        assertEquals("parked first, then switched off", 160, ends(1000, gone = { it >= 140 }) { if (it <= 100) 5f else 0f })
+        assertEquals(listOf(120 to OVER), courses(1000, gone = { it >= 100 }) { if (it <= 100) 5f else 0f })
+        assertEquals("parked first, then switched off", listOf(160 to OVER), courses(1000, gone = { it >= 140 }) { if (it <= 100) 5f else 0f })
+        assertEquals("while waiting", listOf(400 to WAITING, 920 to OVER), courses(1000, gone = { it >= 900 }) { if (it <= 100) 5f else 0f })
     }
 
     @Test fun `a lost connection while driving is no reason to stop`() {
-        assertNull(ends(1000, gone = { it >= 100 }) { 20f })
-        assertNull("connection came back", ends(300, gone = { it in 100..110 }) { if (it < 100) 20f else 0f })
+        assertEquals(NOTHING, courses(1000, gone = { it >= 100 }) { 20f })
+        assertEquals("connection came back", NOTHING, courses(300, gone = { it in 100..110 }) { if (it < 100) 20f else 0f })
     }
 
     @Test fun `the drive ended where the car stopped`() {

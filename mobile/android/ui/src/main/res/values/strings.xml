@@ -92,14 +92,11 @@
     </plurals>
     <string name="hint_location_off">Location is switched off on this phone. Speed and distance stay empty.</string>
     <string name="hint_switch_on">Switch on</string>
-    <string name="hint_storage">The phone is full. New trips are not recorded.</string>
-    <string name="hint_hot">The phone is too hot. Let it cool down in the shade before you start.</string>
-    <string name="hint_gyroscope">This phone has no gyroscope. Distances are less exact and appear later.</string>
-    <string name="hint_camera">The camera does not answer. Close other camera apps or restart the phone.</string>
+    <string name="hint_storage">The phone is full. New trips get no 3D recording.</string>
     <string name="hint_car">Without your car, consumption and distances are only rough.</string>
     <string name="hint_car_action">Set up car</string>
     <plurals name="hint_trial">
-        <item quantity="one">Your trial ends tomorrow. Warnings, speed and 3D view stay.</item>
+        <item quantity="one">Last day of your trial. Warnings, speed and 3D view stay.</item>
         <item quantity="other">Your trial ends in %d days. Warnings, speed and 3D view stay.</item>
     </plurals>
     <plurals name="hint_open">
@@ -119,6 +116,8 @@
     <string name="alert_moved">Traffic ahead is moving</string>
     <string name="rest">Time for a break</string>
     <string name="rest_detail">You have been driving for long</string>
+    <string name="waiting">Waiting</string>
+    <string name="waiting_detail">Goes on by itself when you drive</string>
     <string name="sight_blind">Camera sees nothing</string>
     <string name="sight_reduced">Poor view</string>
     <string name="sight_careful">Warnings are unreliable</string>
@@ -253,7 +252,7 @@
     <string name="share_failed">That did not work</string>
     <string name="share_failed_text">The file could not be written. Free some space and try again.</string>
     <string name="share_places">Include places</string>
-    <string name="share_without_places">The file contains the 3D replay and the speeds, but no route and no addresses.</string>
+    <string name="share_without_places">The file contains the 3D replay with speed and bends, but no places and no addresses. With a map somebody could still work out the way.</string>
     <string name="share_with_places">Whoever gets the file sees where you started, went and stopped.</string>
     <string name="route_by_speed">Speed</string>
     <string name="route_by_use">Consumption</string>
@@ -631,7 +630,7 @@
     <string name="warn_closing">Closing in</string>
     <string name="warn_closing_text">When you approach a vehicle too fast</string>
     <string name="warn_person">People</string>
-    <string name="warn_person_text">Pedestrians and cyclists in your way</string>
+    <string name="warn_person_text">Pedestrians and cyclists in your way, up to 110\u00A0km/h (68\u00A0mph)</string>
     <string name="warn_close">Safe distance</string>
     <string name="warn_close_text">When you follow too closely for some time</string>
     <string name="warn_speed">Speed limit</string>
@@ -670,7 +669,7 @@
     <string name="privacy_store">Buying</string>
     <string name="privacy_store_text">Purchases run through the store on your phone. We do not learn your name or payment data.</string>
     <string name="privacy_share">Sharing</string>
-    <string name="privacy_share_text">Files leave the phone only when you share them. A shared trip has no places unless you add them.</string>
+    <string name="privacy_share_text">Files leave the phone only when you share them. A shared trip has no places unless you add them. Speed and bends stay in it: with a map somebody could still work out the way.</string>
     <string name="privacy_accident_text">Reports, photos and details of others involved are only on this phone, and not in its backup either. If places are allowed, Android asks its address service about the place of the accident. You delete them in the accident help; “Delete all trips” leaves them alone.</string>
     <string name="privacy_video">Incident video</string>
     <string name="privacy_video_text">Off until you switch it on. Then only the last seconds are kept after an incident, for 14 days.</string>

@@ -51,6 +51,10 @@ class AlertPolicyTest {
         assertNotNull(still.tone); assertNull(still.buzz)
         assertEquals(0.25f, next(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 4, 10.0, s.copy(volume = 0.5f))!!.volume, 1e-6f)
         assertEquals("an emergency stays audible", 0.5f, next(AlertKind.TOO_CLOSE, AlertLevel.CRITICAL, 5, 20.0, s.copy(volume = 0.1f))!!.volume, 1e-6f)
+        val lowest = next(AlertKind.TOO_CLOSE, AlertLevel.CRITICAL, 6, 30.0, s.copy(volume = 0f))!!
+        assertEquals("also at the very lowest", Tone.BRAKE to 0.5f, lowest.tone to lowest.volume)
+        assertNull("the others are not", next(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 7, 40.0, s.copy(volume = 0f))?.tone)
+        assertNull("sound off is off", next(AlertKind.TOO_CLOSE, AlertLevel.CRITICAL, 8, 50.0, s.copy(volume = 0f, sound = false))?.tone)
     }
 
     @Test fun `hints stay out of phone calls, warnings do not`() {

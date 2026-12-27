@@ -143,7 +143,7 @@ fun DriveScreen(
         } else {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 // The road begins below a message that stays, but does not jump for one that is gone in a moment.
-                val stays = ui.message is Message.Learning || ui.message is Message.PoorSight || ui.message is Message.Trouble
+                val stays = ui.message is Message.Learning || ui.message is Message.PoorSight || ui.message is Message.Trouble || ui.message is Message.Waiting
                 val measured = Modifier.onGloballyPositioned { top = it.boundsInRoot().bottom / height }
                 Column(Modifier.fillMaxWidth().then(if (stays) measured else Modifier), horizontalAlignment = Alignment.CenterHorizontally) {
                     Column(

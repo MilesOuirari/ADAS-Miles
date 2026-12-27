@@ -354,6 +354,13 @@ fun Confirm(title: String, text: String, action: String, onConfirm: () -> Unit, 
     dismissButton = { TextButton(stringResource(R.string.cancel), onDismiss) },
 )
 
+/** Nothing was shared, because the file for it could not be written. */
+@Composable
+fun ShareFailed(onSeen: () -> Unit) = AlertDialog(
+    onSeen, confirmButton = { TextButton(stringResource(R.string.ok), onSeen) }, title = { Text(stringResource(R.string.share_failed)) },
+    text = { Text(stringResource(R.string.share_failed_text), style = Type.body) }, shape = Shapes.panel,
+)
+
 /** Share of a whole as a thin line. */
 @Composable
 fun Meter(share: Float, modifier: Modifier = Modifier, color: Color = Miles.colors.accentInk, height: Dp = 6.dp) {

@@ -15,6 +15,7 @@ import com.adasmiles.contracts.Sight
 import com.adasmiles.contracts.SightReason
 import com.adasmiles.ui.drive.DriveUiMaker
 import com.adasmiles.ui.drive.Message
+import com.adasmiles.ui.drive.calm
 import com.adasmiles.ui.sample.Samples
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -62,6 +63,17 @@ class DriveUiTest {
         fun rest(r: Reading, problems: Set<Problem> = emptySet()) = DriveUiMaker.messageOf(state(r, problems).copy(restAfterS = 7200.0))
         assertEquals(Message.Rest, rest(good.copy(sight = Sight.REDUCED, sightReason = SightReason.DARK), setOf(Problem.NO_GYROSCOPE)))
         assertEquals(Message.Caution(AlertKind.TOO_CLOSE), rest(good.copy(alert = alert(AlertKind.TOO_CLOSE, AlertLevel.CAUTION))))
+    }
+
+    /** Nothing is wrong, so nothing else is said. Only heat keeps the camera from coming back with the first metres. */
+    @Test fun aWaitingDriveSaysThatItGoesOnByItself() {
+        val still = good.copy(speed = 0f, sight = Sight.BLIND)
+        fun waiting(r: Reading?, vararg problems: Problem) = DriveUiMaker.messageOf(state(r, problems.toSet()).copy(waiting = true))
+        assertEquals(Message.Waiting, waiting(still))
+        assertEquals(Message.Waiting, waiting(null, Problem.NO_GYROSCOPE))
+        assertEquals(Message.Trouble(Problem.TOO_HOT), waiting(still, Problem.TOO_HOT))
+        assertEquals("a warning always wins", Message.Critical(AlertKind.PERSON_AHEAD), waiting(still.copy(alert = alert(AlertKind.PERSON_AHEAD, AlertLevel.CRITICAL))))
+        assertTrue(Message.Waiting.calm)
     }
 
     @Test fun aWarningThatNobodyHearsIsATrouble() {

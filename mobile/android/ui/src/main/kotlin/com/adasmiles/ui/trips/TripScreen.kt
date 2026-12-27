@@ -54,6 +54,7 @@ import com.adasmiles.ui.design.Miles
 import com.adasmiles.ui.design.Note
 import com.adasmiles.ui.design.Page
 import com.adasmiles.ui.design.Section
+import com.adasmiles.ui.design.ShareFailed
 import com.adasmiles.ui.design.Shapes
 import com.adasmiles.ui.design.Space
 import com.adasmiles.ui.design.SwitchRow
@@ -120,10 +121,7 @@ fun TripScreen(deps: UiDeps, id: Long, go: (String) -> Unit, back: (() -> Unit)?
         { deleting = false; model.delete { back?.invoke() } }, { deleting = false },
     )
     if (sharing) ShareDialog({ sharing = false; model.share(it) }, { sharing = false })
-    if (failed) AlertDialog(
-        model::failureSeen, confirmButton = { TextButton(stringResource(R.string.ok), model::failureSeen) }, title = { Text(stringResource(R.string.share_failed)) },
-        text = { Text(stringResource(R.string.share_failed_text), style = Type.body) }, shape = Shapes.panel,
-    )
+    if (failed) ShareFailed(model::failureSeen)
 }
 
 /** How long after a drive the help for accidents is offered with it. */

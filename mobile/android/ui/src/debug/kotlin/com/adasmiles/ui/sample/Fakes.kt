@@ -219,7 +219,9 @@ class FakeIncidents(start: List<IncidentClip>) : IncidentShelf {
     override suspend fun keep(id: Long, kept: Boolean) = clips.update { l -> l.map { if (it.id == id) it.copy(kept = kept) else it } }
     override suspend fun delete(id: Long) = clips.update { l -> l.filter { it.id != id } }
     override suspend fun deleteAll() { clips.value = emptyList() }
-    override suspend fun share(id: Long): String? = "content://incident/$id"
+    /** False: no room for the copy. */
+    var room = true
+    override suspend fun share(id: Long): String? = "content://incident/$id".takeIf { room }
 }
 
 /** Stands for the 3D view and the camera with a simple road, or with whatever [draw] shows. */

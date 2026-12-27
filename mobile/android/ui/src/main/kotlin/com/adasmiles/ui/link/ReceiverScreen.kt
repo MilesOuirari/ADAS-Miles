@@ -97,7 +97,7 @@ internal fun DriveUiMaker.make(m: SharedMoment, own: Settings, format: Format): 
         0.0, demo = m.demo, speed = m.speed, limit = m.limit, sight = m.sight, sightReason = m.sightReason, alert = m.alert,
         leadDistance = m.headway?.let { h -> m.speed?.let { it * h } }, leadReliable = m.leadReliable, headway = m.headway, calibrated = m.calibrated,
     )
-    val state = DriveState(if (m.demo) DrivePhase.DEMO else DrivePhase.DRIVING, reading, problems = m.problems, restAfterS = if (m.rest) 0.0 else null)
+    val state = DriveState(if (m.demo) DrivePhase.DEMO else DrivePhase.DRIVING, reading, problems = m.problems, restAfterS = if (m.rest) 0.0 else null, waiting = m.waiting)
     // Whether the other phone has Pro was checked there.
     return make(state, own.copy(speedMarginKmh = m.speedMarginKmh), ProStatus(ProKind.SUBSCRIBED), CarProfile(), format)
 }

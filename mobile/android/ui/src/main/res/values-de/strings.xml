@@ -91,14 +91,11 @@
     </plurals>
     <string name="hint_location_off">Der Standort ist auf diesem Handy ausgeschaltet. Tempo und Strecke bleiben leer.</string>
     <string name="hint_switch_on">Einschalten</string>
-    <string name="hint_storage">Der Speicher ist voll. Neue Fahrten werden nicht aufgezeichnet.</string>
-    <string name="hint_hot">Das Handy ist zu heiß. Lass es im Schatten abkühlen, bevor du startest.</string>
-    <string name="hint_gyroscope">Dieses Handy hat keinen Drehsensor. Abstände sind ungenauer und erscheinen später.</string>
-    <string name="hint_camera">Die Kamera antwortet nicht. Schließ andere Kamera-Apps oder starte das Handy neu.</string>
+    <string name="hint_storage">Der Speicher ist voll. Neue Fahrten bekommen keine 3D-Aufzeichnung.</string>
     <string name="hint_car">Ohne dein Auto sind Verbrauch und Abstände nur grob.</string>
     <string name="hint_car_action">Auto einrichten</string>
     <plurals name="hint_trial">
-        <item quantity="one">Dein Test endet morgen. Warnungen, Tempo und 3D-Ansicht bleiben.</item>
+        <item quantity="one">Letzter Tag deines Tests. Warnungen, Tempo und 3D-Ansicht bleiben.</item>
         <item quantity="other">Dein Test endet in %d Tagen. Warnungen, Tempo und 3D-Ansicht bleiben.</item>
     </plurals>
     <plurals name="hint_open">
@@ -118,6 +115,8 @@
     <string name="alert_moved">Vor dir geht es weiter</string>
     <string name="rest">Zeit für eine Pause</string>
     <string name="rest_detail">Du fährst schon lange</string>
+    <string name="waiting">Fahrt wartet</string>
+    <string name="waiting_detail">Geht von selbst weiter, wenn du fährst</string>
     <string name="sight_blind">Kamera sieht nichts</string>
     <string name="sight_reduced">Schlechte Sicht</string>
     <string name="sight_careful">Warnungen unzuverlässig</string>
@@ -252,7 +251,7 @@
     <string name="share_failed">Das hat nicht geklappt</string>
     <string name="share_failed_text">Die Datei konnte nicht geschrieben werden. Mach Speicher frei und versuch es noch einmal.</string>
     <string name="share_places">Orte mitschicken</string>
-    <string name="share_without_places">Die Datei enthält die 3D-Fahrt und das Tempo, aber keine Route und keine Adressen.</string>
+    <string name="share_without_places">Die Datei enthält die 3D-Fahrt mit Tempo und Kurven, aber keine Orte und keine Adressen. Mit einer Karte könnte jemand den Weg trotzdem herausfinden.</string>
     <string name="share_with_places">Wer die Datei bekommt, sieht, wo du gestartet, gefahren und angekommen bist.</string>
     <string name="route_by_speed">Tempo</string>
     <string name="route_by_use">Verbrauch</string>
@@ -630,7 +629,7 @@
     <string name="warn_closing">Auffahren</string>
     <string name="warn_closing_text">Wenn du dich einem Fahrzeug zu schnell näherst</string>
     <string name="warn_person">Menschen</string>
-    <string name="warn_person_text">Fußgänger und Radfahrer in deinem Weg</string>
+    <string name="warn_person_text">Fußgänger und Radfahrer in deinem Weg, bis 110\u00A0km/h</string>
     <string name="warn_close">Abstand</string>
     <string name="warn_close_text">Wenn du längere Zeit zu dicht auffährst</string>
     <string name="warn_speed">Tempolimit</string>
@@ -669,7 +668,7 @@
     <string name="privacy_store">Kaufen</string>
     <string name="privacy_store_text">Käufe laufen über den Store auf deinem Handy. Wir erfahren weder deinen Namen noch Zahlungsdaten.</string>
     <string name="privacy_share">Teilen</string>
-    <string name="privacy_share_text">Dateien verlassen das Handy nur, wenn du sie teilst. Eine geteilte Fahrt enthält keine Orte, außer du schickst sie mit.</string>
+    <string name="privacy_share_text">Dateien verlassen das Handy nur, wenn du sie teilst. Eine geteilte Fahrt enthält keine Orte, außer du schickst sie mit. Tempo und Kurven bleiben darin: Mit einer Karte könnte jemand den Weg trotzdem herausfinden.</string>
     <string name="privacy_accident_text">Berichte, Fotos und Angaben über andere Beteiligte liegen nur auf diesem Handy, auch nicht in dessen Sicherung. Sind Orte erlaubt, fragt Android seinen Adressdienst nach der Unfallstelle. Löschen kannst du sie in der Unfallhilfe, „Alle Fahrten löschen“ lässt sie stehen.</string>
     <string name="privacy_video">Unfallvideo</string>
     <string name="privacy_video_text">Aus, bis du es einschaltest. Dann werden nur nach einem Vorfall die letzten Sekunden gesichert, für 14 Tage.</string>

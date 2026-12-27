@@ -125,12 +125,12 @@ class DriveControlTest {
     private fun offered() = shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(Notifications.OFFER_ID)
         ?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
 
-    private fun standStill(seconds: Int) {
-        engine.now = Reading(0.0, speed = 0f, gpsOk = true, latitude = 48.2, longitude = 11.5)
-        var made = 0
-        while (state.phase == DrivePhase.DRIVING && made < seconds * 20) { steps.run(1); made++ }
-        ended()
+    private fun stand(seconds: Int, sight: Sight = Sight.GOOD) {
+        engine.now = Reading(0.0, speed = 0f, gpsOk = true, latitude = 48.1, longitude = 11.5, sight = sight)
+        steps.pass(seconds) { state.phase == DrivePhase.DRIVING }
     }
+
+    private fun standStill(seconds: Int) { stand(seconds); ended() }
 
     @Test fun `a drive from start to saved trip`() {
         drive()
@@ -212,22 +212,84 @@ class DriveControlTest {
         drive()
         move(20f, 60)
         val stopped = steps.millis()
-        engine.now = Reading(0.0, speed = 0f, gpsOk = true, latitude = 48.2, longitude = 11.5)
-        // The step that ends the drive is the last one.
-        var made = 0
-        while (state.phase == DrivePhase.DRIVING && made < 400 * 20) { steps.run(1); made++ }
-        assertTrue("$made steps", made in 295 * 20..305 * 20)
-        ended()
+        standStill(3000)
+        assertEquals("the step that ends the drive is the last one", 45 * 60.0, (steps.millis() - stopped) / 1000.0, 5.0)
         val t = trip().single()
         assertEquals(stopped.toDouble(), t.endMillis.toDouble(), 2000.0)
         assertTrue("standing time is cut off: ${t.totals.standingS}", t.totals.standingS < 5)
+    }
+
+    /** In a closed road nobody looks at the phone when the traffic moves off again. */
+    @Test fun `after a long stop the drive goes on by itself`() {
+        settings.value = Settings(vibration = false)
+        drive()
+        move(20f, 60)
+        steps.until("camera") { camera.isOpen }
+        stand(290)
+        assertTrue("an ordinary jam changes nothing", camera.isOpen)
+        stand(20)
+        steps.until("camera rests") { !camera.isOpen }
+        assertEquals(app.getString(R.string.drive_waiting_text), shownText())
+        assertTrue(state.waiting)
+        assertFalse("the heat is not to blame", Problem.TOO_HOT in state.problems)
+        val resting = state.trip
+        stand(38 * 60, Sight.BLIND)
+        assertEquals("still the same drive", DrivePhase.DRIVING, state.phase)
+        assertEquals("nobody knows whether the engine runs", resting.energy, state.trip.energy, 0.0)
+        assertEquals("nothing to hear, nothing to tap", 0, speakers.last().played.size)
+        assertNull(offered())
+        move(4f, 2) { copy(sight = Sight.BLIND) }
+        steps.until("camera again") { camera.isOpen }
+        assertFalse(state.waiting)
+        assertEquals(app.getString(R.string.drive_running_text), shownText())
+        move(20f, 60)
+        control.stop()
+        ended()
+        val t = trip().single()
+        assertEquals("one trip", 2400.0, t.totals.distanceM, 60.0)
+        assertEquals(steps.millis().toDouble(), t.endMillis.toDouble(), 2000.0)
+        assertEquals("the stop belongs to it", 43 * 60.0, t.totals.standingS, 60.0)
+        assertEquals(1, engines.size)
+    }
+
+    @Test fun `a stop in a tunnel adds no way`() {
+        drive()
+        move(20f, 60)
+        engine.now = engine.now.copy(speed = 0f, gpsOk = false)
+        steps.pass(500) { state.phase == DrivePhase.DRIVING }
+        assertTrue(state.waiting)
+        val before = state.trip.distanceM
+        move(3f, 2) { copy(gpsOk = false) }
+        assertFalse(state.waiting)
+        assertEquals(before + 6, state.trip.distanceM, 4.0)
+    }
+
+    @Test fun `when a waiting drive ends, nothing starts again for a moment`() {
+        slowAddress = CompletableDeferred()
+        drive()
+        move(20f, 60)
+        steps.until("camera") { camera.isOpen }
+        standStill(3000)
+        assertEquals("the camera stays closed", 1, camera.opened)
+        assertEquals("no word of warnings that are on", app.getString(R.string.drive_saving_text), shownText())
+    }
+
+    @Test fun `whoever ends a waiting drive has arrived where the car stopped`() {
+        drive()
+        move(20f, 60)
+        val stopped = steps.millis()
+        stand(600)
+        control.stop()
+        ended()
+        assertEquals(stopped.toDouble(), trip().single().endMillis.toDouble(), 2000.0)
+        assertNull("who pressed the button knows it", offered())
     }
 
     @Test fun `a drive that ends by itself says so and can go on with a tap`() {
         settings.value = Settings(vibration = false)
         drive()
         move(20f, 10)
-        standStill(400)
+        standStill(3000)
         assertEquals("heard while the phone is still in its holder", listOf(Tone.NOTE), speakers.last().played.map { it.tone })
         assertEquals(app.getString(R.string.drive_ended), offered())
         drive()
@@ -281,6 +343,9 @@ class DriveControlTest {
         speakers.last().muted = true
         move(20f, 2)
         assertTrue(Problem.SOUND_OFF in state.problems)
+        settings.value = Settings(volume = 0f)
+        move(20f, 2)
+        assertTrue("an emergency has to be heard at the lowest setting too", Problem.SOUND_OFF in state.problems)
         settings.value = Settings(sound = false)
         move(20f, 2)
         assertFalse(Problem.SOUND_OFF in state.problems)
@@ -365,6 +430,17 @@ class DriveControlTest {
         assertFalse("startTrip" in engine.calls)
         control.stop(); ended()
         assertNull(trip().single().file)
+    }
+
+    @Test fun `a full phone is a problem before the drive, if trips are wanted`() {
+        control.refresh()
+        assertFalse(Problem.STORAGE_FULL in state.problems)
+        free = 10_000_000
+        control.refresh()
+        assertTrue(Problem.STORAGE_FULL in state.problems)
+        settings.value = Settings(recordTrips = false)
+        control.refresh()
+        assertFalse(Problem.STORAGE_FULL in state.problems)
     }
 
     @Test fun `storage that fills up during the drive keeps what was recorded`() {

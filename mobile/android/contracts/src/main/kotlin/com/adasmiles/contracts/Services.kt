@@ -25,6 +25,8 @@ data class DriveState(
     val finishedTrip: Long? = null,
     /** Seconds at the wheel without a rest; only set while the driver is reminded of a break. */
     val restAfterS: Double? = null,
+    /** The car stands for so long that the camera rests. The drive goes on by itself when the car moves. */
+    val waiting: Boolean = false,
 )
 
 interface DriveController {

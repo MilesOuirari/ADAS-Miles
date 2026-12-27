@@ -303,6 +303,7 @@ class SecondPhoneTest {
         assertEquals(Message.Trouble(Problem.CAMERA_FAILED), shown(moment.copy(problems = setOf(Problem.CAMERA_FAILED))).message)
         assertEquals(Message.Learning(0f), shown(moment.copy(calibrated = false)).message)
         assertEquals(Message.Rest, shown(moment.copy(rest = true)).message)
+        assertEquals(Message.Waiting, shown(moment.copy(waiting = true, sight = Sight.BLIND)).message)
         assertEquals(Message.Critical(AlertKind.CLOSING_IN), shown(moment.copy(alert = crash, rest = true)).message)
         assertTrue(shown(moment.copy(demo = true)).demo)
         assertNull("nothing known", shown(SharedMoment()).speed)

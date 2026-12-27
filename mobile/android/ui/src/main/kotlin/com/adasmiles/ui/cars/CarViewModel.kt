@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -95,10 +96,12 @@ class CarEditViewModel(private val deps: UiDeps, saved: SavedStateHandle, privat
 /** One fill-up as typed. */
 class FillUpViewModel(private val deps: UiDeps, private val saved: SavedStateHandle, private val carId: Long) : ViewModel() {
     private val format = Format(Locale.getDefault(), deps.settings.settings.value.miles)
-    val car: CarProfile = deps.cars.active.value
+    private val carFlow = MutableStateFlow<CarProfile?>(null)
+    /** Null until the database has answered; the active car is a made-up one until then. */
+    val car: StateFlow<CarProfile?> = carFlow
     val amount: StateFlow<String> = saved.getStateFlow("amount", "")
-    private val usual = format.plain(car.pricePerUnit, 3)
-    val price: StateFlow<String> = saved.getStateFlow("price", usual)
+    val price: StateFlow<String> = saved.getStateFlow("price", "")
+    private var usual = ""
     val odometer: StateFlow<String> = saved.getStateFlow("odometer", "")
     val full: StateFlow<Boolean> = saved.getStateFlow("full", true)
     private val time: Long = saved.get<Long>("time") ?: deps.now().also { saved["time"] = it }
@@ -108,6 +111,15 @@ class FillUpViewModel(private val deps: UiDeps, private val saved: SavedStateHan
     private val last: StateFlow<FillUp?> = deps.cars.fillUps(carId).map { l -> l.filter { it.odometerKm != null }.maxByOrNull { it.timeMillis } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    init {
+        viewModelScope.launch {
+            val own = deps.cars.cars.mapNotNull { l -> l.find { it.id == carId } }.first()
+            usual = format.plain(own.pricePerUnit, 3)
+            if (price.value.isEmpty()) saved["price"] = usual
+            carFlow.value = own
+        }
+    }
+
     fun set(name: String, value: Any) { saved[name] = value }
 
     /** Amounts that fit into a tank or a battery. */
@@ -115,7 +127,7 @@ class FillUpViewModel(private val deps: UiDeps, private val saved: SavedStateHan
     fun priceOf(text: String): Double? = format.parse(text)?.takeIf { it in 0.01..20.0 }
     fun odometerOf(text: String): Double? = format.parseWhole(text)?.let { if (format.miles) it * Format.MILE / 1000 else it }?.takeIf { it in 0.0..3_000_000.0 }
     /** Lower than at a fill-up before this one: a typing error that would spoil the learned value. */
-    fun odometerTooLow(text: String): Boolean { val l = last.value; val x = odometerOf(text); return l != null && x != null && day.value >= l.timeMillis && x <= (l.odometerKm ?: 0.0) }
+    fun odometerTooLow(text: String): Boolean { val l = last.value; val x = odometerOf(text); return l != null && x != null && day.value >= l.timeMillis && x < (l.odometerKm ?: 0.0) }
 
     val valid: StateFlow<Boolean> = combine(amount, price, odometer, last) { a, p, o, _ ->
         amountOf(a) != null && priceOf(p) != null && (o.isBlank() || (odometerOf(o) != null && !odometerTooLow(o)))
