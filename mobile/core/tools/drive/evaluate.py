@@ -188,10 +188,10 @@ def main():
         a = [x for x in alarms if x[2] == k]
         bad = [x for x in a if x[4] is False]
         print(f'warnings {n:12s} {len(a)}, not confirmed by radar {len(bad)}' + (f' = {len(bad)/hours:.1f} per hour' if hours else ''))
-        for x in (a if k == PERSON_AHEAD else bad)[:12]:
+        for x in (a if k == PERSON_AHEAD else bad):
             print('     ', x[0], f'at {x[1]} s')
     print(f'urgent moments (radar: contact in < 2.4 s, after {first:.0f} s) {urgent}, without warning {len(missed)}')
-    for x in missed[:12]:
+    for x in missed:
         print('     ', x[0], f'at {x[1]} s, contact in {x[2]} s, {x[3]} m')
     if args.csv:
         with open(args.csv, 'w') as f:
