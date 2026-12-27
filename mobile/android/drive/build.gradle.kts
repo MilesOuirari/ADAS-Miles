@@ -9,13 +9,18 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig { minSdk = 26 }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // The migration test builds every old database version from its exported schema.
+        unitTests.all { it.systemProperty("miles.schemas", "$projectDir/schemas") }
+    }
 }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
     api(project(":contracts"))
+    // Sources of the 3D view (live, demo, recorded) are part of the interface to the app.
+    api(project(":native"))
     implementation(project(":trip"))
-    implementation(project(":native"))
     implementation(libs.androidx.core)
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
@@ -23,8 +28,6 @@ dependencies {
     implementation(libs.camera.core)
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)
-    implementation(libs.camera.video)
-    implementation(libs.camera.view)
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)

@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Notifications -->
+    <string name="drive_channel">Drive in progress</string>
+    <string name="drive_channel_about">Shown while you drive, with a button to end the drive. Always silent.</string>
+    <string name="drive_running">Drive in progress</string>
+    <string name="drive_running_text">Warnings are on, also while another app is in front.</string>
+    <string name="drive_no_camera_text">Speed and trip are recorded. The camera is off, so there are no warnings about traffic.</string>
+    <string name="drive_hot">Phone too hot</string>
+    <string name="drive_hot_text">The camera is resting, so there are no warnings about traffic. Speed and trip go on.</string>
+    <string name="drive_saving">Saving the trip</string>
+    <string name="drive_saving_text">This takes a few seconds.</string>
+    <string name="drive_stop">End drive</string>
+    <string name="car_channel">Car connected</string>
+    <string name="car_channel_about">Offers to start a drive when the phone connects to your car.</string>
+    <string name="car_connected">Connected to your car</string>
+    <string name="car_connected_name">Connected to %1$s</string>
+    <string name="car_connected_text">Tap to start the drive.</string>
+    <string name="incident_saved">Video saved</string>
+    <string name="incident_saved_text">It is deleted after 14 days unless you keep it.</string>
+
+    <!-- Shown before Android asks -->
+    <string name="permission_camera">Camera</string>
+    <string name="permission_camera_reason">The camera watches the road: vehicles ahead, lanes and speed limit signs. The pictures are analysed on your phone only. They are not stored, unless you switch on videos of incidents yourself.</string>
+    <string name="permission_location">Precise location</string>
+    <string name="permission_location_reason">GPS gives your exact speed and the route of your trips. It is used only during a drive, also while another app is in front or the screen is off. Your trips stay on your phone. Only to find the addresses of start and destination, Android sends these two points to its address service. You can switch that off.</string>
+    <string name="permission_notifications">Notifications</string>
+    <string name="permission_notifications_reason">During a drive a silent notification shows that camera and GPS are in use. You can end the drive there without opening the app.</string>
+    <string name="permission_bluetooth">Devices nearby</string>
+    <string name="permission_bluetooth_reason">The app notices when your phone connects to your car. It then offers to start a drive, and ends the drive when you switch the car off.</string>
+
+    <!-- Data -->
+    <string name="default_car">My car</string>
+    <string name="route_chooser">Open the route with</string>
+    <string name="replay_file">Trip</string>
+
+    <!-- Logbook for the tax office -->
+    <bool name="logbook_german">false</bool>
+    <string name="logbook_file">Logbook</string>
+    <string name="logbook_title">Driver\'s logbook</string>
+    <string name="logbook_car">Vehicle</string>
+    <string name="logbook_plate">Registration</string>
+    <string name="logbook_period">Period</string>
+    <string name="logbook_created">Created</string>
+    <string name="logbook_no">No.</string>
+    <string name="logbook_date">Date, time</string>
+    <string name="logbook_route">From – to</string>
+    <string name="logbook_odometer">Odometer (km)</string>
+    <string name="logbook_km">km</string>
+    <string name="logbook_purpose">Type</string>
+    <string name="logbook_details">Reason, business partner, detour</string>
+    <string name="logbook_changed">changed</string>
+    <string name="logbook_unknown_place">unknown</string>
+    <string name="purpose_open">Open</string>
+    <string name="purpose_private">Private</string>
+    <string name="purpose_business">Business</string>
+    <string name="purpose_commute">Commute</string>
+    <string name="purpose_practice">Practice</string>
+    <string name="logbook_totals">Totals</string>
+    <string name="logbook_total">Total</string>
+    <string name="logbook_trips">Trips</string>
+    <string name="logbook_share">Share</string>
+    <string name="logbook_history">Change history</string>
+    <string name="logbook_history_about">Entries cannot be changed or removed, only followed by a newer version. This is what changed from version to version.</string>
+    <string name="logbook_no_history">No entry was changed.</string>
+    <string name="logbook_first_version">Entered on %1$s</string>
+    <string name="logbook_changed_on">Changed on %1$s</string>
+    <string name="logbook_intact">Check: all entries are complete and unchanged.</string>
+    <string name="logbook_damaged">Check: the entries do not fit together any more, starting at entry %1$d.</string>
+    <string name="logbook_notice">The tax office decides in each case whether a logbook is accepted. This document is no tax advice.</string>
+    <string name="logbook_page">Page %1$d of %2$d</string>
+    <string name="logbook_empty">No trips in this period.</string>
+    <string name="logbook_missing_km">Kilometres between these trips that no entry explains: %1$s</string>
+    <string name="logbook_last">Newest entry in this list: %1$d, checksum %2$s</string>
+    <string name="logbook_unreadable">Entry %1$d is damaged and cannot be read any more.</string>
+    <string name="logbook_commute">Home – place of work</string>
+    <string name="logbook_nothing">empty</string>
+    <string name="logbook_history_entry">No. %1$d, %2$s (entry %3$d)</string>
+
+    <string name="field_purpose">Type</string>
+    <string name="field_start_place">From</string>
+    <string name="field_destination">Destination</string>
+    <string name="field_reason">Reason</string>
+    <string name="field_partner">Business partner</string>
+    <string name="field_detour">Detour</string>
+    <string name="field_note">Note</string>
+    <string name="field_start">Start</string>
+    <string name="field_end">End</string>
+    <string name="field_odometer_start">Odometer at the start</string>
+    <string name="field_odometer_end">Odometer at the end</string>
+    <string name="field_distance">Distance</string>
+    <string name="field_car">Car</string>
+
+    <string name="note_open_purpose">type not chosen, counts as private</string>
+    <string name="note_no_destination">destination missing</string>
+    <string name="note_no_reason">reason missing</string>
+    <string name="note_no_partner">no business partner given</string>
+    <string name="note_late_reason">reason entered more than 7 days after the trip</string>
+    <string name="note_no_odometer">odometer unknown</string>
+    <string name="note_km_missing">%1$s\u00A0km before this trip are missing</string>
+    <string name="note_km_backwards">odometer lower than after the trip before</string>
+    <string name="note_clock_changed">clock of the phone was set back</string>
+    <string name="note_damaged">DAMAGED: does not match its checksum</string>
+</resources>

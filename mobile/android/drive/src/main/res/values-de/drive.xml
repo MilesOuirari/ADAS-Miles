@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Notifications -->
+    <string name="drive_channel">Laufende Fahrt</string>
+    <string name="drive_channel_about">Wird während der Fahrt angezeigt, mit einer Taste zum Beenden. Immer lautlos.</string>
+    <string name="drive_running">Fahrt läuft</string>
+    <string name="drive_running_text">Die Warnungen sind an, auch wenn eine andere App im Vordergrund ist.</string>
+    <string name="drive_no_camera_text">Geschwindigkeit und Fahrt werden aufgezeichnet. Die Kamera ist aus, es gibt keine Warnungen zum Verkehr.</string>
+    <string name="drive_hot">Handy zu heiß</string>
+    <string name="drive_hot_text">Die Kamera macht Pause, es gibt keine Warnungen zum Verkehr. Geschwindigkeit und Aufzeichnung laufen weiter.</string>
+    <string name="drive_saving">Fahrt wird gespeichert</string>
+    <string name="drive_saving_text">Das dauert ein paar Sekunden.</string>
+    <string name="drive_stop">Fahrt beenden</string>
+    <string name="car_channel">Auto verbunden</string>
+    <string name="car_channel_about">Bietet an, eine Fahrt zu starten, sobald sich das Handy mit deinem Auto verbindet.</string>
+    <string name="car_connected">Mit deinem Auto verbunden</string>
+    <string name="car_connected_name">Mit %1$s verbunden</string>
+    <string name="car_connected_text">Tippen, um die Fahrt zu starten.</string>
+    <string name="incident_saved">Video gespeichert</string>
+    <string name="incident_saved_text">Es wird nach 14 Tagen gelöscht, wenn du es nicht behältst.</string>
+
+    <!-- Shown before Android asks -->
+    <string name="permission_camera">Kamera</string>
+    <string name="permission_camera_reason">Die Kamera sieht auf die Straße: Fahrzeuge vor dir, Fahrspuren und Tempolimit-Schilder. Die Bilder werden nur auf deinem Handy ausgewertet. Sie werden nicht gespeichert, außer du schaltest Videos von Vorfällen selbst ein.</string>
+    <string name="permission_location">Genauer Standort</string>
+    <string name="permission_location_reason">GPS liefert deine genaue Geschwindigkeit und den Verlauf deiner Fahrten. Es läuft nur während einer Fahrt, auch wenn eine andere App im Vordergrund oder der Bildschirm aus ist. Deine Fahrten bleiben auf deinem Handy. Nur um die Adressen von Start und Ziel zu finden, schickt Android diese beiden Punkte an seinen Adressdienst. Das kannst du abschalten.</string>
+    <string name="permission_notifications">Benachrichtigungen</string>
+    <string name="permission_notifications_reason">Während der Fahrt zeigt eine lautlose Benachrichtigung, dass Kamera und GPS benutzt werden. Dort kannst du die Fahrt beenden, ohne die App zu öffnen.</string>
+    <string name="permission_bluetooth">Geräte in der Nähe</string>
+    <string name="permission_bluetooth_reason">Die App merkt, wenn sich dein Handy mit deinem Auto verbindet. Dann bietet sie an, eine Fahrt zu starten, und beendet die Fahrt, wenn du das Auto ausschaltest.</string>
+
+    <!-- Data -->
+    <string name="default_car">Mein Auto</string>
+    <string name="route_chooser">Route öffnen mit</string>
+    <string name="replay_file">Fahrt</string>
+
+    <!-- Logbook for the tax office -->
+    <bool name="logbook_german">true</bool>
+    <string name="logbook_file">Fahrtenbuch</string>
+    <string name="logbook_title">Fahrtenbuch</string>
+    <string name="logbook_car">Fahrzeug</string>
+    <string name="logbook_plate">Kennzeichen</string>
+    <string name="logbook_period">Zeitraum</string>
+    <string name="logbook_created">Erstellt</string>
+    <string name="logbook_no">Nr.</string>
+    <string name="logbook_date">Datum, Uhrzeit</string>
+    <string name="logbook_route">Von – nach</string>
+    <string name="logbook_odometer">Kilometerstand</string>
+    <string name="logbook_km">km</string>
+    <string name="logbook_purpose">Art</string>
+    <string name="logbook_details">Reisezweck, Geschäftspartner, Umweg</string>
+    <string name="logbook_changed">geändert</string>
+    <string name="logbook_unknown_place">unbekannt</string>
+    <string name="purpose_open">Offen</string>
+    <string name="purpose_private">Privat</string>
+    <string name="purpose_business">Geschäftlich</string>
+    <string name="purpose_commute">Arbeitsweg</string>
+    <string name="purpose_practice">Übungsfahrt</string>
+    <string name="logbook_totals">Summen</string>
+    <string name="logbook_total">Gesamt</string>
+    <string name="logbook_trips">Fahrten</string>
+    <string name="logbook_share">Anteil</string>
+    <string name="logbook_history">Änderungsverlauf</string>
+    <string name="logbook_history_about">Einträge können nicht geändert oder gelöscht werden, nur durch eine neuere Fassung ergänzt. Hier steht, was sich von Fassung zu Fassung geändert hat.</string>
+    <string name="logbook_no_history">Es wurde kein Eintrag geändert.</string>
+    <string name="logbook_first_version">Eingetragen am %1$s</string>
+    <string name="logbook_changed_on">Geändert am %1$s</string>
+    <string name="logbook_intact">Prüfung: Alle Einträge sind vollständig und unverändert.</string>
+    <string name="logbook_damaged">Prüfung: Die Einträge passen ab Eintrag %1$d nicht mehr zusammen.</string>
+    <string name="logbook_notice">Ob ein Fahrtenbuch anerkannt wird, entscheidet das Finanzamt in jedem Einzelfall. Dieses Dokument ist keine Steuerberatung.</string>
+    <string name="logbook_page">Seite %1$d von %2$d</string>
+    <string name="logbook_empty">Keine Fahrten in diesem Zeitraum.</string>
+    <string name="logbook_missing_km">Kilometer zwischen diesen Fahrten, die kein Eintrag erklärt: %1$s</string>
+    <string name="logbook_last">Neuester Eintrag in dieser Liste: %1$d, Prüfsumme %2$s</string>
+    <string name="logbook_unreadable">Eintrag %1$d ist beschädigt und nicht mehr lesbar.</string>
+    <string name="logbook_commute">Wohnung – erste Tätigkeitsstätte</string>
+    <string name="logbook_nothing">leer</string>
+    <string name="logbook_history_entry">Nr. %1$d, %2$s (Eintrag %3$d)</string>
+
+    <string name="field_purpose">Art</string>
+    <string name="field_start_place">Startort</string>
+    <string name="field_destination">Reiseziel</string>
+    <string name="field_reason">Reisezweck</string>
+    <string name="field_partner">Geschäftspartner</string>
+    <string name="field_detour">Umweg</string>
+    <string name="field_note">Notiz</string>
+    <string name="field_start">Beginn</string>
+    <string name="field_end">Ende</string>
+    <string name="field_odometer_start">Kilometerstand am Beginn</string>
+    <string name="field_odometer_end">Kilometerstand am Ende</string>
+    <string name="field_distance">Strecke</string>
+    <string name="field_car">Fahrzeug</string>
+
+    <string name="note_open_purpose">Art nicht gewählt, gilt als privat</string>
+    <string name="note_no_destination">Reiseziel fehlt</string>
+    <string name="note_no_reason">Reisezweck fehlt</string>
+    <string name="note_no_partner">kein Geschäftspartner angegeben</string>
+    <string name="note_late_reason">Reisezweck später als 7 Tage nach der Fahrt eingetragen</string>
+    <string name="note_no_odometer">Kilometerstand unbekannt</string>
+    <string name="note_km_missing">davor fehlen %1$s\u00A0km</string>
+    <string name="note_km_backwards">Kilometerstand niedriger als nach der Fahrt davor</string>
+    <string name="note_clock_changed">Uhr des Telefons wurde zurückgestellt</string>
+    <string name="note_damaged">BESCHÄDIGT: passt nicht zur Prüfsumme</string>
+</resources>

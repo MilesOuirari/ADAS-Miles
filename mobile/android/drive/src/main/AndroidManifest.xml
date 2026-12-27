@@ -1,1 +1,88 @@
-<manifest />
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Asked at runtime -->
+    <!-- Sees the road. Pictures are analysed on the phone and never stored or sent. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Speed, route and logbook. Android 12 and later want both to be requested together;
+         the app needs the exact one because approximate positions carry no speed. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Android 13+: notification of a running drive with its stop button. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 12+: only when the driver chooses a car for the start reminder. Reads the
+         names of paired devices and notices when the car connects or disconnects. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <!-- Granted at installation -->
+    <!-- The same for Android 11 and older. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <!-- The drive goes on while Google Maps is in front or the screen is off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- Warnings must not wait for a sleeping processor while the screen is off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Warnings that can be felt. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- The billing library adds com.android.vending.BILLING (needed to buy Pro) and
+         ACCESS_NETWORK_STATE (its upload job asks for the network state). It also wants
+         INTERNET, but only to send usage statistics to Google. Purchases run through the Play
+         Store app and work without it, so the permission and the sender are both taken out:
+         without a sender the library throws its statistics away. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+
+    <!-- The permissions above would otherwise hide the app in the store from phones without these. -->
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+
+    <!-- Android 11+: which map apps can take over the route. -->
+    <queries>
+        <package android:name="com.google.android.apps.maps" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+    </queries>
+
+    <application>
+        <service
+            android:name=".DriveService"
+            android:exported="false"
+            android:foregroundServiceType="camera|location" />
+
+        <!-- Exported because Bluetooth is a separate system app. Both actions are protected:
+             no other app can send them, and the receiver ignores everything else.
+             Switched on only while the driver has chosen a car, so nobody else's phone is woken. -->
+        <receiver
+            android:name=".car.CarLinkReceiver"
+            android:enabled="false"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
+
+        <provider
+            android:name=".storage.SharedFiles"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
+
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            android:exported="false">
+            <meta-data
+                android:name="backend:com.google.android.datatransport.cct.CctBackendFactory"
+                tools:node="remove" />
+        </service>
+    </application>
+</manifest>

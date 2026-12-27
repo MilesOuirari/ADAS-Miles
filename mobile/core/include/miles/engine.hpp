@@ -27,6 +27,7 @@ public:
     Engine();
     ~Engine() override;
 
+    /// False if a named model could not be loaded. Everything that does not need it works all the same.
     bool start(const EngineConfig& config);
     void configure(const VehicleShape& car, const WarningSettings& warnings);
     void setTier(int tier);           ///< 0..2, chosen from phone temperature and speed
@@ -43,7 +44,7 @@ public:
     void       recalibrate();
 
     bool startTrip(const std::string& path, const std::string& info_json);
-    bool stopTrip();
+    bool stopTrip();                  ///< False if none was running or anything could not be written
 
 private:
     struct Impl;

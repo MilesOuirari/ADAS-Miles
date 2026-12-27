@@ -1,0 +1,87 @@
+package com.adasmiles.drive.alerts
+
+import com.adasmiles.contracts.Alert
+import com.adasmiles.contracts.AlertKind
+import com.adasmiles.contracts.AlertLevel
+import com.adasmiles.contracts.Settings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AlertPolicyTest {
+    private val s = Settings()
+    private val policy = AlertPolicy()
+    private fun next(kind: AlertKind, level: AlertLevel, serial: Long, t: Double, settings: Settings = s, call: Boolean = false) =
+        policy.next(Alert(kind, level, serial, 0), settings, t) { call }
+
+    @Test fun `each alert sounds once however often it is offered`() {
+        assertEquals(Tone.CAUTION, next(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 1, 10.0)?.tone)
+        repeat(100) { assertNull(next(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 1, 10.0 + it * 0.05)) }
+        assertNotNull(next(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 2, 20.0))
+    }
+
+    @Test fun `no alert, no sound`() {
+        assertNull(next(AlertKind.NONE, AlertLevel.NONE, 0, 1.0))
+        assertNull(next(AlertKind.NONE, AlertLevel.CRITICAL, 5, 1.0))
+        assertNull(next(AlertKind.SPEEDING, AlertLevel.NONE, 6, 1.0))
+    }
+
+    @Test fun `critical interrupts, less urgent never does`() {
+        assertEquals(Tone.CAUTION, next(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 1, 10.0)?.tone)
+        assertEquals(Tone.BRAKE, next(AlertKind.CLOSING_IN, AlertLevel.CRITICAL, 2, 10.05)?.tone)
+        assertNull("during the beeps", next(AlertKind.SPEEDING, AlertLevel.INFO, 3, 10.3))
+        assertNull("and not afterwards either", next(AlertKind.SPEEDING, AlertLevel.INFO, 3, 15.0))
+        assertNotNull(next(AlertKind.SPEEDING, AlertLevel.INFO, 4, 15.0))
+    }
+
+    @Test fun `an alert that becomes more urgent sounds again`() {
+        assertEquals(Tone.CAUTION, next(AlertKind.CLOSING_IN, AlertLevel.CAUTION, 7, 10.0)?.tone)
+        assertEquals(Tone.BRAKE, next(AlertKind.CLOSING_IN, AlertLevel.CRITICAL, 7, 10.1)?.tone)
+        assertNull("calmer again", next(AlertKind.CLOSING_IN, AlertLevel.CAUTION, 7, 14.0))
+        assertNull("no third time", next(AlertKind.CLOSING_IN, AlertLevel.CRITICAL, 7, 15.0))
+    }
+
+    @Test fun `settings are respected`() {
+        assertNull(next(AlertKind.TOO_CLOSE, AlertLevel.CRITICAL, 1, 1.0, s.copy(sound = false, vibration = false)))
+        val silent = next(AlertKind.TOO_CLOSE, AlertLevel.CRITICAL, 2, 2.0, s.copy(sound = false))!!
+        assertNull(silent.tone); assertNotNull(silent.buzz)
+        val still = next(AlertKind.TOO_CLOSE, AlertLevel.CRITICAL, 3, 5.0, s.copy(vibration = false))!!
+        assertNotNull(still.tone); assertNull(still.buzz)
+        assertEquals(0.25f, next(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 4, 10.0, s.copy(volume = 0.5f))!!.volume, 1e-6f)
+        assertEquals("an emergency stays audible", 0.5f, next(AlertKind.TOO_CLOSE, AlertLevel.CRITICAL, 5, 20.0, s.copy(volume = 0.1f))!!.volume, 1e-6f)
+    }
+
+    @Test fun `hints stay out of phone calls, warnings do not`() {
+        assertNull(next(AlertKind.LEAD_MOVED, AlertLevel.INFO, 1, 1.0, call = true)?.tone)
+        assertEquals(Tone.CAUTION, next(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 2, 5.0, call = true)?.tone)
+    }
+
+    @Test fun `a person sounds different from a car`() {
+        assertEquals(Tone.PERSON, next(AlertKind.PERSON_AHEAD, AlertLevel.CRITICAL, 1, 1.0)?.tone)
+    }
+
+    @Test fun `a new drive starts counting again`() {
+        next(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 1, 1.0)
+        policy.reset()
+        assertNotNull(next(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 1, 1.1))
+    }
+
+    @Test fun `the way from alert to sound is short`() {
+        val times = mutableListOf<Long>()
+        var asked = 0L
+        val alerts = Alerts(object : Speaker {
+            override fun open() = Unit
+            override fun play(cue: Cue) { times += System.nanoTime() - asked }
+            override fun inCall() = false
+            override fun close() = Unit
+        })
+        alerts.open()
+        for (i in 1L..2000) { asked = System.nanoTime(); alerts.offer(Alert(AlertKind.CLOSING_IN, AlertLevel.CRITICAL, i, 1), s, i * 10.0) }
+        assertEquals(2000, times.size)
+        val typical = times.sorted()[1000] / 1000.0
+        println("alert to play(): median $typical µs")
+        assertTrue("$typical µs", typical < 1000)
+    }
+}

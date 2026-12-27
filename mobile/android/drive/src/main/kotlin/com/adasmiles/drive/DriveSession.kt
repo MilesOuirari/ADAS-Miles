@@ -1,0 +1,361 @@
+package com.adasmiles.drive
+
+import android.content.Context
+import android.database.sqlite.SQLiteException
+import android.hardware.display.DisplayManager
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import android.view.Display
+import androidx.lifecycle.LifecycleOwner
+import com.adasmiles.contracts.CarProfile
+import com.adasmiles.contracts.Problem
+import com.adasmiles.contracts.Reading
+import com.adasmiles.contracts.Settings
+import com.adasmiles.contracts.TripTotals
+import com.adasmiles.drive.alerts.Alerts
+import com.adasmiles.drive.alerts.PhoneSpeaker
+import com.adasmiles.drive.alerts.Speaker
+import com.adasmiles.drive.camera.CameraFeed
+import com.adasmiles.drive.camera.CameraPicture
+import com.adasmiles.drive.camera.Frame
+import com.adasmiles.drive.camera.FrameTap
+import com.adasmiles.drive.camera.RoadCamera
+import com.adasmiles.drive.car.CarBluetooth
+import com.adasmiles.drive.heat.HeatGuard
+import com.adasmiles.drive.heat.HeatPlan
+import com.adasmiles.drive.heat.PhoneState
+import com.adasmiles.drive.incident.ChipEncoder
+import com.adasmiles.drive.incident.IncidentRecorder
+import com.adasmiles.drive.incident.Incidents
+import com.adasmiles.drive.incident.VideoEncoder
+import com.adasmiles.drive.models.DetectorChoice
+import com.adasmiles.drive.models.ModelPaths
+import com.adasmiles.drive.models.ModelStore
+import com.adasmiles.drive.sensors.GpsFeed
+import com.adasmiles.drive.sensors.MountTurn
+import com.adasmiles.drive.sensors.SensorHub
+import com.adasmiles.drive.sensors.YawFromGps
+import com.adasmiles.drive.storage.TripFiles
+import com.adasmiles.drive.storage.TripRecorder
+import com.adasmiles.drive.storage.TripStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.time.Instant
+import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Everything a drive needs from the phone. Tests replace what does not exist on a desktop. */
+internal class DriveParts(
+    val context: Context,
+    val engine: () -> LiveEngine = { NativeEngine() },
+    val demo: () -> LiveSource = { DemoSource() },
+    val camera: (LifecycleOwner, MountTurn, (Frame) -> Unit) -> RoadCamera = { owner, turn, onFrame -> CameraFeed(context, owner, turn, onFrame) },
+    val speaker: () -> Speaker = { PhoneSpeaker(context) },
+    val encoder: (Int, Int) -> VideoEncoder = ::ChipEncoder,
+    val models: () -> ModelPaths = ModelStore(context)::prepare,
+    val nanos: () -> Long = SystemClock::elapsedRealtimeNanos,
+    val millis: () -> Long = System::currentTimeMillis,
+    val pause: suspend (Long) -> Unit = ::delay,
+) {
+    fun seconds() = nanos() * 1e-9
+}
+
+/** Stores a drive writes to. */
+internal class DriveStores(
+    val trips: TripStore, val tripFiles: TripFiles, val incidents: Incidents, val memory: PhoneMemory, val settings: StateFlow<Settings>,
+    val notifications: Notifications,
+)
+
+/** What a drive tells its surroundings ten times per second. */
+internal class Moment(val reading: Reading?, val totals: TripTotals, val energyNow: Double?, val problems: Set<Problem>, val plan: HeatPlan)
+
+/**
+ * One live drive from start to end. Threads: camera pictures are analysed on the vision thread,
+ * sensors push from their own, everything else happens in [tick], 20 times per second.
+ */
+internal class DriveSession(
+    private val parts: DriveParts,
+    private val stores: DriveStores,
+    private val car: CarProfile,
+    private val scope: CoroutineScope,
+    private val owner: LifecycleOwner,
+    private val picture: CameraPicture,
+    private val onMoment: (Moment) -> Unit,
+    private val onParked: () -> Unit,
+) {
+    private val context = parts.context
+    val engine: LiveEngine = parts.engine()
+    private val permissions = Permissions(context)
+    private val turn = MountTurn(displayTurn(context))
+    private val sensors = SensorHub(context, turn, engine, ::turned)
+    private val yaw = YawFromGps()
+    private val gps = GpsFeed(context) { f ->
+        engine.gps(f.nanos, f.lat, f.lon, f.altitude, f.speed, f.heading, f.accuracy, f.speedAccuracy)
+        if (!sensors.hasGyroscope) sensors.substituteYaw(yaw.update(f))
+    }
+    private val alerts = Alerts(parts.speaker())
+    private val phone = PhoneState(context)
+    private val heat = HeatGuard()
+    private val parked = ParkedWatch()
+    private val incident = IncidentTrigger()
+    private val video = IncidentRecorder(stores.incidents::newFile, onSaved = { file, seconds ->
+        scope.launch { stores.incidents.add(file, seconds); stores.notifications.showIncidentSaved() }
+    }, encoders = parts.encoder)
+    private val camera = parts.camera(owner, turn, ::analyse)
+    private val taps: List<FrameTap> = listOf(picture.tap, video)
+    private val wake = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "adasmiles:drive")
+        .apply { setReferenceCounted(false) }
+
+    private val wallStart = parts.millis()
+    private val settings get() = stores.settings.value
+    private val recorder = TripRecorder(stores.trips, car, settings.recordTrips, settings.savePlaces, wallStart, ZoneId.systemDefault().id)
+    private var jobs = emptyList<Job>()
+    private val saving = AtomicBoolean()
+
+    @Volatile private var carGone = false
+    @Volatile private var modelFailed = false
+    @Volatile private var storageFull = false
+    @Volatile private var cameraOpen = false
+    @Volatile private var started = false
+    @Volatile private var stumbled = false
+    @Volatile private var last = LastDrive()
+    private var detector: Int? = null
+
+    // Only used by tick()
+    private var count = 0L
+    private var problems = emptySet<Problem>()
+    private var latency: Float? = null
+
+    /** Loads the models and opens all sources. Takes a few seconds. */
+    suspend fun open() {
+        wake.acquire(WAKE_MS)
+        last = stores.memory.read()
+        engine.configure(car, settings)
+        restorePose()
+        phone.start()
+        sensors.start()
+        gps.start()
+        alerts.open()
+        video.open()
+        beginTrip()
+        loadModels()
+        started = true
+        jobs = listOf(
+            scope.launch { while (isActive) { carefully { tick() }; parts.pause(TICK_MS) } },
+            scope.launch { stores.settings.collect { engine.configure(car, it) } },
+            scope.launch {
+                CarBluetooth.changes.collect { e ->
+                    if (e.address.equals(settings.autoStartDevice, ignoreCase = true)) carGone = !e.connected
+                }
+            },
+        )
+    }
+
+    /** The engine checks an old mounting again; one from another car or position would only mislead it. */
+    private fun restorePose() { last.pose?.takeIf { last.carId == car.id && last.turn == turn.degrees }?.let(engine::restorePose) }
+
+    /** Sensor thread: the phone sits in its holder in another direction than before. */
+    private fun turned() {
+        engine.recalibrate()
+        restorePose()
+    }
+
+    private suspend fun beginTrip() {
+        val file = if (settings.recordTrips && stores.tripFiles.roomToStart) stores.tripFiles.create(wallStart) else null
+        storageFull = settings.recordTrips && file == null
+        try { recorder.begin(file?.name) } catch (e: SQLiteException) {
+            Log.e("miles", "new trip: ${e.message}")
+            storageFull = true
+            return
+        }
+        if (file != null && !engine.startTrip(file.path, tripInfo())) recorder.lostFile()
+    }
+
+    /** Stored in the recording. Plain ASCII: the native side passes text on byte by byte. */
+    private fun tripInfo() = buildJsonObject {
+        put("start", Instant.ofEpochMilli(wallStart).toString())
+        put("zone", ZoneId.systemDefault().id)
+        put("app", context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "")
+        put("energy", car.energy.name)
+        put("widthM", car.widthM)
+        put("lensToBumperM", car.lensToBumperM)
+    }.toString()
+
+    private suspend fun loadModels() = withContext(Dispatchers.IO) {
+        val models = parts.models()
+        val first = DetectorChoice.next(models.detectors.size, last.detector, last.latencyMs, last.tier)
+        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+        // If the chosen detector does not load, a smaller one may; and it must not suffer from a broken sign model.
+        for (signs in listOf(models.signs, "").distinct()) for (i in listOf(first, 0).distinct()) {
+            val path = models.detectors.getOrNull(i) ?: continue
+            if (!engine.start(path, signs, threads)) continue
+            detector = i
+            modelFailed = signs.isEmpty()
+            return@withContext
+        }
+        // Speed, trip and 3D view of the own car work without any of them.
+        engine.start("", models.signs, threads)
+        modelFailed = true
+        Log.e("miles", "no detector (${models.detectors.size} models found)")
+    }
+
+    /** Vision thread. Warnings first, everything else afterwards. */
+    private fun analyse(frame: Frame) {
+        engine.picture(frame)
+        engine.reading(parts.seconds())?.let { alerts.offer(it.alert, settings, it.time) }
+        carefully { taps.forEach { it.offer(frame) } }
+    }
+
+    /** A mistake in counting kilometres or in the camera view must not end the warnings. */
+    private inline fun carefully(work: () -> Unit) {
+        try { work() } catch (e: RuntimeException) {
+            if (!stumbled) Log.e("miles", "the drive goes on after", e)
+            stumbled = true
+        }
+    }
+
+    /** One step of the drive, 20 times per second. */
+    internal fun tick() {
+        val now = parts.seconds()
+        val r = engine.reading(now)
+        // Again here for warnings that do not come from a picture, such as speeding.
+        if (r != null) alerts.offer(r.alert, settings, now)
+        if (count % 20 == 0L) second(now, r)
+        if (count % 2 == 0L) {
+            if (r != null) {
+                recorder.add(r, parts.millis())
+                if (settings.incidentVideo && incident.update(r)) video.save()
+            }
+            onMoment(Moment(r, recorder.totals, recorder.energyNow, problems, heat.plan))
+        }
+        count++
+    }
+
+    private fun second(now: Double, r: Reading?) {
+        // Ends by itself if this loop ever stops.
+        wake.acquire(WAKE_MS)
+        val analysing = r != null && r.fps > 0f && cameraOpen
+        if (r != null && analysing) latency = latency?.let { it + (r.latencyMs - it) * 0.05f } ?: r.latencyMs
+        val plan = heat.update(now, phone.heat(if (r != null && analysing) r.latencyMs else null), settings.powerSaving)
+        engine.tier(plan.tier)
+        camera.tier(plan.tier)
+        // Compressing video also makes heat: it is the first thing to go.
+        video.enabled = settings.incidentVideo && plan.camera && (plan.tier > 0 || settings.powerSaving)
+        steerCamera(plan.camera)
+
+        val speed = r?.speed
+        if (parked.update(now, speed, sensors.shaking, phone.charging, carGone)) onParked()
+        else if (parked.lastMoved == now) recorder.moved()
+
+        if (count % (20 * STORAGE_S) == 0L) checkStorage()
+        problems = problems(plan)
+        if (count > 0 && count % (20 * SAVE_S) == 0L) saveSoon(r)
+    }
+
+    private fun steerCamera(allowed: Boolean) {
+        val want = allowed && permissions.granted(Permission.CAMERA)
+        scope.launch(Dispatchers.Main) {
+            if (!started) return@launch
+            if (want && !cameraOpen) { cameraOpen = true; camera.open() }
+            if (!want && cameraOpen) { cameraOpen = false; camera.close(); picture.clear() }
+            if (cameraOpen) camera.second()
+        }
+    }
+
+    private fun checkStorage() {
+        if (!settings.recordTrips || storageFull || stores.tripFiles.roomToGoOn) return
+        storageFull = true
+        engine.stopTrip()
+    }
+
+    private fun problems(plan: HeatPlan): Set<Problem> = buildSet {
+        addAll(standingProblems(permissions, gps.switchedOn, stores.notifications.allowed))
+        if (!sensors.hasGyroscope) add(Problem.NO_GYROSCOPE)
+        if (modelFailed) add(Problem.MODEL_FAILED)
+        if (storageFull) add(Problem.STORAGE_FULL)
+        if (!plan.camera) add(Problem.TOO_HOT)
+        if (cameraOpen) camera.problem?.let(::add)
+    }
+
+    private fun saveSoon(r: Reading?) {
+        if (!saving.compareAndSet(false, true)) return
+        scope.launch(Dispatchers.IO) {
+            try {
+                recorder.save()
+                if (r?.calibrated == true) rememberDrive()
+            } catch (e: SQLiteException) {
+                Log.e("miles", "autosave: ${e.message}")
+                storageFull = true
+            } finally { saving.set(false) }
+        }
+    }
+
+    private suspend fun rememberDrive() {
+        val pose = engine.pose()?.takeIf { it.size == 6 && it[5] > 0.5f }
+        stores.memory.write(LastDrive(pose, car.id, turn.degrees, detector, latency, heat.plan.tier))
+    }
+
+    fun recalibrate() = engine.recalibrate()
+
+    /** A permission was granted during the drive. */
+    fun permissionsChanged() { if (started) gps.start() }
+
+    fun saveIncident() { if (settings.incidentVideo) video.save() }
+
+    /** Ends everything and saves the trip. `parked` = nobody pressed the button. Returns the trip's id. */
+    suspend fun close(parked: Boolean): Long? {
+        jobs.forEach { it.cancelAndJoin() }
+        withContext(Dispatchers.Main) {
+            started = false
+            if (cameraOpen) { cameraOpen = false; camera.close() }
+            picture.clear()
+        }
+        sensors.stop()
+        gps.stop()
+        phone.stop()
+        video.close()
+        alerts.close()
+        return withContext(Dispatchers.IO) {
+            engine.stopTrip()
+            rememberDrive()
+            // Waits for a picture that is still being analysed.
+            engine.close()
+            try { recorder.finish(parked) } catch (e: SQLiteException) {
+                // The state of the last autosave is recovered at the next start.
+                Log.e("miles", "save: ${e.message}")
+                null
+            }
+        }
+    }
+
+    /** After the last step, when the processor may sleep again. */
+    fun release() { if (wake.isHeld) wake.release() }
+
+    companion object {
+        private const val TICK_MS = 50L
+        private const val SAVE_S = 5
+        private const val STORAGE_S = 10
+        private const val WAKE_MS = 60_000L
+
+        private fun displayTurn(context: Context) =
+            (context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: 0) * 90
+
+        /** Problems that exist independently of a drive. */
+        fun standingProblems(permissions: Permissions, locationOn: Boolean, notificationsOn: Boolean): Set<Problem> = buildSet {
+            if (!permissions.granted(Permission.CAMERA)) add(Problem.NO_CAMERA_PERMISSION)
+            if (!permissions.granted(Permission.LOCATION)) add(Problem.NO_LOCATION_PERMISSION)
+            else if (!locationOn) add(Problem.LOCATION_OFF)
+            if (!notificationsOn) add(Problem.NOTIFICATIONS_OFF)
+        }
+    }
+}

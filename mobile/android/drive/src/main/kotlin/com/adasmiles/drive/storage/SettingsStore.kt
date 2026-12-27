@@ -1,0 +1,116 @@
+package com.adasmiles.drive.storage
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.adasmiles.contracts.Look
+import com.adasmiles.contracts.Settings
+import com.adasmiles.contracts.SettingsRepository
+import com.adasmiles.contracts.ViewMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.io.IOException
+
+/** A damaged file becomes an empty one: default settings are better than an app that does not start. */
+internal fun preferences(context: Context, name: String, scope: CoroutineScope): DataStore<Preferences> =
+    PreferenceDataStoreFactory.create(ReplaceFileCorruptionHandler { emptyPreferences() }, scope = scope) {
+        File(context.noBackupFilesDir, "$name.preferences_pb")
+    }
+
+internal class SettingsStore(private val store: DataStore<Preferences>) : SettingsRepository {
+    // Read once while the app starts: with default values the screens would first show the welcome again.
+    private val state = MutableStateFlow(runBlocking {
+        try { read(store.data.first()) } catch (_: IOException) { Settings() }
+    })
+    override val settings: StateFlow<Settings> get() = state
+
+    override suspend fun update(change: (Settings) -> Settings) {
+        store.edit { p ->
+            val new = tidy(change(read(p)))
+            write(p, new)
+            state.value = new
+        }
+    }
+
+    private companion object {
+        val onboardingDone = booleanPreferencesKey("onboardingDone")
+        val acceptedTermsVersion = intPreferencesKey("acceptedTermsVersion")
+        val sound = booleanPreferencesKey("sound")
+        val vibration = booleanPreferencesKey("vibration")
+        val volume = floatPreferencesKey("volume")
+        val warnClosingIn = booleanPreferencesKey("warnClosingIn")
+        val warnTooClose = booleanPreferencesKey("warnTooClose")
+        val warnPerson = booleanPreferencesKey("warnPerson")
+        val warnSpeeding = booleanPreferencesKey("warnSpeeding")
+        val warnLaneDrift = booleanPreferencesKey("warnLaneDrift")
+        val warnLeadMoved = booleanPreferencesKey("warnLeadMoved")
+        val sensitivity = floatPreferencesKey("sensitivity")
+        val speedMarginKmh = intPreferencesKey("speedMarginKmh")
+        val look = stringPreferencesKey("look")
+        val view = stringPreferencesKey("view")
+        val miles = booleanPreferencesKey("miles")
+        val currency = stringPreferencesKey("currency")
+        val recordTrips = booleanPreferencesKey("recordTrips")
+        val keepReplayDays = intPreferencesKey("keepReplayDays")
+        val incidentVideo = booleanPreferencesKey("incidentVideo")
+        val savePlaces = booleanPreferencesKey("savePlaces")
+        val autoStartDevice = stringPreferencesKey("autoStartDevice")
+        val headUpFlipped = booleanPreferencesKey("headUpFlipped")
+        val headUpBrightness = floatPreferencesKey("headUpBrightness")
+        val powerSaving = booleanPreferencesKey("powerSaving")
+        val showDiagnostics = booleanPreferencesKey("showDiagnostics")
+
+        fun read(p: Preferences): Settings {
+            val d = Settings()
+            return tidy(Settings(
+                p[onboardingDone] ?: d.onboardingDone, p[acceptedTermsVersion] ?: d.acceptedTermsVersion,
+                p[sound] ?: d.sound, p[vibration] ?: d.vibration, p[volume] ?: d.volume,
+                p[warnClosingIn] ?: d.warnClosingIn, p[warnTooClose] ?: d.warnTooClose, p[warnPerson] ?: d.warnPerson,
+                p[warnSpeeding] ?: d.warnSpeeding, p[warnLaneDrift] ?: d.warnLaneDrift, p[warnLeadMoved] ?: d.warnLeadMoved,
+                p[sensitivity] ?: d.sensitivity, p[speedMarginKmh] ?: d.speedMarginKmh,
+                named(p[look], Look.AUTO), named(p[view], ViewMode.CHASE),
+                p[miles] ?: d.miles, p[currency] ?: d.currency,
+                p[recordTrips] ?: d.recordTrips, p[keepReplayDays] ?: d.keepReplayDays,
+                p[incidentVideo] ?: d.incidentVideo, p[savePlaces] ?: d.savePlaces, p[autoStartDevice] ?: d.autoStartDevice,
+                p[headUpFlipped] ?: d.headUpFlipped, p[headUpBrightness] ?: d.headUpBrightness,
+                p[powerSaving] ?: d.powerSaving, p[showDiagnostics] ?: d.showDiagnostics,
+            ))
+        }
+
+        fun write(p: MutablePreferences, s: Settings) {
+            p[onboardingDone] = s.onboardingDone; p[acceptedTermsVersion] = s.acceptedTermsVersion
+            p[sound] = s.sound; p[vibration] = s.vibration; p[volume] = s.volume
+            p[warnClosingIn] = s.warnClosingIn; p[warnTooClose] = s.warnTooClose; p[warnPerson] = s.warnPerson
+            p[warnSpeeding] = s.warnSpeeding; p[warnLaneDrift] = s.warnLaneDrift; p[warnLeadMoved] = s.warnLeadMoved
+            p[sensitivity] = s.sensitivity; p[speedMarginKmh] = s.speedMarginKmh
+            p[look] = s.look.name; p[view] = s.view.name
+            p[miles] = s.miles; p[currency] = s.currency
+            p[recordTrips] = s.recordTrips; p[keepReplayDays] = s.keepReplayDays
+            p[incidentVideo] = s.incidentVideo; p[savePlaces] = s.savePlaces; p[autoStartDevice] = s.autoStartDevice
+            p[headUpFlipped] = s.headUpFlipped; p[headUpBrightness] = s.headUpBrightness
+            p[powerSaving] = s.powerSaving; p[showDiagnostics] = s.showDiagnostics
+        }
+
+        /** Warnings depend on these: never pass on a value outside the documented range. */
+        fun tidy(s: Settings) = s.copy(
+            volume = s.volume.within(0f, 1f, 1f), sensitivity = s.sensitivity.within(0.7f, 1.3f, 1f),
+            headUpBrightness = s.headUpBrightness.within(0f, 1f, 1f),
+            speedMarginKmh = s.speedMarginKmh.coerceIn(0, 30), keepReplayDays = s.keepReplayDays.coerceAtLeast(0),
+        )
+
+        fun Float.within(low: Float, high: Float, fallback: Float) = if (isNaN()) fallback else coerceIn(low, high)
+    }
+}

@@ -1,0 +1,412 @@
+package com.adasmiles.drive
+
+import android.Manifest
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import android.location.LocationManager
+import android.os.PowerManager
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.adasmiles.contracts.Alert
+import com.adasmiles.contracts.AlertKind
+import com.adasmiles.contracts.AlertLevel
+import com.adasmiles.contracts.CarProfile
+import com.adasmiles.contracts.DrivePhase
+import com.adasmiles.contracts.Problem
+import com.adasmiles.contracts.Reading
+import com.adasmiles.contracts.Settings
+import com.adasmiles.drive.camera.CameraPicture
+import com.adasmiles.drive.camera.testFrame
+import com.adasmiles.drive.incident.Incidents
+import com.adasmiles.drive.models.ModelPaths
+import com.adasmiles.drive.storage.CarStore
+import com.adasmiles.drive.storage.MilesDatabase
+import com.adasmiles.drive.storage.TripFiles
+import com.adasmiles.drive.storage.TripStore
+import com.adasmiles.drive.storage.preferences
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.shadows.ShadowPowerManager
+import java.io.File
+
+/** Whole drives from start to saved trip; only camera, sound, networks and the C++ engine are replaced. */
+@RunWith(AndroidJUnit4::class)
+class DriveControlTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val steps = Steps()
+    private val db = MilesDatabase.open(app, null)
+    private var free = 1_000_000_000L
+    private val files = TripFiles(File(app.noBackupFilesDir, "trips"), "miles") { free }
+    private val settings = MutableStateFlow(Settings())
+    private var found = ModelPaths(listOf("small", "large"), "signs")
+    private var models: () -> ModelPaths = { found }
+    private var slowAddress: CompletableDeferred<Unit>? = null
+    private val engines = mutableListOf<FakeEngine>()
+    private val cameras = mutableListOf<FakeCamera>()
+    private val speakers = mutableListOf<FakeSpeaker>()
+    private val demos = mutableListOf<FakeDemo>()
+    private var places = 0
+    private var prepare: FakeEngine.() -> Unit = {}
+    private var visible = true
+    private lateinit var control: DriveControl
+    private lateinit var trips: TripStore
+
+    private val engine get() = engines.last()
+    private val camera get() = cameras.last()
+    private val state get() = control.state.value
+
+    @Before fun build() {
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(app.getSystemService(LocationManager::class.java)).setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        trips = TripStore(app, db, files, { _, _ -> slowAddress?.await(); places++; "Dorf" }, { from, to, _ -> File(to).writeText(File(from).readText() + " without places"); true }, steps.millis)
+        val parts = DriveParts(
+            app, engine = { FakeEngine(steps).apply(prepare).also { engines += it } }, demo = { FakeDemo().also { demos += it } },
+            camera = { _, turn, onFrame -> FakeCamera(turn, onFrame).also { cameras += it } },
+            speaker = { FakeSpeaker().also { speakers += it } }, encoder = { _, _ -> error("no video chip") },
+            models = { models() }, nanos = steps.nanos, millis = steps.millis, pause = steps.pause,
+        )
+        val stores = DriveStores(trips, files, Incidents(app, db.incidents(), TripFiles(File(app.noBackupFilesDir, "incidents"), "mp4")),
+            PhoneMemory(preferences(app, "phone${System.nanoTime()}", scope)), settings, Notifications(app))
+        control = DriveControl(parts, stores, CarStore(db.cars(), db.trips(), scope, "My car"), scope, CameraPicture(), { visible })
+    }
+
+    @After fun close() { scope.cancel(); db.close(); ShadowPowerManager.clearWakeLocks() }
+
+    private var service: ServiceController<DriveService> = Robolectric.buildService(DriveService::class.java)
+
+    /** What Android does after startService(). */
+    private fun drive() {
+        control.start()
+        assertEquals(DrivePhase.STARTING, state.phase)
+        service = Robolectric.buildService(DriveService::class.java)
+        control.serviceReady(service.get())
+        steps.until("driving") { state.phase == DrivePhase.DRIVING }
+    }
+
+    private fun move(speed: Float, seconds: Int, change: Reading.() -> Reading = { this }) {
+        engine.now = Reading(0.0, speed = speed, gpsOk = true, latitude = 48.1, longitude = 11.5, fps = 15f, latencyMs = 60f).change()
+        steps.run(seconds * 20)
+    }
+
+    private fun ended() = steps.until("idle") { state.phase == DrivePhase.IDLE }
+    private fun trip() = runBlocking { trips.trips.first() }
+    private fun shownText() = shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(Notifications.DRIVE_ID)
+        ?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+
+    @Test fun `a drive from start to saved trip`() {
+        drive()
+        assertEquals("large", engine.calls.first { it.startsWith("start:") }.substringAfter(':'))
+        move(20f, 60)
+        steps.until("camera") { camera.isOpen }
+        assertEquals(1200.0, state.trip.distanceM, 30.0)
+        assertEquals(20f, state.reading!!.speed!!, 0f)
+        assertTrue(ShadowPowerManager.getLatestWakeLock().isHeld)
+        control.stop()
+        ended()
+        assertFalse(camera.isOpen)
+        assertFalse(speakers.last().isOpen)
+        assertEquals(listOf("stopTrip", "close"), engine.calls.takeLast(2))
+        assertNull(state.reading)
+        val t = trip().single()
+        assertEquals(t.id, state.finishedTrip)
+        assertEquals(1200.0, t.totals.distanceM, 30.0)
+        assertEquals("My car", runBlocking { db.cars().get(t.carId) }!!.name)
+        assertNotNull(t.file)
+        steps.until("logbook and address") { runBlocking { db.logbook().latest(t.id) != null && trips.trip(t.id).first()!!.endPlace == "Dorf" } }
+        steps.until("processor may sleep") { !ShadowPowerManager.getLatestWakeLock().isHeld }
+        steps.until("service ends") { shadowOf(service.get()).isStoppedBySelf }
+        control.finishedTripSeen()
+        assertNull(state.finishedTrip)
+    }
+
+    @Test fun `starting twice makes one drive, stopping twice is harmless`() {
+        drive()
+        control.start()
+        control.serviceReady(service.get())
+        move(20f, 2)
+        assertEquals(1, engines.size)
+        control.stop(); control.stop()
+        ended()
+        control.stop()
+        assertEquals(DrivePhase.IDLE, state.phase)
+        drive()
+        assertEquals("a second drive has its own engine", 2, engines.size)
+    }
+
+    @Test fun `without any permission nothing starts and the reason is shown`() {
+        shadowOf(app).denyPermissions(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION)
+        control.start()
+        assertEquals(DrivePhase.IDLE, state.phase)
+        assertTrue(state.problems.containsAll(listOf(Problem.NO_CAMERA_PERMISSION, Problem.NO_LOCATION_PERMISSION)))
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
+    @Test fun `from the background nothing starts`() {
+        visible = false
+        control.start()
+        assertEquals(DrivePhase.IDLE, state.phase)
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
+    @Test fun `a start Android refuses ends in idle`() {
+        control.start()
+        control.serviceRefused()
+        assertEquals(DrivePhase.IDLE, state.phase)
+    }
+
+    @Test fun `without camera permission speed and trip work, later the camera joins`() {
+        shadowOf(app).denyPermissions(Manifest.permission.CAMERA)
+        drive()
+        move(20f, 30)
+        assertTrue(cameras.last().opened == 0)
+        assertTrue(Problem.NO_CAMERA_PERMISSION in state.problems)
+        assertEquals(app.getString(R.string.drive_no_camera_text), shownText())
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        control.refresh()
+        move(20f, 2)
+        steps.until("camera") { camera.isOpen }
+        assertFalse(Problem.NO_CAMERA_PERMISSION in state.problems)
+        assertEquals(app.getString(R.string.drive_running_text), shownText())
+    }
+
+    @Test fun `parking ends the drive where the car stopped`() {
+        drive()
+        move(20f, 60)
+        val stopped = steps.millis()
+        engine.now = Reading(0.0, speed = 0f, gpsOk = true, latitude = 48.2, longitude = 11.5)
+        // The step that ends the drive is the last one.
+        var made = 0
+        while (state.phase == DrivePhase.DRIVING && made < 400 * 20) { steps.run(1); made++ }
+        assertTrue("$made steps", made in 295 * 20..305 * 20)
+        ended()
+        val t = trip().single()
+        assertEquals(stopped.toDouble(), t.endMillis.toDouble(), 2000.0)
+        assertTrue("standing time is cut off: ${t.totals.standingS}", t.totals.standingS < 5)
+    }
+
+    @Test fun `heat rests the camera, trip and speed go on`() {
+        val power = app.getSystemService(PowerManager::class.java)
+        drive()
+        move(20f, 5)
+        steps.until("camera") { camera.isOpen }
+        shadowOf(power).setCurrentThermalStatus(PowerManager.THERMAL_STATUS_SEVERE)
+        move(20f, 5)
+        steps.until("camera rests") { !camera.isOpen }
+        assertTrue(Problem.TOO_HOT in state.problems)
+        assertEquals(0, engine.tier)
+        assertEquals(app.getString(R.string.drive_hot_text), shownText())
+        val before = state.trip.distanceM
+        move(20f, 10)
+        assertEquals(before + 200, state.trip.distanceM, 5.0)
+        shadowOf(power).setCurrentThermalStatus(PowerManager.THERMAL_STATUS_NONE)
+        move(20f, 130)
+        steps.until("camera again") { camera.isOpen }
+        assertFalse(Problem.TOO_HOT in state.problems)
+    }
+
+    @Test fun `without a model everything else works`() {
+        found = ModelPaths(emptyList(), "")
+        prepare = { loads = { false } }
+        drive()
+        move(20f, 20)
+        assertTrue(Problem.MODEL_FAILED in state.problems)
+        assertTrue(state.trip.distanceM > 300)
+    }
+
+    @Test fun `if the large model does not load the small one is used`() {
+        prepare = { loads = { it == "small" } }
+        drive()
+        move(20f, 2)
+        assertFalse(Problem.MODEL_FAILED in state.problems)
+        assertEquals(listOf("start:large", "start:small"), engine.calls.filter { it.startsWith("start:") })
+    }
+
+    @Test fun `a broken sign model does not cost the detector`() {
+        prepare = { loads = { true }; signsLoad = false }
+        drive()
+        move(20f, 2)
+        assertEquals("start:large", engine.calls.last { it.startsWith("start:") })
+        assertTrue("the driver is told", Problem.MODEL_FAILED in state.problems)
+    }
+
+    @Test fun `a drive that cannot begin ends in idle`() {
+        models = { throw IllegalStateException("broken installation") }
+        control.start()
+        control.serviceReady(service.get())
+        ended()
+        assertTrue("close" in engine.calls)
+        steps.until("service ends") { shadowOf(service.get()).isStoppedBySelf }
+        models = { found }
+        drive()
+    }
+
+    @Test fun `a new drive does not wait for the addresses of the last one`() {
+        val answer = CompletableDeferred<Unit>()
+        slowAddress = answer
+        drive(); move(20f, 30); control.stop(); ended()
+        val first = service.get()
+        drive()
+        move(20f, 5)
+        assertEquals(DrivePhase.DRIVING, state.phase)
+        answer.complete(Unit)
+        steps.until("logbook of the first") { runBlocking { db.logbook().all().size == 1 } }
+        Thread.sleep(50)
+        assertFalse("the second drive goes on", shadowOf(service.get()).isStoppedBySelf)
+        assertFalse(first === service.get())
+    }
+
+    @Test fun `full storage records the trip without a replay`() {
+        free = 10_000_000
+        drive()
+        move(20f, 20)
+        assertTrue(Problem.STORAGE_FULL in state.problems)
+        assertFalse("startTrip" in engine.calls)
+        control.stop(); ended()
+        assertNull(trip().single().file)
+    }
+
+    @Test fun `storage that fills up during the drive keeps what was recorded`() {
+        drive()
+        move(20f, 15)
+        free = 10_000_000
+        move(20f, 15)
+        assertTrue("stopTrip" in engine.calls)
+        assertTrue(Problem.STORAGE_FULL in state.problems)
+        control.stop(); ended()
+        assertNotNull(trip().single().file)
+    }
+
+    @Test fun `trips are only kept if wanted and worth it`() {
+        settings.value = Settings(recordTrips = false)
+        drive(); move(20f, 30); control.stop(); ended()
+        assertFalse("startTrip" in engine.calls)
+        assertNull(state.finishedTrip)
+        settings.value = Settings()
+        drive(); move(2f, 10); control.stop(); ended()
+        assertEquals("20 m are no trip", 0, trip().size)
+        assertEquals(0, files.folder.list()!!.size)
+    }
+
+    @Test fun `without saved places neither trip nor recording has any`() {
+        settings.value = Settings(savePlaces = false)
+        drive(); move(20f, 30); control.stop(); ended()
+        val t = trip().single()
+        assertEquals(listOf(null, null, null, null), listOf(t.startLat, t.startLon, t.endLat, t.endLon))
+        assertEquals("recording without places", File(t.file!!).readText())
+        assertEquals(0, places)
+    }
+
+    @Test fun `the trip so far survives if the app is killed`() {
+        drive()
+        move(20f, 30)
+        steps.until("autosave") { runBlocking { db.trips().unfinished().single().toString().contains("distanceM") } }
+        // The process dies here: nothing is closed. The next start tidies up.
+        val next = TripStore(app, db, files, { _, _ -> null }, { _, _, _ -> true }, steps.millis)
+        runBlocking { next.tidy(90, true) }
+        val t = runBlocking { next.trips.first() }.single()
+        assertTrue("${t.totals.distanceM}", t.totals.distanceM in 400.0..620.0)
+        assertNotNull(t.file)
+    }
+
+    @Test fun `a warning from a picture sounds before anything else is done with it`() {
+        drive()
+        move(20f, 2)
+        steps.until("camera") { camera.isOpen }
+        engine.now = engine.now.copy(alert = Alert(AlertKind.CLOSING_IN, AlertLevel.CRITICAL, 5, 1))
+        camera.onFrame(testFrame())
+        assertEquals("without waiting for the next step", 1, speakers.last().played.size)
+        steps.run(20)
+        assertEquals("once", 1, speakers.last().played.size)
+    }
+
+    @Test fun `changed settings reach the engine during the drive`() {
+        drive()
+        settings.value = Settings(sensitivity = 1.3f)
+        steps.until("configured") { "configure:1.3" in engine.calls }
+    }
+
+    @Test fun `mounting is remembered for the same car only`() {
+        prepare = { pose = floatArrayOf(0.1f, 0f, 0f, 1.3f, 1f, 1f) }
+        drive()
+        assertFalse("restorePose" in engine.calls)
+        move(20f, 10) { copy(calibrated = true) }
+        control.stop(); ended()
+        drive()
+        steps.until("restored") { "restorePose" in engine.calls }
+        control.stop(); ended()
+        val other = runBlocking { CarStore(db.cars(), db.trips(), scope, "").run { save(CarProfile(name = "Other")).also { choose(it) } } }
+        steps.until("car chosen") { runBlocking { db.cars().active().first()!!.id == other } }
+        Thread.sleep(100)
+        drive()
+        move(20f, 1)
+        assertFalse("restorePose" in engine.calls)
+    }
+
+    @Test fun `losing the service saves the trip`() {
+        drive()
+        move(20f, 30)
+        control.serviceGone(service.get())
+        ended()
+        assertEquals(1, trip().size)
+    }
+
+    // Demo
+
+    @Test fun `the demo needs no permission and no service`() {
+        shadowOf(app).denyPermissions(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION)
+        control.startDemo()
+        steps.until("demo") { state.phase == DrivePhase.DEMO && demos.isNotEmpty() }
+        steps.run(600)
+        assertTrue(state.reading!!.demo)
+        assertEquals(1200.0, state.trip.distanceM, 30.0)
+        control.stop()
+        ended()
+        assertTrue(demos.single().closed)
+        val t = trip().single()
+        assertTrue(t.demo)
+        assertEquals(t.id, state.finishedTrip)
+        assertEquals(0, runBlocking { db.logbook().all() }.size)
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
+    @Test fun `a real drive replaces the demo, leaving the app ends it`() {
+        control.startDemo()
+        steps.until("demo") { state.phase == DrivePhase.DEMO && demos.isNotEmpty() }
+        control.start()
+        steps.until("starting") { state.phase == DrivePhase.STARTING }
+        assertTrue(demos.single().closed)
+        control.serviceRefused()
+        control.startDemo()
+        steps.until("demo") { state.phase == DrivePhase.DEMO && demos.size == 2 }
+        control.hidden()
+        ended()
+        assertEquals("a few seconds are not worth keeping", 0, trip().size)
+    }
+
+    @Test fun `leaving the app does not end a drive`() {
+        drive()
+        control.hidden()
+        move(20f, 5)
+        assertEquals(DrivePhase.DRIVING, state.phase)
+    }
+}

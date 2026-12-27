@@ -1,0 +1,422 @@
+#include "miles/engine.hpp"
+#include "miles/detector.hpp"
+#include "miles/log.hpp"
+#include "miles/picture.hpp"
+#include "miles/road.hpp"
+#include "miles/signs.hpp"
+#include "recorder.hpp"
+#include "state_math.hpp"
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <ctime>
+#include <deque>
+#include <mutex>
+#include <optional>
+
+namespace miles {
+namespace {
+
+constexpr int   kLongSide   = 1280;       ///< Pictures are reduced to about this size [px]
+constexpr float kStale      = 1.0f;       ///< Older results of the camera are not shown [s]
+constexpr float kReliableTo = 0.6f;       ///< Distances last measured longer ago are not reliable [s]
+constexpr float kLimitStale = 5.0f;       ///< A limit may have changed when the camera was off this long [s]
+constexpr double kSensorsLost = 3.0;      ///< Without any sensor for this long the own movement is unknown [s]
+constexpr size_t kMaxWaiting = 12000;     ///< Sensor samples while no picture comes: about a minute
+
+/// How much work is done per tier.
+struct Effort {
+    double interval;                      ///< Least time between two analysed pictures [s]
+    int    signs_every;                   ///< Signs in every n-th of them
+    float  crop_from;                     ///< Own speed from which the road far ahead gets a second look, negative = never [m/s]
+};
+constexpr Effort kEfforts[3] = {{0.19, 2, -1}, {0.045, 2, 8}, {0, 1, 0}};
+
+/// Clock of camera and sensors on Android; also runs while the phone sleeps.
+double clockNow() {
+    timespec t{};
+    clock_gettime(CLOCK_BOOTTIME, &t);
+    return static_cast<double>(t.tv_sec) + 1e-9 * static_cast<double>(t.tv_nsec);
+}
+
+bool speedKnown(const EgoMotion& e) { return std::isfinite(e.speed_sigma) && std::isfinite(e.speed); }
+
+/// Everything learned from one picture. Never changed once it is published.
+struct Seen {
+    Time       t = 0;
+    CameraPose pose;
+    LaneState  lanes;
+    std::vector<Track> tracks;            ///< Boxes in pixels of the original picture
+    uint32_t   lead_id = 0;
+    SpeedLimit limit;
+    Visibility view;
+    Performance perf;
+};
+
+using Sample = std::variant<InertialSample, GpsFix, PressureSample>;
+
+void push(MotionFilter& f, const Sample& s) {
+    if (const auto* i = std::get_if<InertialSample>(&s)) f.pushImu(i->t, i->accel, i->gyro);
+    else if (const auto* g = std::get_if<GpsFix>(&s)) f.pushGps(*g);
+    else if (const auto* p = std::get_if<PressureSample>(&s)) f.pushPressure(p->t, p->hpa);
+}
+
+} // namespace
+
+/**
+ * Locks: `vision` is held for a whole picture, so only start() may wait for it.
+ * All others are held for microseconds, and nobody takes a second one of them
+ * except evaluate(), which takes `sensors` or `result` while holding `reading`.
+ */
+struct Engine::Impl {
+    // Belongs to the vision thread.
+    std::mutex   vision;
+    Detector     detector;
+    SignReader   signs;
+    std::string  detector_path, sign_path;
+    bool         detector_ok = false, signs_ok = false;
+    LaneFinder   finder;
+    Calibrator   calibrator;
+    SightCheck   sight;
+    Tracker      tracker;
+    MotionFilter own;                     ///< Same input as `motion`; so the analysis never blocks the display
+    Image        image;
+    Intrinsics   cam;                     ///< Of the last picture
+    Time         last_picture = 0;
+    bool         has_picture = false;
+    long         analysed = 0;
+    SpeedLimit   limit;
+    std::deque<Time> recent;              ///< Analysed pictures of the last two seconds
+    float        latency = 0;
+
+    // Wishes that the vision thread fulfils before the next picture.
+    std::mutex   wishes;
+    std::optional<VehicleShape> wish_car;
+    std::optional<CameraPose>   wish_pose;
+    bool         wish_recalibrate = false;
+
+    std::mutex   sensors;
+    MotionFilter motion;
+    std::vector<Sample> waiting;          ///< For `own`
+    Time         last_sample = -1e18;
+
+    std::mutex   result;
+    std::shared_ptr<const Seen> seen;
+
+    std::mutex   reading;
+    Warner       warner;
+    LiveState    unread;                  ///< For evaluate() when nobody reads
+    Time         last_recorded = -1e18;
+    std::atomic<Time> last_state{-1e18};  ///< Time of the newest state given out
+    std::atomic<Time> last_reader{-1e18};
+
+    std::atomic<bool> started{false}, configured{false};
+    std::atomic<int>  tier{1};
+    Recorder     recorder;
+
+    void fulfil();
+    void forgetScene();
+    void add(const Sample& s, Time t);
+    void analyse(const Picture& p, double entered);
+    void publish(std::shared_ptr<const Seen> s) { const std::lock_guard<std::mutex> lock(result); seen.swap(s); }
+    std::shared_ptr<const Seen> latest() { const std::lock_guard<std::mutex> lock(result); return seen; }
+    bool hasData();
+    void compose(Time t, LiveState& out);
+    bool evaluate(Time t, LiveState& out);
+    void keepRecording(Time t);
+};
+
+// ---- vision thread
+
+void Engine::Impl::fulfil() {
+    std::optional<VehicleShape> car;
+    std::optional<CameraPose>   pose;
+    bool again;
+    {
+        const std::lock_guard<std::mutex> lock(wishes);
+        car.swap(wish_car);
+        pose.swap(wish_pose);
+        again = wish_recalibrate;
+        wish_recalibrate = false;
+    }
+    if (car) tracker.setOwnCar(*car);
+    if (again) { calibrator.reset(); forgetScene(); }
+    if (pose) calibrator.restore(*pose);
+}
+
+/// Nothing in sight has to do with what was there before.
+void Engine::Impl::forgetScene() {
+    finder.reset();
+    tracker.reset();
+    sight.reset();
+}
+
+void Engine::picture(const Picture& p) {
+    Impl& e = *impl_;
+    const double entered = clockNow();
+    const std::lock_guard<std::mutex> hold(e.vision);
+    if (!e.started || !std::isfinite(p.t) || !(p.cam.fx > 0) || !(p.cam.fy > 0)) return;
+    if (e.has_picture && p.t < e.last_picture - 5) {       // the last time was wrong, or the clock was set back
+        e.forgetScene();
+        e.has_picture = false;
+    }
+    // The first condition also drops repeated pictures. 5 ms: camera times are not exact.
+    if (e.has_picture && (p.t <= e.last_picture || p.t < e.last_picture + kEfforts[e.tier].interval - 0.005)) return;
+    if (!convert(p, kLongSide, e.image)) { logError("picture: description makes no sense"); return; }
+    e.analyse(p, entered);
+    e.keepRecording(p.t);
+}
+
+void Engine::Impl::analyse(const Picture& p, double entered) {
+    const double begin = clockNow();
+    fulfil();
+    std::vector<Sample> samples;
+    {
+        const std::lock_guard<std::mutex> lock(sensors);
+        samples.swap(waiting);
+    }
+    for (const Sample& s : samples) push(own, s);
+    // Another camera or orientation: the old pose means nothing for it.
+    if (cam.width > 0 && (cam.width != image.cam.width || cam.height != image.cam.height || std::fabs(cam.fx / image.cam.fx - 1) > 0.05f)) {
+        calibrator.reset();
+        forgetScene();
+    }
+    cam = image.cam;
+    last_picture = p.t;
+    has_picture = true;
+
+    const Effort& effort = kEfforts[tier];
+    const EgoMotion ego = own.at(p.t);
+    auto s = std::make_shared<Seen>();
+    s->t = p.t;
+    s->view = sight.update(image, ego);
+    s->lanes = finder.update(image, calibrator.pose(), ego);
+    calibrator.update(image, finder, s->lanes, ego, own);
+    s->pose = calibrator.pose();
+
+    std::vector<Detection> detections;
+    if (detector_ok) {
+        const float speed = speedKnown(ego) ? std::max(0.0f, ego.speed) : kInf;
+        const bool  crop = effort.crop_from >= 0 && speed >= effort.crop_from;
+        detections = detector.run(image, crop ? Detector::roadCrop(image.cam, s->pose, s->lanes.curvature) : Box());
+    }
+    tracker.update(p.t, image.cam, s->pose, ego, s->lanes, detections);
+    s->tracks = tracker.tracks(p.t);
+    s->lead_id = tracker.leadId();
+    if (signs_ok && analysed % effort.signs_every == 0) limit = signs.update(image, ego, s->pose);
+    ++analysed;
+    s->limit = limit;
+    // Without the detector we are blind for road users, however clear the picture is.
+    if (!detector_ok) s->view = {Sight::BLIND, SightReason::NONE};
+
+    const float k = p.cam.fx / image.cam.fx;
+    for (Track& o : s->tracks)
+        for (float* v : {&o.box.x0, &o.box.y0, &o.box.x1, &o.box.y1}) *v = (*v + 0.5f) * k - 0.5f;
+
+    recent.push_back(p.t);
+    while (recent.size() > 2 && recent.front() < p.t - 2) recent.pop_front();
+    if (recent.size() > 1 && recent.back() > recent.front())
+        s->perf.vision_fps = static_cast<float>(static_cast<double>(recent.size() - 1) / (recent.back() - recent.front()));
+    // Recorded drives have their own clock; then only the analysis counts.
+    const double end = clockNow(), delay = entered - p.t;
+    const float  ms = static_cast<float>(1000 * (delay >= 0 && delay < 1 ? end - p.t : end - begin));
+    latency = analysed == 1 ? ms : latency + 0.2f * (ms - latency);
+    s->perf.latency_ms = latency;
+    s->perf.tier = tier;
+    publish(std::move(s));
+}
+
+// ---- sensors
+
+void Engine::Impl::add(const Sample& s, Time t) {
+    if (!std::isfinite(t)) return;
+    {
+        const std::lock_guard<std::mutex> lock(sensors);
+        push(motion, s);
+        last_sample = std::max(last_sample, t);
+        // While the camera is off the oldest samples are the least useful.
+        if (waiting.size() >= kMaxWaiting) waiting.erase(waiting.begin(), waiting.begin() + kMaxWaiting / 4);
+        waiting.push_back(s);
+    }
+    std::visit([this](const auto& v) { recorder.add(v); }, s);
+}
+
+void Engine::imu(Time t, const Vec3& accel, const Vec3& gyro) {
+    impl_->add(InertialSample{t, accel, gyro}, t);
+    impl_->keepRecording(t);
+}
+void Engine::gps(const GpsFix& fix) { impl_->add(fix, fix.t); }
+void Engine::pressure(Time t, float hpa) { impl_->add(PressureSample{t, hpa}, t); }
+
+// ---- display
+
+bool Engine::Impl::hasData() {
+    {
+        const std::lock_guard<std::mutex> lock(sensors);
+        if (last_sample > -1e17) return true;
+    }
+    return latest() != nullptr;
+}
+
+/// The latest results, moved on to the time `t`.
+void Engine::Impl::compose(Time t, LiveState& out) {
+    out.t = t;
+    out.demo = false;
+    {
+        const std::lock_guard<std::mutex> lock(sensors);
+        out.ego = motion.at(t);
+        if (t > last_sample + kSensorsLost) {
+            out.ego.speed_sigma = kInf;
+            out.ego.gps_ok = out.ego.slope_valid = false;
+        }
+    }
+    const std::shared_ptr<const Seen> s = latest();
+    const float age = s ? static_cast<float>(std::clamp(t - s->t, -0.2, 1e6)) : kInf;
+    const float speed = speedKnown(out.ego) ? out.ego.speed : 0;
+    out.lead_id = 0;
+    out.headway = kInf;
+    out.alert = Alert();
+    out.pose = s ? s->pose : CameraPose();
+    out.perf = s ? s->perf : Performance();
+    out.perf.tier = tier;
+    out.limit = age < kLimitStale ? s->limit : SpeedLimit();
+    if (out.limit.kmh != 0) out.limit.distance += speed * age;
+    if (!(age < kStale)) {                // no picture for a while: say so, show nothing old
+        out.view = {Sight::BLIND, SightReason::NONE};
+        out.lanes = LaneState();
+        out.tracks.clear();
+        out.perf.vision_fps = 0;
+        return;
+    }
+    out.view = s->view;
+    out.lanes = s->lanes;
+    advance(out.lanes, speed, std::isfinite(out.ego.yaw_rate) ? out.ego.yaw_rate : 0, age);
+    out.tracks = s->tracks;
+    for (Track& o : out.tracks) {
+        advance(o, age);
+        o.reliable = o.reliable && o.unseen < kReliableTo;
+        if (o.id == s->lead_id) out.lead_id = o.id;
+    }
+    std::stable_sort(out.tracks.begin(), out.tracks.end(), [](const Track& a, const Track& b) { return a.x < b.x; });
+    const Track* lead = out.lead();
+    if (lead && speed > 1) out.headway = std::max(0.0f, lead->x) / speed;
+}
+
+/// The caller holds `reading`.
+bool Engine::Impl::evaluate(Time t, LiveState& out) {
+    // Two screens may ask slightly out of order: time never runs backwards for
+    // them. A large step means that the clock itself was changed.
+    const Time last = last_state;
+    if (t < last && t > last - 1) t = last;
+    if (!started || !hasData()) return false;
+    last_state = t;
+    compose(t, out);
+    warner.update(out);
+    // The trip file keeps ten states per second; every alert lasts longer than that.
+    if (recorder.running() && (t >= last_recorded + 0.09 || t < last_recorded)) {
+        last_recorded = t;
+        recorder.add(out);
+    }
+    return true;
+}
+
+bool Engine::stateAt(Time t, LiveState& out) {
+    if (!std::isfinite(t)) return false;
+    const std::lock_guard<std::mutex> lock(impl_->reading);
+    impl_->last_reader = t;
+    return impl_->evaluate(t, out);
+}
+
+/// The trip goes on when no screen asks for states, for example behind another app.
+void Engine::Impl::keepRecording(Time t) {
+    if (!recorder.running() || t < last_reader + 0.3 || t < last_state + 0.1) return;
+    const std::lock_guard<std::mutex> lock(reading);
+    evaluate(t, unread);
+}
+
+// ---- control
+
+Engine::Engine() : impl_(std::make_unique<Impl>()) {}
+Engine::~Engine() = default;
+
+bool Engine::start(const EngineConfig& config) {
+    Impl& e = *impl_;
+    const std::lock_guard<std::mutex> hold(e.vision);
+    const int threads = std::clamp(config.threads, 1, 8);
+    if (!e.detector_ok || config.detector_model != e.detector_path) {
+        e.detector_ok = !config.detector_model.empty() && e.detector.load(config.detector_model, threads);
+        e.detector_path = config.detector_model;
+        if (!e.detector_ok) logError("engine: no detector, road users stay unknown");
+    }
+    if (!e.signs_ok || config.sign_model != e.sign_path) {
+        e.signs_ok = !config.sign_model.empty() && e.signs.load(config.sign_model, threads);
+        e.sign_path = config.sign_model;
+    }
+    if (!e.configured) {
+        e.tracker.setOwnCar(config.car);
+        const std::lock_guard<std::mutex> lock(e.reading);
+        e.warner.configure(config.warnings);
+    }
+    if (e.started) {                      // another trip with the same engine
+        const CameraPose pose = e.calibrator.pose();
+        e.calibrator.reset();
+        if (pose.valid) e.calibrator.restore(pose);
+        e.forgetScene();
+        e.signs.reset();
+        e.limit = SpeedLimit();
+        e.own.reset();
+        e.recent.clear();
+        e.has_picture = false;
+        e.analysed = 0;
+        e.publish(nullptr);
+        {
+            const std::lock_guard<std::mutex> lock(e.sensors);
+            e.motion.reset();
+            e.waiting.clear();
+            e.last_sample = -1e18;
+        }
+        const std::lock_guard<std::mutex> lock(e.reading);
+        e.warner.reset();
+        e.last_state = e.last_reader = -1e18;
+    }
+    e.started = true;
+    return e.detector_ok && (e.signs_ok || config.sign_model.empty());
+}
+
+void Engine::configure(const VehicleShape& car, const WarningSettings& warnings) {
+    impl_->configured = true;
+    {
+        const std::lock_guard<std::mutex> lock(impl_->wishes);
+        impl_->wish_car = car;
+    }
+    const std::lock_guard<std::mutex> lock(impl_->reading);
+    impl_->warner.configure(warnings);
+}
+
+void Engine::setTier(int tier) { impl_->tier = std::clamp(tier, 0, 2); }
+
+CameraPose Engine::pose() const {
+    {
+        const std::lock_guard<std::mutex> lock(impl_->wishes);
+        if (impl_->wish_pose) return *impl_->wish_pose;
+        if (impl_->wish_recalibrate) return CameraPose();
+    }
+    const std::shared_ptr<const Seen> s = impl_->latest();
+    return s ? s->pose : CameraPose();
+}
+
+void Engine::restorePose(const CameraPose& p) {
+    const std::lock_guard<std::mutex> lock(impl_->wishes);
+    impl_->wish_pose = p;
+}
+
+void Engine::recalibrate() {
+    const std::lock_guard<std::mutex> lock(impl_->wishes);
+    impl_->wish_recalibrate = true;
+    impl_->wish_pose.reset();
+}
+
+bool Engine::startTrip(const std::string& path, const std::string& info_json) { return impl_->recorder.start(path, info_json); }
+bool Engine::stopTrip() { return impl_->recorder.stop(); }
+
+} // namespace miles

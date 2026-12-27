@@ -14,6 +14,12 @@ import numpy as np
 
 CLOSING_IN, TOO_CLOSE, PERSON_AHEAD = 1, 2, 3
 
+# The radar distances of the data set do not start at the front bumper. Checked with six
+# standing cars of known width and with their number plates (305 mm) at 4 to 9 m: the radar
+# reads 0.6 to 1.0 m, on average 0.8 m, more than lens to rear bumper, without a trend over
+# the distance. drive_test gets 1.7 m from lens to front bumper. Gap = radar - 0.8 - 1.7.
+RADAR_TO_GAP = 2.5
+
 
 def read(path):
     a = np.genfromtxt(path, delimiter=',', names=True, dtype=float, usecols=None, invalid_raise=False)
@@ -39,7 +45,7 @@ def radar_lead(radar, t, speed, curvature):
     x, v = np.full(n, np.nan), np.full(n, np.nan)
     if radar is None:
         return x, v
-    lane = 0.5*np.interp(radar['t'], t, curvature)*radar['ahead']**2
+    lane = 0.5*np.interp(radar['t'], t, curvature)*(radar['ahead']+RADAR_TO_GAP)**2
     own = np.interp(radar['t'], t, speed)
     moving = own+radar['relative_speed'] > 1.5
     seen_moving, start, ok = {}, {}, np.zeros(len(radar), bool)
@@ -104,6 +110,8 @@ def main():
                 slope_err += list(100*(m-g[:len(m)])[good])
         rp = d+'/truth_radar.csv'
         radar = read(rp) if os.path.exists(rp) else None
+        if radar is not None:
+            radar['ahead'] -= RADAR_TO_GAP
         rx, rv = radar_lead(radar, t, true_v, r['curvature'])
         have, sure = r['lead'] > 0, (r['lead'] > 0) & (r['lead_reliable'] > 0)
         for b in bins:
@@ -133,7 +141,7 @@ def main():
             k = int(kinds[i])
             w = slice(max(0, i-10), i+40)
             real = {CLOSING_IN: np.nanmin(np.where(np.isfinite(rx[w]), ttc[w], np.inf)) < 5.0,
-                    TOO_CLOSE: np.nanmin(np.append(rx[w]/np.maximum(true_v[w], 1), 99)) < 1.3}.get(k)
+                    TOO_CLOSE: np.nanmin(np.append(rx[w]/np.maximum(true_v[w], 1), 99)) < 1.0}.get(k)
             alarms.append((name, round(t[i]-t[0], 1), k, int(r['level'][i]), real))
         danger = (ttc < 2.4) & (rx < 60) & (true_v > 5)
         i = 0

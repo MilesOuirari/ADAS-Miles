@@ -1,0 +1,100 @@
+package com.adasmiles.drive.heat
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HeatGuardTest {
+    private class Run(start: Int = 1) {
+        val guard = HeatGuard(start)
+        var t = 1000.0
+        fun hold(h: Heat, seconds: Int, saving: Boolean = false): HeatPlan { repeat(seconds) { t += 1; guard.update(t, h, saving) }; return guard.plan }
+    }
+
+    private val cool = Heat(status = 0, headroom = 0.5f, batteryC = 30f, latencyMs = 40f)
+
+    @Test fun `a cool phone gets full power after a minute`() {
+        val r = Run()
+        assertEquals(1, r.hold(cool, 59).tier)
+        assertEquals(2, r.hold(cool, 3).tier)
+    }
+
+    @Test fun `every source of heat lowers the tier at once`() {
+        for ((heat, tier) in listOf(
+            cool.copy(status = 1) to 1, cool.copy(status = 2) to 0,
+            cool.copy(headroom = 0.87f) to 1, cool.copy(headroom = 0.96f) to 0,
+            cool.copy(batteryC = 43f) to 1, cool.copy(batteryC = 47f) to 0,
+        )) {
+            val r = Run(2)
+            assertEquals("$heat", tier, r.hold(heat, 1).tier)
+            assertTrue(r.guard.plan.camera)
+        }
+    }
+
+    @Test fun `severe heat rests the camera and only real cooling wakes it`() {
+        val r = Run(2)
+        assertEquals(HeatPlan(0, camera = false), r.hold(cool.copy(status = 3), 1))
+        assertFalse("still moderate: may come back only after a long rest", r.hold(cool.copy(status = 2), 100).camera)
+        assertTrue(r.hold(cool.copy(status = 2), 30).camera)
+        assertEquals("not straight to full power", 0, r.guard.plan.tier)
+        for (status in 4..6) assertFalse("$status", Run().hold(Heat(status = status), 1).camera)
+        assertFalse("battery alone, for Android 8 and 9", Run().hold(Heat(batteryC = 51f), 1).camera)
+    }
+
+    @Test fun `no swinging around a threshold`() {
+        val r = Run(2)
+        r.hold(cool.copy(batteryC = 42.2f), 1)
+        var changes = 0
+        var last = r.guard.plan.tier
+        repeat(1800) {
+            r.hold(cool.copy(batteryC = if (it % 40 < 20) 41.6f else 42.3f), 1)
+            if (r.guard.plan.tier != last) { changes++; last = r.guard.plan.tier }
+        }
+        assertEquals(0, changes)
+        assertEquals(2, r.hold(cool.copy(batteryC = 39.5f), 61).tier)
+    }
+
+    @Test fun `a slow phone steps down and tries again more and more rarely`() {
+        val r = Run(2)
+        var downs = 0
+        val tries = mutableListOf<Double>()
+        var last = 2
+        repeat(7200) {
+            // Too slow for full power, fine one step below.
+            r.hold(cool.copy(latencyMs = if (r.guard.plan.tier == 2) 170f else 80f), 1)
+            val now = r.guard.plan.tier
+            if (now < last) downs++
+            if (now > last) tries += r.t
+            last = now
+        }
+        assertTrue("tried $tries", tries.size in 3..8)
+        assertEquals(downs, tries.size + 1)
+        val gaps = tries.zipWithNext { a, b -> b - a }
+        assertTrue("$gaps", gaps.zipWithNext().all { (a, b) -> b >= a })
+        assertTrue(r.guard.plan.camera)
+    }
+
+    @Test fun `short slow moments do not matter`() {
+        val r = Run(2)
+        repeat(100) { r.hold(cool.copy(latencyMs = 300f), 3); r.hold(cool, 2) }
+        assertEquals(2, r.guard.plan.tier)
+    }
+
+    @Test fun `slowness never switches the camera off`() {
+        val r = Run(0)
+        assertEquals(HeatPlan(0, true), r.hold(cool.copy(latencyMs = 900f, status = 2), 600))
+    }
+
+    @Test fun `saving power means the lowest tier`() {
+        val r = Run(2)
+        assertEquals(HeatPlan(0, true), r.hold(cool, 200, saving = true))
+        assertEquals(1, r.hold(cool, 62).tier)
+    }
+
+    @Test fun `phones that tell nothing work normally`() {
+        val r = Run()
+        assertEquals(HeatPlan(2, true), r.hold(Heat(), 61))
+        assertEquals("broken values are ignored", HeatPlan(2, true), r.hold(Heat(headroom = Float.NaN, batteryC = 2000f, latencyMs = Float.NaN), 60))
+    }
+}
