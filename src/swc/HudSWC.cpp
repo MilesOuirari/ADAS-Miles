@@ -1,7 +1,6 @@
 #include "swc/HudSWC.hpp"
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 
 namespace adas {
 
@@ -11,7 +10,8 @@ namespace {
 
 constexpr float32 kMinShowTime    = 0.6f;    ///< A message stays at least this long [s]
 constexpr float32 kConfirmTime    = 0.3f;    ///< A new one must be wanted this long [s]
-constexpr float32 kDetailPeriod   = 0.25f;   ///< Numbers in the text change at most this often [s]
+constexpr float32 kDetailPeriod   = 0.25f;   ///< Numbers and details change at most this often [s] ...
+constexpr float32 kAlertPeriod    = 0.1f;    ///< ... and during an alert [s]
 constexpr float32 kWarningDecel   = 3.2f;    ///< Required deceleration that calls for a warning [m/s²]
 constexpr float32 kStandingSpeed  = 0.3f;    ///< [m/s]
 constexpr float32 kMaxLeadGap     = 150.0f;  ///< [m]
@@ -59,6 +59,7 @@ void HudSWC::onStep(float dt) {
     const float32 v = ego.speed_kph / 3.6f;
 
     assess();
+    const boolean new_lead = updateNumbers(cfg.run_id != run_id_, dt);
 
     const Message wanted = compose();
     if (cfg.run_id != run_id_) {
@@ -66,13 +67,13 @@ void HudSWC::onStep(float dt) {
         shown_       = wanted;
         shown_time_  = pending_time_ = detail_time_ = 0.0f;
     } else {
-        debounce(wanted, dt);
+        debounce(wanted, new_lead, dt);
     }
 
     HudState out;
     out.state         = shown_.state;
     out.headline      = shown_.headline;
-    out.detail        = shown_.detail;
+    out.detail        = fillIn(shown_.detail);
     out.set_speed_kph = cfg.speed_limit;
     if (lead_.found) {
         const float32 closing = v - lead_.speed;
@@ -81,6 +82,8 @@ void HudSWC::onStep(float dt) {
         out.lead_speed_kph = lead_.speed * 3.6f;
         out.time_gap       = v > 0.5f ? lead_.gap / v : 0.0f;
         out.ttc            = closing > 0.3f ? std::min(lead_.gap / closing, kNoTtc) : kNoTtc;
+        out.gap_metres     = gap_metres_;
+        out.gap_tenths     = gap_tenths_;
     }
     port_hud_state.write(out);
 }
@@ -102,8 +105,8 @@ void HudSWC::assess() {
         }
     }
 
-    lead_   = {};
     threat_ = {};
+    Lead along, across;
     for (size_t i = 0; i < std::min(objects.count, kMaxObjects); ++i) {
         const Track   t   = makeTrack(objects.objects[i]);
         const float32 gap = t.rear() - (ego.world_y + kHalfEgoLength);
@@ -120,10 +123,54 @@ void HudSWC::assess() {
             if (v < 3.0f) relevant = { 0.0f, 3.0f };
         }
         if ((mask & windowMask(relevant.from, relevant.to)) == 0) continue;
-        if (!lead_.found || gap < lead_.gap) {
-            lead_ = { true, t.id, t.class_id, std::max(gap, 0.0f), t.v, t.a };
+        Lead& nearest = t.crossing ? across : along;
+        if (!nearest.found || gap < nearest.gap) {
+            nearest = { true, t.id, t.class_id, std::max(gap, 0.0f), t.v, t.a };
         }
     }
+    lead_ = across.found && brakingForCrossing() && (!along.found || across.gap < along.gap) ? across : along;
+}
+
+boolean HudSWC::brakingForCrossing() const {
+    const auto& trajectory = port_best_trajectory.read();
+    if (trajectory.maneuver == Maneuver::EMERGENCY_BRAKE || threat_.decel > kWarningDecel) return true;
+    switch (reasonFromText(trajectory.description)) {
+        case DriveReason::CROSSWALK:
+        case DriveReason::PEDESTRIAN:
+        case DriveReason::CROSSING_TRAFFIC: return true;
+        default:                            return false;
+    }
+}
+
+/// Rounds the distance and time to the lead for display. A small hysteresis
+/// keeps the last digit from flickering.
+boolean HudSWC::updateNumbers(boolean new_run, float32 dt) {
+    if (!lead_.found) return false;
+    const boolean new_lead = new_run || lead_.id != number_id_;
+    number_id_    = lead_.id;
+    number_time_ += dt;
+    if (!new_lead && number_time_ < (isUrgent(shown_.state) ? kAlertPeriod : kDetailPeriod)) return false;
+
+    const auto steady = [new_lead](int& shown, float32 value) {
+        if (new_lead || std::abs(value - static_cast<float32>(shown)) > 0.6f) shown = static_cast<int>(std::lround(value));
+    };
+    const float32 v = port_ego_state.read().speed_kph / 3.6f;
+    steady(gap_metres_, lead_.gap);
+    steady(gap_tenths_, 10.0f * lead_.gap / std::max(v, 0.5f));
+    number_time_ = 0.0f;
+    return new_lead;
+}
+
+/// In Message::detail '#' stands for the distance to the lead and '@' for the time
+/// gap. Filled in on publishing, the text and the numbers beside it always agree.
+std::string HudSWC::fillIn(const std::string& detail) const {
+    std::string text;
+    for (const char c : detail) {
+        if      (c == '#') text += metres(static_cast<float32>(gap_metres_));
+        else if (c == '@') text += std::to_string(gap_tenths_ / 10) + "." + std::to_string(gap_tenths_ % 10) + " s";
+        else                     text += c;
+    }
+    return text;
 }
 
 float32 HudSWC::distanceToStopLine() const {
@@ -171,7 +218,7 @@ HudSWC::Message HudSWC::compose() const {
     }
     if (threat_.decel > kWarningDecel) {
         return { AdasState::AEB_WARNING, "Collision warning",
-                 (pedestrian ? "Pedestrian " : "Vehicle ") + metres(lead_.gap) + " ahead" };
+                 pedestrian ? "Pedestrian # ahead" : lead_.found ? "Vehicle # ahead" : "Vehicle ahead" };
     }
     if (trajectory.maneuver == Maneuver::LANE_CHANGE_LEFT) {
         return { AdasState::LANE_CHANGE_LEFT, "Changing lane left", trajectory.description };
@@ -212,7 +259,7 @@ HudSWC::Message HudSWC::compose() const {
     const float32 v = ego.speed_kph / 3.6f;
     if (lead_.found && !pedestrian && lead_.gap < std::max(10.0f, 2.5f * v)) return composeFollow();
     return { AdasState::CRUISE, "Cruising",
-             lead_.found ? "Next vehicle " + metres(lead_.gap) + " ahead" : "Road is clear" };
+             lead_.found ? "Next vehicle # ahead" : "Road is clear" };
 }
 
 HudSWC::Message HudSWC::composeStop(DriveReason reason) const {
@@ -222,9 +269,8 @@ HudSWC::Message HudSWC::composeStop(DriveReason reason) const {
     switch (reason) {
         case DriveReason::RED_LIGHT:
         case DriveReason::YELLOW_LIGHT:
-            m.headline = standing ? "Waiting at red light"
-                       : reason == DriveReason::RED_LIGHT ? "Stopping for red light"
-                                                          : "Stopping for yellow light";
+            m.headline = reason == DriveReason::RED_LIGHT ? (standing ? "Waiting at red light"     : "Stopping for red light")
+                                                          : (standing ? "Waiting at traffic light" : "Stopping for yellow light");
             m.detail   = standing ? "Continues on green" : metres(distanceToStopLine()) + " to stop line";
             break;
         case DriveReason::JUNCTION_BLOCKED:
@@ -243,7 +289,7 @@ HudSWC::Message HudSWC::composeStop(DriveReason reason) const {
             break;
         default:
             m.headline = "Yielding to pedestrian";
-            m.detail   = lead_.found ? "Pedestrian " + metres(lead_.gap) + " ahead" : "Pedestrian on the road";
+            m.detail   = lead_.found ? "Pedestrian # ahead" : "Pedestrian on the road";
             break;
     }
     return m;
@@ -256,26 +302,24 @@ HudSWC::Message HudSWC::composeFollow() const {
     if (!lead_.found) return { AdasState::FOLLOWING, "Following", "Vehicle far ahead" };
 
     if (v < kStandingSpeed && lead_.speed < 1.0f && !pulling_off) {
-        return { AdasState::STOPPING, "Waiting in traffic", metres(lead_.gap) + " to " + nameOf(lead_.class_id) + " ahead" };
+        return { AdasState::STOPPING, "Waiting in traffic", std::string("# to ") + nameOf(lead_.class_id) + " ahead" };
     }
     if (lead_.speed < 1.0f && !pulling_off && trajectory.target_speed < 0.6f * v) {
-        return { AdasState::STOPPING, "Stopping in traffic", metres(lead_.gap) + " to " + nameOf(lead_.class_id) + " ahead" };
+        return { AdasState::STOPPING, "Stopping in traffic", std::string("# to ") + nameOf(lead_.class_id) + " ahead" };
     }
-    char text[48];
-    std::snprintf(text, sizeof(text), " · %.1f s behind %s",
-                  static_cast<float64>(lead_.gap / std::max(v, 1.0f)), nameOf(lead_.class_id));
-    return { AdasState::FOLLOWING, "Following", metres(lead_.gap) + (v > 3.0f ? text : " to vehicle ahead") };
+    return { AdasState::FOLLOWING, "Following",
+             v > 3.0f ? std::string("# · @ behind ") + nameOf(lead_.class_id) : "# to vehicle ahead" };
 }
 
 /// Keeps the display calm. Warnings are exempt when they appear, not when they go.
-void HudSWC::debounce(const Message& wanted, float32 dt) {
+void HudSWC::debounce(const Message& wanted, boolean new_lead, float32 dt) {
     shown_time_  += dt;
     detail_time_ += dt;
 
     const boolean same = wanted.state == shown_.state && wanted.headline == shown_.headline;
     if (same) {
         pending_time_ = 0.0f;
-        if (detail_time_ >= kDetailPeriod && wanted.detail != shown_.detail) {
+        if ((new_lead || detail_time_ >= kDetailPeriod) && wanted.detail != shown_.detail) {
             shown_.detail = wanted.detail;
             detail_time_  = 0.0f;
         }

@@ -17,6 +17,9 @@ struct GLFWwindow;
 
 namespace adas {
 
+constexpr int kMinWindowWidth  = 640;    ///< Smaller windows have no room for the instruments [px]
+constexpr int kMinWindowHeight = 480;
+
 struct AppOptions {
     int         scenario = 0;          ///< Index of the first scenario, 0-based
     bool        hold     = false;      ///< Stay on the scenario instead of cycling

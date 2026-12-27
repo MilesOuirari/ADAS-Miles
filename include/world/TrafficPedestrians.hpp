@@ -72,7 +72,7 @@ public:
             o = {};
             o.id = p.id;          o.class_id = ObjectClass::PEDESTRIAN;   o.variant = p.variant;
             o.s = p.s;            o.d = p.d;
-            o.y = p.s - ego_s;    o.x = p.d - ego_d;
+            o.y = o.s - ego_s;    o.x = p.d - ego_d;
             o.length = kLength;   o.width = kWidth;                       o.height = p.height;
             o.yaw = p.heading;
             o.speed = p.v_s;      o.lateral_speed = p.v_d;                o.accel = p.a_s;
@@ -102,7 +102,8 @@ private:
         uint32   variant = 0;
         float32  height  = 1.75f;
         Activity activity = Activity::STROLL;
-        float32  s = 0.0f, d = 0.0f, heading = 0.0f;
+        float64  s = 0.0;                              ///< In single precision small steps vanish after some 20 km
+        float32  d = 0.0f, heading = 0.0f;
         float32  speed = 0.0f, walking_speed = 1.4f;
         float32  target_speed = 0.0f;
         float32  goal_s = 0.0f, goal_d = 0.0f;         ///< TO_KERB, CROSS: where to end up
@@ -242,7 +243,8 @@ private:
     // ─── Individual behaviour ──────────────────────────────────────────
 
     void decide(Person& p, const Route& route, const std::vector<Body>& bodies) {
-        const float32 left = std::hypot(p.goal_s - p.s, p.goal_d - p.d);
+        const float32 offset = static_cast<float32>(std::fabs(p.goal_s - p.s));
+        const float32 left   = std::hypot(offset, p.goal_d - p.d);
         p.target_speed = p.walking_speed;
         p.aim_s        = p.goal_s;
         p.aim_d        = p.goal_d;
@@ -255,9 +257,9 @@ private:
                 break;
             case Activity::TO_KERB:
                 // Along the pavement first, then straight to the kerb: others are waiting left and right.
-                if (std::fabs(p.goal_s - p.s) > 0.08f && std::fabs(p.d) > kInnerTrack - 0.2f) {
+                if (offset > 0.08f && std::fabs(p.d) > kInnerTrack - 0.2f) {
                     p.aim_d        = p.d;
-                    p.target_speed = std::min(p.walking_speed, 0.05f + 2.0f * std::fabs(p.goal_s - p.s));
+                    p.target_speed = std::min(p.walking_speed, 0.05f + 2.0f * offset);
                 } else {
                     p.target_speed = std::min(p.walking_speed, 0.05f + 2.0f * left);
                 }
@@ -313,6 +315,8 @@ private:
         };
         for (const Person& o : people_) {
             if (o.id == p.id || std::fabs(o.s - p.s) > 2.0f || !ahead(p, o)) continue;
+            // Everybody has a place of their own at a crossing: whoever waits there is passed by.
+            if (p.activity == Activity::CROSS && o.activity == Activity::WAIT) continue;
             // If both are in each other's way, the one who came first goes first.
             if (!ahead(o, p) || o.id < p.id) return true;
         }
@@ -375,13 +379,16 @@ private:
     void maybeJoinWaiting(Person& p, const Route& route) {
         if (p.direction < 0) return;
         for (const Zebra& z : route.zebras()) {
-            if (p.zebra_s == z.s || p.s < slotS(z, 0) - 1.0f || p.s > z.s) continue;
+            // Before the waiting group is there, it is unknown which places are free.
+            if (!z.populated || p.zebra_s == z.s || p.s < slotS(z, 0) - 1.0f || p.s > z.s) continue;
             p.zebra_s = z.s;                                   // decides only once per crossing
             if (z.phase != Zebra::Phase::IDLE || !rng_.chance(0.6f)) return;
             for (int slot = 0; slot < kSlots; ++slot) {
                 const float32 s = slotS(z, slot);
                 const boolean taken = std::any_of(people_.begin(), people_.end(), [&](const Person& o) {
-                    return o.id != p.id && o.activity != Activity::STROLL && std::fabs(o.s - s) < 0.5f;   // either side
+                    // On either side: they would meet halfway. Places people are heading for count too.
+                    const float32 place = o.activity == Activity::TO_KERB ? o.goal_s : o.s;
+                    return o.id != p.id && o.activity != Activity::STROLL && std::fabs(place - s) < 0.5f;
                 });
                 if (taken || s < p.s) continue;
                 p.activity = Activity::TO_KERB;

@@ -1,5 +1,7 @@
 #include "swc/ScenarioSWC.hpp"
 
+#include <algorithm>
+
 namespace adas {
 
 ScenarioSWC::ScenarioSWC()
@@ -18,13 +20,13 @@ bool ScenarioSWC::onConfigure() {
 
 void ScenarioSWC::onStep(float dt) {
     elapsed_ += dt;
-    if (auto_cycle_ && elapsed_ > scenarios_[current_].duration) nextScenario();
+    if (auto_cycle_ && elapsed_ > ends_at_) nextScenario();
 
     ScenarioConfig cfg = scenarios_[current_];
-    cfg.run_id  = run_id_;
-    cfg.seed    = seed_ + run_id_ - 1;   // every run differs, the whole session is reproducible
-    cfg.elapsed = elapsed_;
-    if (!auto_cycle_) cfg.duration = 0.0f;
+    cfg.run_id   = run_id_;
+    cfg.seed     = seed_ + run_id_ - 1;   // every run differs, the whole session is reproducible
+    cfg.elapsed  = elapsed_;
+    cfg.duration = auto_cycle_ ? ends_at_ : 0.0f;
     port_scenario_config.write(cfg);
 }
 
@@ -35,6 +37,7 @@ void ScenarioSWC::onShutdown() {}
 void ScenarioSWC::start(int idx) {
     current_ = idx;
     elapsed_ = 0.0f;
+    ends_at_ = scenarios_[current_].duration;
     ++run_id_;
     log_.info("Scenario " + std::to_string(idx + 1) + "/" + std::to_string(scenarioCount()) +
               ": " + scenarios_[current_].name);
@@ -50,6 +53,8 @@ void ScenarioSWC::setScenario(int idx) {
 }
 
 void ScenarioSWC::setAutoCycle(boolean on) {
+    constexpr float32 kNotice = 10.0f;   // [s] a scenario that was held for long does not vanish at once
+    if (on && !auto_cycle_) ends_at_ = std::max(ends_at_, elapsed_ + kNotice);
     auto_cycle_ = on;
     log_.info(std::string("Auto-cycle ") + (on ? "on" : "off"));
 }

@@ -7,8 +7,9 @@
  *        E2E-protected control path.
  *
  * Commands that fail the CRC/counter check are never executed. If no valid
- * command arrives for kMaxMissedCommands cycles the vehicle stops using the
- * planner altogether and brakes to a standstill in its lane (safe stop).
+ * command arrives for kMaxMissedCommands cycles the vehicle brakes to a
+ * standstill without steering any further (safe stop). Until it stands, all it
+ * accepts from the planner is a request to brake harder.
  */
 
 #include "core/ComponentBase.hpp"
@@ -50,6 +51,7 @@ private:
     E2EChecker     e2e_;
     ControlCommand command_;
     int            missed_commands_ = 0;
+    boolean        safe_stop_       = false;   ///< Once begun it lasts until the vehicle stands
     uint32         run_id_          = 0;
 
     float32 s_     = 0.0f;

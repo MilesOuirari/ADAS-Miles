@@ -37,6 +37,8 @@ public:
         length_ += (reach - length_) * k;
         alpha_  += (alpha - alpha_) * k;
         color_  += (tint - color_) * k;
+        // A warning may cover more of the road; the everyday path stays see-through.
+        fill_   += ((tint == accent::kIntent ? 0.30f : 0.50f) - fill_) * k;
         flow_    = frame.new_run ? 0.0f : std::fmod(flow_ + dt * (1.0f + 0.45f * frame.ego.speed_kph / 3.6f), kFlowPeriod);
 
         // ─── Geometry in road coordinates ──────────────────────────────
@@ -59,6 +61,7 @@ public:
         shader.set("u_length", std::max(length_, 0.3f));
         shader.set("u_flow", flow_);
         shader.set("u_alpha", alpha_);
+        shader.set("u_fill", fill_);
         buffer_.bind();
         glDrawArrays(GL_TRIANGLE_STRIP, 0, static_cast<GLsizei>(points_.size()));
     }
@@ -100,6 +103,7 @@ private:
     float32   length_ = 0.0f;
     float32   alpha_  = 0.0f;
     float32   flow_   = 0.0f;
+    float32   fill_   = 0.30f;
 };
 
 } // namespace adas::render::world

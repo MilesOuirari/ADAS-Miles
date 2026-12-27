@@ -5,7 +5,8 @@
  * @file E2EProtection.hpp
  * @brief End-to-end protection modelled on the AUTOSAR E2E profiles.
  *
- * CRC-8-SAE J1850 plus a 4-bit sequence counter. Protects the control path
+ * CRC-8-SAE J1850 over a 4-bit sequence counter and the payload, so that a bit
+ * error in either is noticed at once. Protects the control path
  * PlannerSWC (E2EProtector) → EgoVehicleSWC (E2EChecker).
  */
 
@@ -25,18 +26,12 @@ public:
      * Polynomial: 0x1D, Initial: 0xFF, Final XOR: 0xFF
      */
     static uint8 compute_crc8(const uint8* data, size_t length) {
-        uint8 crc = 0xFF;
-        for (size_t i = 0; i < length; ++i) {
-            crc ^= data[i];
-            for (int j = 0; j < 8; ++j) {
-                if (crc & 0x80) {
-                    crc = (crc << 1) ^ 0x1D;
-                } else {
-                    crc <<= 1;
-                }
-            }
-        }
-        return crc ^ 0xFF;
+        return update(0xFF, data, length) ^ 0xFF;
+    }
+
+    /// The CRC a message carries: over the counter byte followed by the payload.
+    static uint8 message_crc(uint8 counter, const uint8* data, size_t length) {
+        return update(update(0xFF, &counter, 1), data, length) ^ 0xFF;
     }
 
     /**
@@ -44,12 +39,12 @@ public:
      * @param received_counter 4-bit sequence counter from sender.
      * @param data Pointer to the payload data.
      * @param len Length of the payload data.
-     * @param received_crc CRC sent by the sender.
+     * @param received_crc CRC sent by the sender, see message_crc().
      * @return true if E2E check passes.
      */
     bool check(uint8 received_counter, const uint8* data, size_t len, uint8 received_crc) {
         // 1. CRC check
-        if (compute_crc8(data, len) != received_crc) {
+        if (message_crc(received_counter, data, len) != received_crc) {
             return false;
         }
 
@@ -87,6 +82,20 @@ public:
     }
 
 private:
+    static uint8 update(uint8 crc, const uint8* data, size_t length) {
+        for (size_t i = 0; i < length; ++i) {
+            crc ^= data[i];
+            for (int j = 0; j < 8; ++j) {
+                if (crc & 0x80) {
+                    crc = (crc << 1) ^ 0x1D;
+                } else {
+                    crc <<= 1;
+                }
+            }
+        }
+        return crc;
+    }
+
     uint8   expected_counter_;
     boolean first_message_;
 };
@@ -102,7 +111,7 @@ public:
         packet.payload          = payload;
         uint8 bytes[sizeof(T)];
         std::memcpy(bytes, &packet.payload, sizeof(T));
-        packet.crc = E2EChecker::compute_crc8(bytes, sizeof(T));
+        packet.crc = E2EChecker::message_crc(packet.sequence_counter, bytes, sizeof(T));
         counter_ = static_cast<uint8>((counter_ + 1) & 0x0F);
         return packet;
     }

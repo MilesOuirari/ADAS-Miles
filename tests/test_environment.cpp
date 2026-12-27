@@ -309,7 +309,8 @@ bool isCrossing(const ObjectData& o)   { return o.lane < 0 && !isPedestrian(o); 
 /// Watches one run and notes everything that must never happen.
 class Observer {
 public:
-    Observer(Tally& tally, std::string label) : t_(tally), label_(std::move(label)) {}
+    /// `flowing`: the ego gives nobody a reason to stand around for long.
+    Observer(Tally& tally, std::string label, bool flowing) : t_(tally), label_(std::move(label)), flowing_(flowing) {}
 
     void look(const Bench& bench) {
         const auto& ego  = bench.ego();
@@ -391,9 +392,24 @@ private:
                 check(o.variant == p->variant && o.class_id == p->class_id && o.length == p->length, "object changed its identity", o.id);
                 if (p->lane != p->target_lane && o.lane == o.target_lane && o.lane != p->lane) ++t_.lane_changes;
             } else if (!first_ && o.y > -70.0f && o.y < 215.0f) {
-                const bool aside = isPedestrian(o) ? std::fabs(o.d) > 8.0f : std::fabs(o.d) > 25.0f;
+                // Side roads and ramps begin beside the main road, a ramp far ahead of the ego
+                const bool aside = isPedestrian(o)       ? std::fabs(o.d) > 8.0f
+                                 : o.lane == kRampLane   ? o.d > 85.0f && o.y > 95.0f
+                                 : o.lane < 0            && std::fabs(o.d) > 25.0f;
                 check(aside, "vehicle popped up in view", o.id);
             }
+
+            if (o.lane >= 0 && o.lane < kNumLanes) {
+                float32& standing = standing_[o.id];
+                standing = o.speed < 0.1f ? standing + kDt : 0.0f;
+                check(!flowing_ || standing < 40.0f, "vehicle never drives on", o.id);
+            }
+        }
+        for (const auto& entry : previous_) {
+            const ObjectData& p = entry.second;
+            const bool aside = isPedestrian(p) ? std::fabs(p.d) > 8.0f : p.lane < 0 && std::fabs(p.d) > 25.0f;
+            if (ids.count(p.id) || aside) continue;
+            check(p.y < -70.0f || p.y > 250.0f, "object vanished in view", p.id);
         }
     }
 
@@ -482,7 +498,7 @@ private:
             if (o.lane == kRampLane) {
                 bool on_ramp = false;
                 for (size_t i = 0; i < road.ramp_count; ++i) {
-                    on_ramp |= o.s > road.ramps[i].start_s - 115.0f && o.s + 0.5f * o.length < road.ramps[i].end_s;
+                    on_ramp |= o.s > road.ramps[i].start_s - kRampReach - 5.0f && o.s + 0.5f * o.length < road.ramps[i].end_s;
                 }
                 check(on_ramp, "vehicle beyond the end of the acceleration lane", o.id);
                 if (q && o.speed < 0.3f && q->speed >= 0.3f) ++t_.ramp_waits;
@@ -498,11 +514,13 @@ private:
     std::string                  label_;
     std::map<uint32, ObjectData> previous_;
     std::map<uint32, float32>    entered_;        ///< Pedestrian → side of the road it came from
+    std::map<uint32, float32>    standing_;       ///< Main-road vehicle → time since it stopped [s]
     RoadFeatures                 previous_road_;
     EgoState                     previous_ego_;
     float32                      stopped_at_ = -1e9f;
     float32                      now_        = 0.0f;
     bool                         first_      = true;
+    bool                         flowing_;
 };
 
 const char* const kScenarioNames[] = { "Highway cruise", "City driving", "Emergency brake", "Lane change",
@@ -512,7 +530,7 @@ constexpr int kScenarios = 8;
 void run(int scenario, uint32 seed, Script script, float32 seconds, Tally& tally) {
     Bench    bench(scenario, seed, script);
     Observer observer(tally, std::string(kScenarioNames[scenario]) + ", seed " + std::to_string(seed) + ", " +
-                             kScriptNames[static_cast<int>(script)]);
+                             kScriptNames[static_cast<int>(script)], script == Script::CRUISE);
     const int cycles = static_cast<int>(seconds / kDt);
     for (int i = 0; i < cycles; ++i) {
         bench.step();
@@ -708,7 +726,7 @@ void test_emergency_brake() {
 
 void test_slow_truck() {
     TEST("Lane change: slow truck ahead in the ego's lane, the lane next to it free");
-    int later_obstacles = 0;
+    int overtaken = 0, soon = 0;
     for (int k = 1; k <= 2 * seeds; ++k) {
         Bench bench(static_cast<int>(ScenarioType::LANE_CHANGE), static_cast<uint32>(k * 13), Script::OVERTAKE);
         bench.step();
@@ -723,16 +741,52 @@ void test_slow_truck() {
             const auto& o = bench.objects().objects[i];
             ASSERT_TRUE(o.lane != kEgoDefaultLane - 1 || o.y < -50.0f || o.y > 190.0f);
         }
-        const uint32     first = truck->id;
-        std::set<uint32> slow;
-        for (int i = 0; i < static_cast<int>(60.0f / kDt); ++i) {
+
+        // Whoever has overtaken it meets the next slow vehicle, usually soon. Those who
+        // keep changing lanes afterwards may have to wait longer.
+        const uint32 first  = truck->id;
+        float32      passed = -1.0f, next = -1.0f;
+        for (int i = 0; i < static_cast<int>(90.0f / kDt) && next < 0.0f; ++i) {
             bench.step();
-            const ObjectData* lead = leadOf(bench);
-            if (lead && lead->id != first && lead->speed > 0.0f && lead->speed * 3.6f < 0.61f * limit && lead->accel > -0.2f) slow.insert(lead->id);
+            const float32 now = static_cast<float32>(i) * kDt;
+            for (size_t n = 0; n < bench.objects().count; ++n) {
+                const auto& o = bench.objects().objects[n];
+                if (o.id == first) {
+                    if (passed < 0.0f && o.y < -12.0f) passed = now;
+                } else if (passed >= 0.0f && o.lane == nearestLane(bench.ego().lane_x) && o.y > 60.0f &&
+                           o.speed * 3.6f > 0.54f * limit && o.speed * 3.6f < 0.62f * limit) {
+                    next = now;
+                }
+            }
         }
-        later_obstacles += slow.empty() ? 0 : 1;
+        if (passed < 0.0f || passed > 40.0f) continue;
+        ++overtaken;
+        ASSERT_GE(next, 0.0f);
+        ASSERT_LE(next - passed, 48.0f);
+        soon += next - passed < 25.0f ? 1 : 0;
     }
-    ASSERT_GE(later_obstacles, seeds);
+    ASSERT_GE(overtaken, seeds);
+    ASSERT_GE(soon, 0.7f * static_cast<float32>(overtaken));
+    PASS();
+}
+
+void test_jam_fills_all_lanes() {
+    TEST("Traffic jam: starts with queues in all lanes, ahead of the ego and behind it");
+    for (int k = 1; k <= 10 * seeds; ++k) {
+        Bench bench(static_cast<int>(ScenarioType::TRAFFIC_JAM), static_cast<uint32>(k));
+        bench.step();
+        int ahead[kNumLanes] = {}, behind[kNumLanes] = {};
+        for (size_t i = 0; i < bench.objects().count; ++i) {
+            const auto& o = bench.objects().objects[i];
+            if (o.lane < 0 || o.lane >= kNumLanes) continue;
+            ahead[o.lane]  += o.y > 0.0f && o.y - 0.5f * o.length < 40.0f;     // gap to its rear end
+            behind[o.lane] += o.y < 0.0f;
+        }
+        for (int lane = 0; lane < kNumLanes; ++lane) {
+            ASSERT_GE(ahead[lane], 1);
+            ASSERT_GE(behind[lane], 1);
+        }
+    }
     PASS();
 }
 
@@ -860,6 +914,53 @@ void test_density() {
     PASS();
 }
 
+void test_zebra_for_hours() {
+    TEST("Pedestrian crossing: people keep crossing and traffic keeps moving, also after an hour");
+    for (const uint32 seed : { 1u, 8u }) {
+        Bench   bench(static_cast<int>(ScenarioType::PEDESTRIAN_CROSSING), seed);
+        float32 standing = 0.0f, longest = 0.0f;
+        for (int i = 0; i < static_cast<int>(5400.0f / kDt); ++i) {
+            bench.step();
+            standing = bench.ego().speed_kph < 0.5f ? standing + kDt : 0.0f;
+            longest  = std::max(longest, standing);
+        }
+        ASSERT_LE(longest, 60.0f);
+    }
+    PASS();
+}
+
+void test_auto_cycle_after_hold() {
+    TEST("Auto-cycle switched on after a long hold leaves time to watch, then moves on");
+    ScenarioSWC scenario;
+    ReceiverPort<ScenarioConfig> config;
+    config.connect(scenario.port_scenario_config.slot());
+    scenario.init();
+    scenario.setAutoCycle(false);
+    scenario.configure();
+    scenario.setScenario(2);
+    const auto run = [&scenario](float32 seconds) {
+        for (int i = 0; i < static_cast<int>(seconds / kDt); ++i) scenario.step(kDt);
+    };
+    run(60.0f);
+    const uint32 held = config.read().run_id;
+    ASSERT_TRUE(config.read().duration == 0.0f);
+    scenario.setAutoCycle(true);
+    run(5.0f);
+    ASSERT_TRUE(config.read().run_id == held);
+    ASSERT_GE(config.read().duration, config.read().elapsed);      // the display counts down to it
+    run(6.0f);
+    ASSERT_TRUE(config.read().run_id == held + 1);
+
+    // Off and on again early in a scenario changes nothing
+    const float32 duration = config.read().duration;
+    scenario.setAutoCycle(false);
+    run(1.0f);
+    scenario.setAutoCycle(true);
+    run(1.0f);
+    ASSERT_TRUE(config.read().run_id == held + 1 && config.read().duration == duration);
+    PASS();
+}
+
 // ─── Reproducibility ───────────────────────────────────────────────────────
 
 uint64 fingerprint(Bench& bench, float32 seconds) {
@@ -916,10 +1017,13 @@ int main(int argc, char** argv) {
     test_start_gaps();
     test_emergency_brake();
     test_slow_truck();
+    test_jam_fills_all_lanes();
     test_stop_and_go();
     test_first_light();
     test_installations();
     test_density();
+    test_zebra_for_hours();
+    test_auto_cycle_after_hold();
     test_determinism();
 
     std::cout << "\n" << tests_passed << "/" << tests_total << " tests passed." << std::endl;

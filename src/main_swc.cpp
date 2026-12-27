@@ -5,6 +5,7 @@
 
 #include "app/Application.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -18,7 +19,7 @@ constexpr const char* kUsage =
     "  --scenario N        start with scenario N (1-8) and stay on it\n"
     "  --seed N            random seed; the same seed gives the same traffic\n"
     "  --camera MODE       chase | top | driver\n"
-    "  --size WxH          window size, default 1280x720\n"
+    "  --size WxH          window size, default 1280x720, at least 640x480\n"
     "  --screenshot FILE   write one PNG and exit\n"
     "  --at SECONDS        simulated time of the screenshot, default 10\n"
     "  --help              show this text\n"
@@ -47,17 +48,19 @@ std::optional<adas::AppOptions> parse(int argc, char** argv) {
             o.scenario = static_cast<int>(n) - 1;
             o.hold = true;
         } else if (arg == "--seed") {
-            ok = ok && parseNumber(value, 0, 4294967295.0, n);
+            ok = ok && parseNumber(value, 0, 4294967295.0, n) && n == std::floor(n);
             o.seed = static_cast<adas::uint32>(n);
         } else if (arg == "--at") {
             ok = ok && parseNumber(value, 0, 3600, n);
             o.screenshot_at = static_cast<float>(n);
         } else if (arg == "--screenshot") {
+            ok = ok && *value != '\0';
             if (ok) o.screenshot = value;
         } else if (arg == "--size") {
             char rest = 0;
-            ok = ok && std::sscanf(value, "%dx%d%c", &o.width, &o.height, &rest) == 2 &&
-                 o.width >= 320 && o.height >= 240 && o.width <= 16384 && o.height <= 16384;
+            ok = ok && std::sscanf(value, "%5dx%5d%c", &o.width, &o.height, &rest) == 2 &&
+                 o.width >= adas::kMinWindowWidth && o.height >= adas::kMinWindowHeight &&
+                 o.width <= 16384 && o.height <= 16384;
         } else if (arg == "--camera") {
             if (ok && !std::strcmp(value, "chase"))       o.camera = adas::render::CameraMode::CHASE;
             else if (ok && !std::strcmp(value, "top"))    o.camera = adas::render::CameraMode::BIRDS_EYE;

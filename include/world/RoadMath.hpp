@@ -27,6 +27,7 @@ constexpr float32 kRoadHalfWidth   = 7.0f;
 constexpr int     kEgoDefaultLane  = 2;
 constexpr int     kRampLane        = 4;       ///< Lane index of an on-ramp acceleration lane
 constexpr float32 kRampLaneCenter  = 8.75f;
+constexpr float32 kRampReach       = 200.0f;  ///< An on-ramp is visible this far before its acceleration lane [m]
 
 /// Centre of lane 0..3 or kRampLane.
 inline float32 laneCenter(int lane) {

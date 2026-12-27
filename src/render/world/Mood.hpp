@@ -37,6 +37,7 @@ struct Mood {
     glm::vec3 grass_a, grass_b;
     float32   fog_density;       ///< 1 / distance at which fog reaches 63 %
     float32   exposure;
+    float32   view_distance = 600.0f;   ///< Scenery has sunk into the haze here [m]
     float32   night;             ///< 0 day .. 1 dark: windows, lamps, vehicle lights
     float32   street_lamps;      ///< Strength of the light pools on the road
     float32   autumn;            ///< Share of yellow and rust coloured trees
@@ -96,7 +97,7 @@ inline Mood moodFor(ScenarioType type) {
         m.zenith = lin(0x5E86BC, 0.90f);  m.horizon = lin(0xFFD9A8, 1.05f);
         m.glow = lin(0xFFB45E, 1.30f);  m.cloud = lin(0xFFE3C8, 1.10f);  m.cloud_cover = 0.50f;
         m.hills = lin(0x8A7C8E);
-        m.grass_a = lin(0x7F8340);  m.grass_b = lin(0xB09A4C);
+        m.grass_a = lin(0x6F8440);  m.grass_b = lin(0x9F9C4E);
         m.fog_density = 1.0f / 540.0f;  m.exposure = 0.80f;
         m.night = 0.10f;
         m.autumn = 0.30f;
@@ -130,8 +131,8 @@ inline Mood moodFor(ScenarioType type) {
         m.sun_azimuth = -24.0f;  m.sun_elevation = 9.0f;
         m.sun = lin(0xFF9E78, 0.42f);
         m.ambient_sky = lin(0x8D90C4, 0.62f);  m.ambient_ground = lin(0x8A6E80, 0.30f);
-        m.zenith = lin(0x2B4386, 0.85f);  m.horizon = lin(0xE2A08E, 0.80f);
-        m.glow = lin(0xFF9A58, 1.60f);  m.cloud = lin(0xB88096, 0.70f);  m.cloud_cover = 0.42f;
+        m.zenith = lin(0x24428C, 0.90f);  m.horizon = lin(0xC7A0AE, 0.78f);
+        m.glow = lin(0xFFA562, 1.70f);  m.cloud = lin(0x9C7C9E, 0.68f);  m.cloud_cover = 0.40f;
         m.hills = lin(0x4A4468);
         m.grass_a = lin(0x5F7348);  m.grass_b = lin(0x78865A);
         m.fog_density = 1.0f / 430.0f;  m.exposure = 1.05f;
@@ -148,7 +149,8 @@ inline Mood moodFor(ScenarioType type) {
         m.glow = lin(0xFFB07A, 1.35f);  m.cloud = lin(0x5F70A6, 0.62f);  m.cloud_cover = 0.36f;
         m.hills = lin(0x24365E);
         m.grass_a = lin(0x5A7A5C);  m.grass_b = lin(0x718C66);
-        m.fog_density = 1.0f / 640.0f;  m.exposure = 1.25f;
+        m.fog_density = 1.0f / 480.0f;  m.exposure = 1.25f;
+        m.view_distance = 480.0f;   // ramps are published late, new clearings must not be seen
         m.night = 1.0f;  m.street_lamps = 0.0f;
         m.autumn = 0.05f;
         break;

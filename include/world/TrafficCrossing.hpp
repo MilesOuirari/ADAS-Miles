@@ -174,9 +174,9 @@ private:
         const boolean clear   = mainRoadClear(j, bodies) && j.walkers_inside == 0;
         if (to_line > -0.3f) {
             float32 need = clearTime(c);
-            if (leader && leader->rear() < kClearAt) need = std::max(need, clearTime(*leader) + 2.0f);
+            if (leader && leader->rear() < kClearAt) need = std::max(need, clearTime(*leader) + 2.2f);
             const boolean go = clear && j.state == TrafficLightState::RED &&
-                               j.red_for > kAllRed && j.timer > need + 0.8f;
+                               j.red_for > kAllRed && j.timer > need + 1.1f;
             if (!go) {
                 a    = std::min(a, followAccel(v, v0, to_line + c.driver.min_gap - 0.5f, 0.0f, c.driver));
                 safe = std::min(safe, safeAccel(v, to_line + kSafetyMargin, 0.0f, dt));

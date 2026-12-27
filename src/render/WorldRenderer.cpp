@@ -147,7 +147,7 @@ struct WorldRenderer::Impl {
             return true;
         };
         const bool ok =
-            build(object_shader,  "object",        { kFrameBlock, kObjectVs },         { kFrameBlock, kLighting, kSolidFs }) &&
+            build(object_shader,  "object",        { kFrameBlock, kObjectVs },         { kFrameBlock, kDissolve, kLighting, kSolidFs }) &&
             build(scenery_shader, "scenery",       { kFrameBlock, kBend, kSceneryVs }, { kFrameBlock, kLighting, kSolidFs }) &&
             build(object_depth,   "object depth",  { kFrameBlock, kObjectVs },         { kDepthFs }) &&
             build(scenery_depth,  "scenery depth", { kFrameBlock, kBend, kSceneryVs }, { kDepthFs }) &&
@@ -248,7 +248,7 @@ struct WorldRenderer::Impl {
     template <typename Draw>
     void forCells(Shader& shader, float32 from, float32 to, Draw draw) {
         const float32 ego_s = road.egoS();
-        shader.set("u_far", kViewAhead - kCellLength);
+        shader.set("u_far", mood.view_distance);
         for (int i = firstCell(ego_s); i <= lastCell(ego_s); ++i) {
             const Cell&   c   = slot(i);
             const float32 rel = static_cast<float32>(i) * kCellLength - ego_s;
@@ -331,7 +331,8 @@ struct WorldRenderer::Impl {
         const float32 pitch = std::clamp(0.0032f * frame.ego.accel, -0.028f, 0.014f);
         ego_pitch = frame.new_run ? pitch : ego_pitch + (pitch - ego_pitch) * (1.0f - std::exp(-7.0f * dt));
 
-        fleet.begin(road, mood, camera.eye(road), frame.time);
+        fleet.begin(road, mood, layout, camera.eye(road), camera.eyeOnRoad(), frame.time);
+        fleet.updatePresence(frame.objects, frame.new_run, dt);
         if (camera.showsEgo()) fleet.addEgo(frame.ego, ego_pitch);
         const float32 nearest = camera.behind() - 25.0f;   // still casts shadows into the image
         for (size_t i = 0; i < std::min(frame.objects.count, kMaxObjects); ++i) {
