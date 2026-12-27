@@ -2,13 +2,8 @@ package com.adasmiles.drive.storage
 
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
-import android.graphics.pdf.PdfDocument
-import android.text.Layout
-import android.text.StaticLayout
 import android.text.TextPaint
-import android.text.TextUtils
+import com.adasmiles.drive.storage.Paper.Companion.MARGIN
 import java.io.OutputStream
 
 /** One column of a table. Widths are shares of the page. */
@@ -37,105 +32,40 @@ internal class LogbookSheet(
 
 /** Draws a [LogbookSheet] on A4 pages in landscape format. */
 internal class LogbookPdf {
-    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 8.5f; color = INK; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
-    private val small = TextPaint(text).apply { textSize = 7.5f; color = GRAY }
-    private val bold = TextPaint(text).apply { typeface = Typeface.create("sans-serif", Typeface.BOLD) }
-    private val head = TextPaint(bold).apply { textSize = 11f }
-    private val title = TextPaint(bold).apply { textSize = 18f }
-    private val line = Paint().apply { color = LINE; strokeWidth = 0.6f }
-    private val fill = Paint().apply { color = SHADE }
-
-    /** Something with a fixed height that is not torn apart at the end of a page. */
-    private class Block(val height: Float, val draw: (Canvas, Float) -> Unit)
+    private val paper = Paper(WIDTH, HEIGHT)
 
     /** Every page as a drawing of [WIDTH] x [HEIGHT]. */
-    fun pages(r: LogbookSheet): List<(Canvas) -> Unit> {
-        // The number of pages is printed on every page, so everything is arranged before it is drawn.
-        val pages = arrange(r)
-        return pages.mapIndexed { i, blocks ->
-            { canvas ->
-                var y = MARGIN
-                for (b in blocks) { b.draw(canvas, y); y += b.height }
-                val footer = r.page(i + 1, pages.size)
-                canvas.drawText(r.title, MARGIN, HEIGHT - MARGIN + 14, small)
-                canvas.drawText(footer, WIDTH - MARGIN - small.measureText(footer), HEIGHT - MARGIN + 14, small)
-            }
-        }
-    }
+    fun pages(r: LogbookSheet): List<(Canvas) -> Unit> = paper.drawings(arrange(r), r.title, r.page)
 
-    fun write(r: LogbookSheet, out: OutputStream) {
-        val document = PdfDocument()
-        try {
-            pages(r).forEachIndexed { i, draw ->
-                val page = document.startPage(PdfDocument.PageInfo.Builder(WIDTH, HEIGHT, i + 1).create())
-                draw(page.canvas)
-                document.finishPage(page)
-            }
-            document.writeTo(out)
-        } finally { document.close() }
-    }
+    fun write(r: LogbookSheet, out: OutputStream) = paper.write(pages(r), out)
 
-    private fun arrange(r: LogbookSheet): List<List<Block>> {
-        val pages = mutableListOf(mutableListOf<Block>())
-        var used = 0f
-        fun put(b: Block, repeated: Block? = null) {
-            if (used + b.height > SPACE && pages.last().isNotEmpty()) {
-                pages += mutableListOf<Block>()
-                used = 0f
-                if (repeated != null) { pages.last() += repeated; used += repeated.height }
-            }
-            pages.last() += b
-            used += b.height
-        }
-        /** Space between two blocks; never the reason for another page. */
-        fun space(height: Float) { if (used + height <= SPACE) put(gap(height)) }
-
-        put(words(r.title, title, 6f))
-        put(facts(r.facts))
-        if (r.rows.isEmpty()) put(words(r.emptyText, text, 14f)) else {
+    private fun arrange(r: LogbookSheet): Paper.Pages = with(paper) {
+        val pages = Pages()
+        pages.put(words(r.title, title, 6f))
+        pages.put(facts(r.facts))
+        if (r.rows.isEmpty()) pages.put(words(r.emptyText, text, 14f)) else {
             val header = row(r.columns, r.columns.map { it.title }, bold, shaded = true)
-            put(header)
-            for (row in r.rows) put(row(r.columns, row, text, shaded = false), header)
+            pages.put(header)
+            for (row in r.rows) pages.put(row(r.columns, row, text, shaded = false), header)
         }
 
         val sums = listOf(gap(16f), words(r.sumTitle, head, 4f), row(r.sumColumns, r.sumColumns.map { it.title }, bold, true, SUM_SHARE)) +
             r.sums.mapIndexed { i, s -> row(r.sumColumns, s, if (i == r.sums.lastIndex) bold else text, false, SUM_SHARE) }
-        put(together(sums))
-        if (r.remarks.isNotEmpty()) put(together(listOf(gap(10f)) + r.remarks.map { words(it, text, 2f) }))
-        put(together(listOf(gap(12f), words(r.check, TextPaint(bold).apply { if (!r.intact) color = Color.rgb(176, 0, 32) }, 3f), words(r.notice, small, 0f))))
-        put(together(listOf(gap(14f), words(r.historyTitle, head, 4f), words(r.historyText, small, 4f))))
+        pages.put(together(sums))
+        if (r.remarks.isNotEmpty()) pages.put(together(listOf(gap(10f)) + r.remarks.map { words(it, text, 2f) }))
+        pages.put(together(listOf(gap(12f), words(r.check, TextPaint(bold).apply { if (!r.intact) color = Color.rgb(176, 0, 32) }, 3f), words(r.notice, small, 0f))))
+        pages.put(together(listOf(gap(14f), words(r.historyTitle, head, 4f), words(r.historyText, small, 4f))))
         for ((name, versions) in r.history) {
-            put(together(listOf(words(name, bold, 1f), words(versions.first(), text, 1f))))
-            for (v in versions.drop(1)) put(words(v, text, 1f))
-            space(5f)
+            pages.put(together(listOf(words(name, bold, 1f), words(versions.first(), text, 1f))))
+            for (v in versions.drop(1)) pages.put(words(v, text, 1f))
+            pages.space(5f)
         }
-        return pages
+        pages
     }
 
-    private fun gap(height: Float) = Block(height) { _, _ -> }
-
-    /** Moves to the next page as a whole; only for a few lines. */
-    private fun together(parts: List<Block>) = Block(parts.sumOf { it.height.toDouble() }.toFloat()) { c, top ->
-        var y = top
-        for (p in parts) { p.draw(c, y); y += p.height }
-    }
-
-    private fun layout(s: String, p: TextPaint, width: Float, right: Boolean = false) =
-        StaticLayout.Builder.obtain(s, 0, s.length, p, width.toInt().coerceAtLeast(1))
-            .setAlignment(if (right) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL).setIncludePad(false)
-            // A row must fit on one page. The spreadsheet file holds longer texts in full.
-            .setMaxLines(MAX_LINES).setEllipsize(TextUtils.TruncateAt.END).build()
-
-    private fun Canvas.put(l: StaticLayout, x: Float, y: Float) { save(); translate(x, y); l.draw(this); restore() }
-
-    private fun words(s: String, p: TextPaint, after: Float): Block {
-        val l = layout(s, p, TEXT_WIDTH)
-        return Block(l.height + after) { c, y -> c.put(l, MARGIN, y) }
-    }
-
-    private fun facts(facts: List<Pair<String, String>>): Block {
+    private fun Paper.facts(facts: List<Pair<String, String>>): Block {
         val labels = facts.map { layout(it.first, small, FACT_LABEL) }
-        val values = facts.map { layout(it.second, text, TEXT_WIDTH - FACT_LABEL) }
+        val values = facts.map { layout(it.second, text, textWidth - FACT_LABEL) }
         val heights = facts.indices.map { maxOf(labels[it].height, values[it].height) + 2f }
         return Block(heights.sum() + 10f) { c, top ->
             var y = top
@@ -143,10 +73,11 @@ internal class LogbookPdf {
         }
     }
 
-    private fun row(columns: List<Column>, cells: List<String>, p: TextPaint, shaded: Boolean, share: Float = 1f): Block {
+    private fun Paper.row(columns: List<Column>, cells: List<String>, p: TextPaint, shaded: Boolean, share: Float = 1f): Block {
         val total = columns.sumOf { it.width.toDouble() }.toFloat()
-        val width = TEXT_WIDTH * share
+        val width = textWidth * share
         val widths = columns.map { it.width / total * width }
+        // Longer texts are cut off here; the spreadsheet file holds them in full.
         val texts = columns.indices.map { layout(cells[it], p, widths[it] - 2 * PAD, columns[it].right) }
         val height = texts.maxOf { it.height } + 2 * PAD
         return Block(height) { c, y ->
@@ -161,16 +92,8 @@ internal class LogbookPdf {
         // A4 in points of 1/72 inch
         const val WIDTH = 842
         const val HEIGHT = 595
-        private const val MARGIN = 36f
-        private const val TEXT_WIDTH = WIDTH - 2 * MARGIN
-        private const val SPACE = HEIGHT - 2 * MARGIN
         private const val PAD = 3.5f
-        private const val MAX_LINES = 35
         private const val FACT_LABEL = 90f
         private const val SUM_SHARE = 0.5f
-        private val INK = Color.rgb(25, 28, 32)
-        private val GRAY = Color.rgb(100, 106, 114)
-        private val LINE = Color.rgb(205, 209, 214)
-        private val SHADE = Color.rgb(238, 240, 243)
     }
 }

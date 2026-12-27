@@ -51,6 +51,37 @@ at home, the rest with **somebody else watching the phone** while you drive.
 * **Consumption:** compare a few trips with the display of the car; then fill up twice and enter both.
 * **Purchases:** only work after the products exist in the Play Console and the app comes from a test track.
 
+## 5. Second phone, 15 minutes
+
+Both phones have the app and are paired in Android's Bluetooth settings. **A** stays in the holder, **B** lies on the dashboard.
+Do the first five lines at home with the demo on A.
+
+| Do | Expect |
+|---|---|
+| A: Settings → Second phone → send. B: the same page → tap A | Android asks once for "Nearby devices" on each |
+| Start the demo on A, compare both screens | B connects within about 10 seconds. Speed and warnings change on both at the same time, as far as the eye can tell |
+| Carry B through the flat until it says "No connection", then come back | The numbers disappear about a second after the link breaks, never freeze. They return by themselves |
+| Switch Bluetooth off and on again, first on B, then on A | The same |
+| End the demo on A, start it again | "Drive ended", then the new demo appears |
+| Play music from A over the car's Bluetooth while B is connected | Music without gaps, B without "No connection" |
+| B in the windscreen, by day and at night | Speed and warnings can be read at a glance, nothing dazzles |
+| One hour with both | A is not hotter than without B. Note the battery of B |
+
+## 6. Accident help, 10 minutes, at home
+
+Nothing here calls anybody by itself, but the phone app opens with real emergency numbers: **do not press call.**
+
+| Do | Expect |
+|---|---|
+| Home → "Accident help" → start, outside or at a window | The address appears within about half a minute, with coordinates below it |
+| Tap "Call 112", then come back | The phone app shows 112 and does not call. The report is where you left it |
+| Take three photos: upright, sideways, and one cancelled | Two photos, both the right way up |
+| Settings of Android → developer options → "Don't keep activities" on, take a photo | It arrives all the same. Switch the option off again |
+| Take the camera permission away, tap "Take a photo" | Android asks for it, then the camera opens at the next tap |
+| Type a few words, close the app from the list of recent apps, open it again | "Continue the report", every word is there |
+| Create the PDF with ten or more photos and send it to yourself | Ready after a few seconds, readable, photos upright. Note the size of the file |
+| Aeroplane mode, all permissions away, start again | Everything works; only position and address stay empty |
+
 ## What to send back
 
 Phone model, Android version, the notes above, the log if it crashed, and for wrong distances or

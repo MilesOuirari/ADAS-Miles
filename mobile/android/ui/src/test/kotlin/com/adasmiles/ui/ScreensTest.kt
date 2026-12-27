@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import com.adasmiles.contracts.Alert
 import com.adasmiles.contracts.AlertKind
 import com.adasmiles.contracts.AlertLevel
 import com.adasmiles.contracts.DrivePhase
@@ -26,9 +27,12 @@ import com.adasmiles.contracts.Look
 import com.adasmiles.contracts.ProKind
 import com.adasmiles.contracts.ProStatus
 import com.adasmiles.contracts.Problem
+import com.adasmiles.contracts.Receiving
 import com.adasmiles.contracts.RoadUser
 import com.adasmiles.contracts.SeenRoadUser
+import com.adasmiles.contracts.Sending
 import com.adasmiles.contracts.Settings
+import com.adasmiles.contracts.SharedMoment
 import com.adasmiles.contracts.Sight
 import com.adasmiles.contracts.SightReason
 import com.adasmiles.contracts.ViewMode
@@ -101,6 +105,11 @@ class ScreensTest(private val shot: Shot) {
             SeenRoadUser(2, RoadUser.CAR, 68f, 3.2f, 2f, reliable = true, inPath = false, left = 0.513f, top = 0.462f, rightEdge = 0.56f, bottom = 0.51f),
             SeenRoadUser(3, RoadUser.CAR, 11f, -5.8f, 3f, reliable = false, inPath = false, left = 0f, top = 0.455f, rightEdge = 0.137f, bottom = 0.6f),
         )
+
+        private val arrived = SharedMoment(speed = 118 / 3.6f, limit = Limit.Kmh(120, false), headway = 1.8f, leadReliable = true, calibrated = true)
+        private fun twoPhones(flipped: Boolean = false) = FakeApp(
+            settings = Samples.settings.copy(secondPhone = true, headUpFlipped = flipped), views = StillViews, phones = listOf(PairedDevice("Pixel 9", "00:11:22:33:44:77", true), PairedDevice("Galaxy S21", "00:11:22:33:44:88", true)),
+        ).apply { link.sending.value = Sending.Waiting }
 
         private fun drives() = buildList {
             for (l in listOf(Device.Tall, Device.Wide, Device.DayEnglish, Device.DayWide, Device.Small, Device.SmallWide, Device.Tablet, Device.Arabic)) add(Shot("drive", l, { app(Samples.driving) }, driving = true))
@@ -184,10 +193,54 @@ class ScreensTest(private val shot: Shot) {
             add(Shot("tripfree-1", Device.Tall, { app(DriveState(finishedTrip = 12), pro = free) }) { down() })
             add(Shot("share", Device.Tall, { app(DriveState(finishedTrip = 12)) }) { tap("Fahrt teilen") })
             add(Shot("incidents", Device.Tall, { FakeApp(views = StillViews, clips = listOf(IncidentClip(1, Samples.millis(2026, 12, 9, 17, 12), 24.0, false), IncidentClip(2, Samples.millis(2026, 11, 20, 8, 3), 31.0, true))) }) { tap("Einstellungen"); tap("Gesicherte Videos") })
+            for (l in pages + Device.SmallWide) {
+                val open: Steps.() -> Unit = { tap(l.t("Einstellungen", "Settings")); tap(l.t("Zweites Handy", "Second phone")) }
+                add(Shot("link", l, { twoPhones() }) { open() })
+                add(Shot("link-1", l, { twoPhones() }) { open(); down() })
+                add(Shot("linkoff", l, { FakeApp(views = StillViews, pro = free, grants = AppPermission.entries.associateWith { Grant.ASKABLE }) }) { open() })
+                val show: Steps.() -> Unit = { open(); tap("Pixel 9") }
+                fun shown(name: String, state: Receiving, flipped: Boolean = false) = add(Shot(name, l, { twoPhones(flipped) }) { show(); app.link.receiving.value = state; later(100) })
+                shown("glass", Receiving.Connected(arrived), flipped = l == Device.Tall)
+                shown("glassfast", Receiving.Connected(arrived.copy(speed = 142 / 3.6f, demo = true, alert = Alert(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 1, 0), headway = 0.6f)))
+                shown("glassblind", Receiving.Connected(arrived.copy(sight = Sight.BLIND, sightReason = SightReason.GLARE, headway = null, limit = Limit.Kmh(80, false))))
+                shown("glasslearning", Receiving.Connected(arrived.copy(calibrated = false, headway = null, limit = Limit.Unknown)))
+                shown("glassbrake", Receiving.Connected(arrived.copy(alert = Alert(AlertKind.PERSON_AHEAD, AlertLevel.CRITICAL, 1, 0))))
+                shown("glasslost", Receiving.Lost, flipped = l == Device.Tall)
+                shown("glasswait", Receiving.Connecting)
+                shown("glassversion", Receiving.WrongVersion("ADAS Miles 1.2.10"))
+                if (l == Device.Tall) shown("glassended", Receiving.Ended)
+            }
+            for (l in listOf(Device.Tall, Device.Wide)) add(Shot("linkdrive", l, { FakeApp(standing, Samples.settings.copy(secondPhone = true), views = StillViews) }) { tap("Head-up"); tap("Mit einem zweiten Handy"); app.link.sending.value = Sending.Connected("Galaxy S21"); later(100) })
             for (l in listOf(Device.Arabic, Device.TabletTall)) { add(Shot("home", l, { app() })); add(Shot("trips", l, { app() }) { tap("Trips") }); add(Shot("trip", l, { app(DriveState(finishedTrip = 12)) })) }
         }
 
+        /** The whole way after an accident, first with nothing noted, then with everything. */
+        private fun accidents() = buildList {
+            for (l in pages + Device.SmallWide) {
+                val help = l.t("Unfallhilfe", "Accident help")
+                val none = { FakeApp(views = StillViews) }
+                val some = { FakeApp(views = StillViews, accidents = Samples.accidents) }
+                val all = { FakeApp(views = StillViews, accidents = listOf(Samples.accident)) }
+                val next = l.t("Weiter", "Next")
+                val skip = l.t("Überspringen", "Skip")
+                val way: Steps.(Int) -> Unit = { n -> tap(help); tap(l.t("Unfallhilfe starten", "Start accident help")); listOf(skip, next, next, skip, skip, skip, skip).take(n).forEach { tap(it) } }
+                add(Shot("accidents", l, some) { tap(help) })
+                for (n in 0..7) add(Shot("accident${n + 1}", l, none) { way(n) })
+                for (n in listOf(0, 1, 2, 4, 7)) add(Shot("accident${n + 1}-1", l, none) { way(n); down() })
+                val report: Steps.() -> Unit = { tap(help); tap("Deutzer Freiheit 14, 50679 Köln") }
+                add(Shot("report", l, some) { report() })
+                add(Shot("report-1", l, some) { report(); down() })
+                add(Shot("report-photos", l, all) { report(); tap(l.t("Fotos machen", "Take photos")) })
+                add(Shot("report-others", l, all) { report(); tap(l.t("Wer war beteiligt?", "Who was involved?")) })
+                add(Shot("report-story", l, all) { report(); tap(l.t("Was ist passiert?", "What happened?")) })
+            }
+            add(Shot("accidentsnone", Device.Tall, { FakeApp(views = StillViews) }) { tap("Unfallhilfe") })
+            add(Shot("accidentphoto", Device.Tall, { FakeApp(views = StillViews, accidents = listOf(Samples.accident)) }) { tap("Unfallhilfe"); tap("Deutzer Freiheit 14, 50679 Köln"); tap("Fotos machen"); tap("Foto 2") })
+            add(Shot("accidenttime", Device.Tall, { FakeApp(views = StillViews, accidents = listOf(Samples.accident)) }) { tap("Unfallhilfe"); tap("Deutzer Freiheit 14, 50679 Köln"); tap("Zeitpunkt"); tap("Weiter") })
+            add(Shot("accidenttrouble", Device.Tall, { FakeApp(views = StillViews, grants = AppPermission.entries.associateWith { Grant.ASKABLE }).apply { system.phone = false; accidents.here = null; accidents.unsaved.value = true } }) { tap("Unfallhilfe"); tap("Unfallhilfe starten"); tap("Überspringen"); tap("112 anrufen") })
+        }
+
         @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun shots(): List<Shot> = (drives() + first() + rest()).let { all -> System.getProperty("miles.only")?.let { o -> all.filter { Regex(o).containsMatchIn(it.toString()) } } ?: all }
+        fun shots(): List<Shot> = (drives() + first() + rest() + accidents()).let { all -> System.getProperty("miles.only")?.let { o -> all.filter { Regex(o).containsMatchIn(it.toString()) } } ?: all }
     }
 }

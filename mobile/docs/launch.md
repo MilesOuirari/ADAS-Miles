@@ -20,7 +20,8 @@ check each point when you get there. This list is no legal advice.
 ## Legal
 
 - [ ] A lawyer reads the safety notice, the terms and [privacy-policy.md](privacy-policy.md), and answers: product liability,
-      the EU AI Act, section 23 StVO (use of the phone while driving), and the incident video.
+      the EU AI Act, section 23 StVO (use of the phone while driving), the incident video, and the advice of the accident help.
+- [ ] Once a year: are the numbers in the accident help still right? 112, 110 and the German insurers' line 0800 250 260 0.
 - [ ] Fill in `[...]` in the privacy policy and put it on a web page.
 - [ ] Provider details (name, address, e-mail) are required in Germany: `app/src/main/res/values/provider.xml`.
 - [ ] A tax adviser looks at an exported logbook before you advertise it with the word "Fahrtenbuch".

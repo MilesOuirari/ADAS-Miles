@@ -2,6 +2,7 @@ package com.adasmiles.drive.car
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -11,8 +12,8 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableSharedFlow
 
-/** A paired Bluetooth device the driver can choose as his car. */
-data class CarDevice(val name: String, val address: String)
+/** A paired Bluetooth device the driver can choose as his car, or as his other [phone]. */
+data class CarDevice(val name: String, val address: String, val phone: Boolean = false)
 
 /** Which car the phone is connected to. */
 class CarBluetooth internal constructor(private val context: Context) {
@@ -24,7 +25,7 @@ class CarBluetooth internal constructor(private val context: Context) {
     /** Paired devices by name; empty without permission or with Bluetooth off. */
     @SuppressLint("MissingPermission")
     fun paired(): List<CarDevice> = if (!allowed) emptyList() else try {
-        adapter?.bondedDevices.orEmpty().map { CarDevice(it.name ?: it.address, it.address) }.sortedBy { it.name.lowercase() }
+        adapter?.bondedDevices.orEmpty().map { CarDevice(it.name ?: it.address, it.address, it.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.PHONE) }.sortedBy { it.name.lowercase() }
     } catch (_: SecurityException) { emptyList() }
 
     internal companion object {

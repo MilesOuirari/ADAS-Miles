@@ -3,9 +3,11 @@ package com.adasmiles.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.viewinterop.AndroidView
 import com.adasmiles.contracts.ViewMode
 import com.adasmiles.drive.DriveServices
+import com.adasmiles.drive.accident.Photos
 import com.adasmiles.drive.camera.CameraPictureView
 import com.adasmiles.drive.incident.Incidents
 import com.adasmiles.engine.RecordedTrip
@@ -17,7 +19,10 @@ import com.adasmiles.ui.ReplayMoment
 import com.adasmiles.ui.Scene
 import com.adasmiles.ui.SceneLook
 import com.adasmiles.ui.ViewSlots
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /** The 3D view and the camera picture for the screens. */
 class AppViews(private val services: DriveServices) : ViewSlots {
@@ -41,6 +46,8 @@ class AppViews(private val services: DriveServices) : ViewSlots {
     override val cameraShape get() = services.camera.shape
 
     override suspend fun openReplay(file: String): Replay? = RecordedTrip.open(file)?.let(::OpenReplay)
+
+    override suspend fun picture(path: String, side: Int) = withContext(Dispatchers.IO) { Photos.read(File(path), side)?.asImageBitmap() }
 }
 
 internal fun SceneLook.native() = ViewLook(

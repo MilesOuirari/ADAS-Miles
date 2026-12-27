@@ -11,8 +11,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Android 13+: notification of a running drive with its stop button. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Android 12+: only when the driver chooses a car for the start reminder. Reads the
-         names of paired devices and notices when the car connects or disconnects. -->
+    <!-- Android 12+: only when the driver chooses a car for the start reminder or links a second
+         phone. Reads the names of paired devices, notices when the car connects or disconnects,
+         and talks to the other phone. The app never searches for devices. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <!-- Granted at installation -->

@@ -81,6 +81,8 @@ fun TripScreen(deps: UiDeps, id: Long, go: (String) -> Unit, back: (() -> Unit)?
     Page(
         tripTitle(trip), back,
         actions = {
+            // Whoever ends the drive after an accident lands here.
+            if (!trip.demo && deps.now() - trip.endMillis in 0..ACCIDENT_MS) IconButton(Icons.help, stringResource(R.string.accident_help), { go(Routes.ACCIDENTS) })
             if (trip.file != null && !trip.demo) IconButton(Icons.share, stringResource(R.string.trip_share), { sharing = true })
             IconButton(Icons.trash, stringResource(R.string.trip_delete), { deleting = true })
         },
@@ -116,6 +118,9 @@ fun TripScreen(deps: UiDeps, id: Long, go: (String) -> Unit, back: (() -> Unit)?
         text = { Text(stringResource(R.string.share_failed_text), style = Type.body) }, shape = Shapes.panel,
     )
 }
+
+/** How long after a drive the help for accidents is offered with it. */
+private const val ACCIDENT_MS = 30 * 60_000L
 
 /** Route and place chosen in the diagrams. */
 @Composable

@@ -73,8 +73,9 @@ fun SettingsScreen(deps: UiDeps, go: (String) -> Unit) {
         Named(stringResource(R.string.set_look)) { Choice(Look.entries, s.look, { stringResource(when (it) { Look.AUTO -> R.string.look_auto; Look.DAY -> R.string.look_day; Look.NIGHT -> R.string.look_night }) }, { v -> model.change { it.copy(look = v) } }) }
         Named(stringResource(R.string.set_units)) { Choice(listOf(false, true), s.miles, { stringResource(if (it) R.string.units_miles else R.string.units_km) }, { v -> model.change { it.copy(miles = v) } }) }
         ListRow(stringResource(R.string.set_currency), detail = currencyName(s.currency), onClick = { currency = true }, trailing = { more() }, modifier = Modifier.padding(top = Space.s))
-        SwitchRow(stringResource(R.string.set_saving), s.powerSaving, { v -> model.change { it.copy(powerSaving = v) } }, detail = stringResource(R.string.set_saving_text), last = !pro.has(ProFeature.HEAD_UP))
-        if (pro.has(ProFeature.HEAD_UP)) SwitchRow(stringResource(R.string.set_flipped), s.headUpFlipped, { v -> model.change { it.copy(headUpFlipped = v) } }, detail = stringResource(R.string.set_flipped_text), last = true)
+        SwitchRow(stringResource(R.string.set_saving), s.powerSaving, { v -> model.change { it.copy(powerSaving = v) } }, detail = stringResource(R.string.set_saving_text), last = !pro.has(ProFeature.HEAD_UP) && deps.secondPhone == null)
+        if (pro.has(ProFeature.HEAD_UP)) SwitchRow(stringResource(R.string.set_flipped), s.headUpFlipped, { v -> model.change { it.copy(headUpFlipped = v) } }, detail = stringResource(R.string.set_flipped_text), last = deps.secondPhone == null)
+        if (deps.secondPhone != null) ListRow(stringResource(R.string.link), detail = stringResource(R.string.link_text), icon = Icons.phone, onClick = { go(Routes.SECOND_PHONE) }, last = true, trailing = { more() })
 
         Section(stringResource(R.string.set_trips))
         SwitchRow(stringResource(R.string.set_record), s.recordTrips, { v -> model.change { it.copy(recordTrips = v) } }, detail = stringResource(R.string.set_record_text))
@@ -95,6 +96,7 @@ fun SettingsScreen(deps: UiDeps, go: (String) -> Unit) {
         if (deps.incidents != null) ListRow(stringResource(R.string.incidents), icon = Icons.record, onClick = { go(Routes.INCIDENTS) }, last = true, trailing = { more() })
 
         Section(stringResource(R.string.set_app))
+        ListRow(stringResource(R.string.accident_help), detail = stringResource(R.string.accident_help_text), icon = Icons.help, onClick = { go(Routes.ACCIDENTS) }, trailing = { more() })
         ListRow(stringResource(R.string.privacy), icon = Icons.shield, onClick = { go(Routes.PRIVACY) }, trailing = { more() })
         ListRow(stringResource(R.string.about), icon = Icons.info, onClick = { go(Routes.ABOUT) }, trailing = { more() })
         SwitchRow(stringResource(R.string.set_diagnosis), s.showDiagnostics, { v -> model.change { it.copy(showDiagnostics = v) } }, detail = stringResource(R.string.set_diagnosis_text), last = true)

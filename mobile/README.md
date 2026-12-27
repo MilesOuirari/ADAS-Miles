@@ -12,7 +12,8 @@ warnings when you close in too fast, speed limits, trip cost, a logbook and a 3D
 
 > An assistance display only. It can miss things and warn without reason. The driver stays responsible at all times.
 
-Everything is computed on the phone. The app has no permission to use the internet.
+Everything is computed on the phone. The app has no permission to use the internet. A second phone can serve as head-up
+display; the two talk by Bluetooth.
 
 | Folder | Content |
 |---|---|

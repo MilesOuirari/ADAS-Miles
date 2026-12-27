@@ -6,19 +6,29 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
+import com.adasmiles.contracts.AccidentRepository
 import com.adasmiles.contracts.CarRepository
 import com.adasmiles.contracts.DriveController
 import com.adasmiles.contracts.Navigation
 import com.adasmiles.contracts.ProAccess
+import com.adasmiles.contracts.Reading
+import com.adasmiles.contracts.SecondPhone
 import com.adasmiles.contracts.SettingsRepository
 import com.adasmiles.contracts.TripRepository
+import com.adasmiles.drive.accident.AccidentStore
+import com.adasmiles.drive.accident.PhonePosition
 import com.adasmiles.drive.billing.ProStore
 import com.adasmiles.drive.billing.createStore
 import com.adasmiles.drive.camera.CameraPicture
 import com.adasmiles.drive.car.CarBluetooth
 import com.adasmiles.drive.car.CarLinkReceiver
 import com.adasmiles.drive.incident.Incidents
+import com.adasmiles.drive.link.BluetoothRadio
+import com.adasmiles.drive.link.LinkFormat
+import com.adasmiles.drive.link.Message
+import com.adasmiles.drive.link.SecondPhoneLink
 import com.adasmiles.drive.route.MapNavigation
 import com.adasmiles.drive.storage.CarStore
 import com.adasmiles.drive.storage.MilesDatabase
@@ -59,7 +69,8 @@ class DriveServices private constructor(app: Application) {
     private val db = MilesDatabase.open(app)
     private val settingsStore = SettingsStore(preferences(app, "settings", scope))
     private val tripFiles = TripFiles(File(app.noBackupFilesDir, "trips"), "miles")
-    private val tripStore = TripStore(app, db, tripFiles, SystemPlaces(app), replayExport = { from, to, places -> RecordedTrip.export(from, to, places) })
+    private val places = SystemPlaces(app)
+    private val tripStore = TripStore(app, db, tripFiles, places, replayExport = { from, to, places -> RecordedTrip.export(from, to, places) })
     private val carStore = CarStore(db.cars(), db.trips(), scope, app.getString(R.string.default_car))
     private val proStore = ProStore(preferences(app, "pro", scope), createStore(app), scope)
     private val notifications = Notifications(app)
@@ -71,17 +82,30 @@ class DriveServices private constructor(app: Application) {
     val incidents = Incidents(app, db.incidents(), TripFiles(File(app.noBackupFilesDir, "incidents"), "mp4"))
     internal val control = DriveControl(
         DriveParts(app), DriveStores(tripStore, tripFiles, incidents, PhoneMemory(preferences(app, "phone", scope)), effective, notifications),
-        carStore, scope, camera,
+        carStore, scope, camera, onCritical = ::warnSecondPhone,
+    )
+    private val radio = BluetoothRadio(app, Permissions(app))
+    private val link: SecondPhoneLink = SecondPhoneLink(
+        radio, settingsStore.settings, proStore.status, control.state, scope,
+        Message.Hello(LinkFormat.VERSION, app.applicationInfo.loadLabel(app.packageManager).toString(), app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()),
+    ) { SystemClock.elapsedRealtimeNanos() * 1e-9 }
+
+    private val accidentStore = AccidentStore(
+        app, File(app.noBackupFilesDir, "accidents"), scope, { carStore.active.value }, PhonePosition(app) { control.state.value.reading },
+        places, { settingsStore.settings.value.savePlaces },
     )
 
     val controller: DriveController get() = control
     val trips: TripRepository get() = tripStore
     val cars: CarRepository get() = carStore
+    val accidents: AccidentRepository get() = accidentStore
     val settings: SettingsRepository get() = settingsStore
     val pro: ProAccess get() = proStore
     val navigation: Navigation = MapNavigation(app)
     val permissions = Permissions(app)
     val bluetooth = CarBluetooth(app)
+    /** The link between a phone in the holder and one on the dashboard. */
+    val secondPhone: SecondPhone get() = link
 
     /** Live drive or demo for the 3D view; null = nothing is running. */
     val scene: StateFlow<LiveScene?> get() = control.scene
@@ -101,7 +125,7 @@ class DriveServices private constructor(app: Application) {
             }
             override fun onActivityCreated(a: Activity, b: Bundle?) = Unit
             // Also after the system's question for a permission, which only pauses the app.
-            override fun onActivityResumed(a: Activity) = control.refresh()
+            override fun onActivityResumed(a: Activity) { control.refresh(); radio.refresh() }
             override fun onActivityPaused(a: Activity) = Unit
             override fun onActivitySaveInstanceState(a: Activity, b: Bundle) = Unit
             override fun onActivityDestroyed(a: Activity) = Unit
@@ -115,6 +139,8 @@ class DriveServices private constructor(app: Application) {
             incidents.tidy()
         }
     }
+
+    private fun warnSecondPhone(r: Reading) { link.critical(r) }
 
     companion object {
         @SuppressLint("StaticFieldLeak") // Holds only the application.

@@ -21,6 +21,7 @@ import com.adasmiles.ui.Scene
 import com.adasmiles.ui.SceneLook
 import com.adasmiles.ui.UiDeps
 import com.adasmiles.ui.format
+import com.adasmiles.ui.link.SendScreen
 import com.adasmiles.ui.milesModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -68,8 +69,9 @@ fun DriveHost(deps: UiDeps, night: Boolean, small: Boolean, destination: String?
         }
         DrivePanel.HEAD_UP_HELP -> {
             val scope = rememberCoroutineScope()
-            UnderAlert(ui) { HeadUpHelp(settings.headUpFlipped, { on -> scope.launch { deps.settings.update { it.copy(headUpFlipped = on) } } }, { model.open(DrivePanel.HEAD_UP, ui.standing) }, model::close) }
+            UnderAlert(ui) { HeadUpHelp(settings.headUpFlipped, { on -> scope.launch { deps.settings.update { it.copy(headUpFlipped = on) } } }, { model.open(DrivePanel.HEAD_UP, ui.standing) }, model::close, if (deps.secondPhone == null) null else ({ model.open(DrivePanel.SECOND_PHONE, ui.standing) })) }
         }
+        DrivePanel.SECOND_PHONE -> UnderAlert(ui) { SendScreen(deps, model::close) }
         DrivePanel.HEAD_UP -> {
             DisposableEffect(settings.headUpBrightness) {
                 deps.system.setBrightness(settings.headUpBrightness)

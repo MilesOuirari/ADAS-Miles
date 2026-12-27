@@ -27,7 +27,7 @@
     <string name="permission_notifications">Benachrichtigungen</string>
     <string name="permission_notifications_reason">Während der Fahrt zeigt eine lautlose Benachrichtigung, dass Kamera und GPS benutzt werden. Dort kannst du die Fahrt beenden, ohne die App zu öffnen.</string>
     <string name="permission_bluetooth">Geräte in der Nähe</string>
-    <string name="permission_bluetooth_reason">Die App merkt, wenn sich dein Handy mit deinem Auto verbindet. Dann bietet sie an, eine Fahrt zu starten, und beendet die Fahrt, wenn du das Auto ausschaltest.</string>
+    <string name="permission_bluetooth_reason">Die App merkt, wenn sich dein Handy mit deinem Auto verbindet. Dann bietet sie an, eine Fahrt zu starten, und beendet die Fahrt, wenn du das Auto ausschaltest. Auch für ein zweites Handy braucht sie das.</string>
 
     <!-- Data -->
     <string name="default_car">Mein Auto</string>
@@ -101,4 +101,38 @@
     <string name="note_km_backwards">Kilometerstand niedriger als nach der Fahrt davor</string>
     <string name="note_clock_changed">Uhr des Telefons wurde zurückgestellt</string>
     <string name="note_damaged">BESCHÄDIGT: passt nicht zur Prüfsumme</string>
+
+    <!-- Unfallbericht -->
+    <string name="report_file">Unfallbericht</string>
+    <string name="report_title">Unfallbericht</string>
+    <string name="report_where">Zeit und Ort</string>
+    <string name="report_date">Datum</string>
+    <string name="report_time">Uhrzeit</string>
+    <string name="report_place">Ort</string>
+    <string name="report_position">Position</string>
+    <string name="report_injured">Verletzte</string>
+    <string name="report_yes">ja</string>
+    <string name="report_no">nein</string>
+    <string name="report_own">Eigenes Fahrzeug</string>
+    <string name="report_driver">Fahrer</string>
+    <string name="report_insurer">Versicherung</string>
+    <string name="report_car">Fahrzeug</string>
+    <string name="report_plate">Kennzeichen</string>
+    <string name="report_damage">Schaden am eigenen Fahrzeug</string>
+    <string name="report_other">Anderer Beteiligter</string>
+    <string name="report_other_no">Anderer Beteiligter %1$d</string>
+    <string name="report_name">Name</string>
+    <string name="report_address">Anschrift</string>
+    <string name="report_phone">Telefon</string>
+    <string name="report_policy">Versicherungsnummer</string>
+    <string name="report_witnesses">Zeugen</string>
+    <string name="report_witness_names">Name, Anschrift, Telefon</string>
+    <string name="report_police">Polizei</string>
+    <string name="report_station">Dienststelle und Beamter</string>
+    <string name="report_file_number">Aktenzeichen</string>
+    <string name="report_story">Unfallhergang</string>
+    <string name="report_story_label">Aus Sicht des Fahrers</string>
+    <string name="report_photos">Fotos</string>
+    <string name="report_photo">Foto %1$d</string>
+    <string name="report_notice">Erstellt am %1$s mit der App ADAS Miles. Alle Angaben stammen vom Fahrer. Sie sind kein Schuldanerkenntnis.</string>
 </resources>

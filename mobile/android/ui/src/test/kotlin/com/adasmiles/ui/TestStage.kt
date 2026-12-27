@@ -92,6 +92,8 @@ class TestStage(val app: FakeApp = FakeApp(views = StillViews), private val devi
 
     fun back() { activity.get().onBackPressedDispatcher.onBackPressed(); shadowOf(Looper.getMainLooper()).idle() }
     val closed get() = activity.get().isFinishing
+    /** For what goes to other apps and comes back. */
+    val screen: ComponentActivity get() = activity.get()
 
     /** The phone is turned: a new activity with the old view models. */
     fun turn(qualifiers: String) {
@@ -105,10 +107,12 @@ class TestStage(val app: FakeApp = FakeApp(views = StillViews), private val devi
     /** The system ends the process in the background. Only what was written to the saved state comes back. */
     fun endProcess() {
         val state = Bundle()
-        activity.pause().stop().saveInstanceState(state).destroy()
+        activity.pause().stop().saveInstanceState(state)
+        // Written down before the end, as Android does: some of it is cleared with the activity.
         val parcel = Parcel.obtain()
         parcel.writeBundle(state)
         parcel.setDataPosition(0)
+        activity.destroy()
         activity = open(parcel.readBundle(ComponentActivity::class.java.classLoader))
         parcel.recycle()
     }

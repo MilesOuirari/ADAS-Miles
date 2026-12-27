@@ -10,7 +10,9 @@ import com.adasmiles.ui.UiDeps
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -21,9 +23,10 @@ class SettingsViewModel(private val deps: UiDeps) : ViewModel() {
 
     fun change(f: (Settings) -> Settings) { viewModelScope.launch { deps.settings.update(f) } }
 
-    /** Read again whenever the permission changes. */
+    /** Read again whenever the permission changes or Bluetooth is switched on. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val devices: StateFlow<List<PairedDevice>> = deps.system.grants.map { it[AppPermission.BLUETOOTH] == Grant.GRANTED }.distinctUntilChanged()
+    val devices: StateFlow<List<PairedDevice>> = deps.system.grants.map { it[AppPermission.BLUETOOTH] == Grant.GRANTED }
+        .combine(deps.secondPhone?.bluetooth ?: flowOf(true)) { allowed, on -> allowed && on }.distinctUntilChanged()
         .mapLatest { if (it) deps.system.pairedDevices() else emptyList() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), emptyList())
 
     fun deleteTrips() { viewModelScope.launch { deps.trips.deleteAll(); deps.incidents?.deleteAll() } }

@@ -57,11 +57,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.adasmiles.contracts.AccidentStep
 import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.DriveState
 import com.adasmiles.contracts.Look
 import com.adasmiles.contracts.Settings
 import com.adasmiles.trip.Sky
+import com.adasmiles.ui.accident.AccidentScreen
+import com.adasmiles.ui.accident.AccidentsScreen
 import com.adasmiles.ui.cars.CarEditScreen
 import com.adasmiles.ui.cars.CarScreen
 import com.adasmiles.ui.cars.FillUpScreen
@@ -73,6 +76,8 @@ import com.adasmiles.ui.design.Text
 import com.adasmiles.ui.design.Type
 import com.adasmiles.ui.drive.DriveHost
 import com.adasmiles.ui.home.HomeScreen
+import com.adasmiles.ui.link.ReceiverScreen
+import com.adasmiles.ui.link.SecondPhoneScreen
 import com.adasmiles.ui.pro.ProScreen
 import com.adasmiles.ui.settings.AboutScreen
 import com.adasmiles.ui.settings.IncidentsScreen
@@ -171,6 +176,10 @@ internal object Routes {
     const val LICENCES = "licences"
     const val ABOUT = "about"
     const val INCIDENTS = "incidents"
+    const val SECOND_PHONE = "secondphone"
+    const val HEAD_UP = "headup"
+    const val ACCIDENTS = "accidents"
+    fun accident(id: Long, first: AccidentStep) = "accident/$id/$first"
     fun trip(id: Long) = "trip/$id"
     const val REPLAY = "replay/{id}"
     fun replay(id: Long) = "replay/$id"
@@ -189,7 +198,7 @@ private enum class Tab(val route: String, val label: Int, val icon: ImageVector)
 /** The tab a page belongs to. */
 private fun tabOf(route: String?): Tab? = when (route?.substringBefore('/')) {
     null -> null
-    Routes.HOME -> Tab.HOME
+    Routes.HOME, Routes.ACCIDENTS, "accident" -> Tab.HOME
     Routes.TRIPS, Routes.LOGBOOK, Routes.PRACTICE, "trip" -> Tab.TRIPS
     Routes.CAR, "caredit", "fillup" -> Tab.CAR
     else -> Tab.SETTINGS
@@ -207,8 +216,8 @@ private fun Pages(deps: UiDeps, night: Boolean, onDestination: (String?) -> Unit
     }
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // The replay needs the whole window.
-        val rail = maxWidth >= 600.dp && route != Routes.REPLAY
+        // These need the whole window.
+        val rail = maxWidth >= 600.dp && route != Routes.REPLAY && route != Routes.HEAD_UP
         val tab = Tab.entries.find { it.route == route }
         if (rail) Row(Modifier.fillMaxSize()) {
             Tabs(tabOf(route), nav, rail = true)
@@ -276,6 +285,10 @@ private fun Graph(deps: UiDeps, nav: NavHostController, night: Boolean, onDestin
         composable(Routes.LICENCES) { LicencesScreen(back) }
         composable(Routes.ABOUT) { AboutScreen(deps, go, back) }
         composable(Routes.INCIDENTS) { IncidentsScreen(deps, back) }
+        composable(Routes.SECOND_PHONE) { SecondPhoneScreen(deps, go, back) }
+        composable(Routes.HEAD_UP) { ReceiverScreen(deps, back) }
+        composable(Routes.ACCIDENTS) { AccidentsScreen(deps, go, back) }
+        composable("accident/{id}/{first}", id) { AccidentScreen(deps, it.arguments!!.getLong("id"), AccidentStep.valueOf(it.arguments!!.getString("first")!!), back) }
     }
 }
 

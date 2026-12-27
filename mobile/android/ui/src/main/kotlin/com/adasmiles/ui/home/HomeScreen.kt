@@ -2,6 +2,8 @@ package com.adasmiles.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,22 +16,28 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.adasmiles.contracts.ProFeature
@@ -84,9 +92,11 @@ fun HomeScreen(deps: UiDeps, night: Boolean, onDestination: (String?) -> Unit, g
             deps.views.Scene(Scene.Parked, SceneLook(night = night, paint = car.paint, covered = covered), Modifier.fillMaxSize())
             Box(Modifier.fillMaxWidth().height(96.dp).background(Brush.verticalGradient(listOf(Miles.colors.skyTop, Miles.colors.skyTop.copy(alpha = 0f)))))
             IntoSky(foot)
-            Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = Space.page, vertical = Space.l)) {
-                Text(car.name.ifBlank { stringResource(R.string.app_name) }, Modifier.semantics { heading() }, style = Type.title)
-            }
+            val name = @Composable { m: Modifier -> Text(car.name.ifBlank { stringResource(R.string.app_name) }, m.semantics { heading() }, style = Type.title) }
+            val help = @Composable { AccidentHelp { go(Routes.ACCIDENTS) } }
+            val top = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = Space.page, vertical = Space.l)
+            if (largeText()) Column(top, Arrangement.spacedBy(Space.m)) { name(Modifier); help() }
+            else Row(top, Arrangement.spacedBy(Space.m)) { name(Modifier.weight(1f)); help() }
         }
     }
     val below: @Composable ColumnScope.() -> Unit = {
@@ -136,6 +146,17 @@ fun HomeScreen(deps: UiDeps, night: Boolean, onDestination: (String?) -> Unit, g
             Column(Modifier.widthIn(max = Space.column).fillMaxWidth().padding(horizontal = Space.page).padding(top = Space.l, bottom = Space.xl), content = below)
         }
     }
+}
+
+/** Small, but always there: after an accident nobody searches in menus. */
+@Composable
+private fun AccidentHelp(onClick: () -> Unit) = Row(
+    Modifier.heightIn(min = Space.touch).clip(CircleShape).background(Miles.colors.panel).border(Space.hair, Miles.colors.outline, CircleShape)
+        .clickable(role = Role.Button, onClick = onClick).padding(start = Space.m, end = Space.l),
+    Arrangement.spacedBy(Space.s), Alignment.CenterVertically,
+) {
+    Icon(Icons.help, null)
+    Text(stringResource(R.string.accident_help), style = Type.small.copy(fontWeight = FontWeight.SemiBold))
 }
 
 @Composable

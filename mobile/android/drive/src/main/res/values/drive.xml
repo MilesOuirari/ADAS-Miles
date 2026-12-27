@@ -27,7 +27,7 @@
     <string name="permission_notifications">Notifications</string>
     <string name="permission_notifications_reason">During a drive a silent notification shows that camera and GPS are in use. You can end the drive there without opening the app.</string>
     <string name="permission_bluetooth">Devices nearby</string>
-    <string name="permission_bluetooth_reason">The app notices when your phone connects to your car. It then offers to start a drive, and ends the drive when you switch the car off.</string>
+    <string name="permission_bluetooth_reason">The app notices when your phone connects to your car. It then offers to start a drive, and ends the drive when you switch the car off. It also needs this to talk to a second phone.</string>
 
     <!-- Data -->
     <string name="default_car">My car</string>
@@ -101,4 +101,38 @@
     <string name="note_km_backwards">odometer lower than after the trip before</string>
     <string name="note_clock_changed">clock of the phone was set back</string>
     <string name="note_damaged">DAMAGED: does not match its checksum</string>
+
+    <!-- Accident report -->
+    <string name="report_file">Accident-report</string>
+    <string name="report_title">Accident report</string>
+    <string name="report_where">Time and place</string>
+    <string name="report_date">Date</string>
+    <string name="report_time">Time</string>
+    <string name="report_place">Place</string>
+    <string name="report_position">Position</string>
+    <string name="report_injured">Anybody injured</string>
+    <string name="report_yes">yes</string>
+    <string name="report_no">no</string>
+    <string name="report_own">Own car</string>
+    <string name="report_driver">Driver</string>
+    <string name="report_insurer">Insurance company</string>
+    <string name="report_car">Car</string>
+    <string name="report_plate">Number plate</string>
+    <string name="report_damage">Damage to the own car</string>
+    <string name="report_other">The other party</string>
+    <string name="report_other_no">Other party %1$d</string>
+    <string name="report_name">Name</string>
+    <string name="report_address">Address</string>
+    <string name="report_phone">Phone</string>
+    <string name="report_policy">Policy number</string>
+    <string name="report_witnesses">Witnesses</string>
+    <string name="report_witness_names">Name, address, phone</string>
+    <string name="report_police">Police</string>
+    <string name="report_station">Station and officer</string>
+    <string name="report_file_number">File number</string>
+    <string name="report_story">What happened</string>
+    <string name="report_story_label">As the driver saw it</string>
+    <string name="report_photos">Photos</string>
+    <string name="report_photo">Photo %1$d</string>
+    <string name="report_notice">Created on %1$s with the app ADAS Miles. All statements are by the driver. They are no admission of guilt.</string>
 </resources>

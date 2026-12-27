@@ -14,7 +14,7 @@ import java.util.Locale
 /** Address of a position; null if it cannot be found out now. */
 internal fun interface Places { suspend fun name(lat: Double, lon: Double): String? }
 
-/** The phone's own address service, which asks its maker's server. Used only after a trip and only if the driver wants it. */
+/** The phone's own address service, which asks its maker's server. Used only after a trip or an accident, and only if the driver wants it. */
 internal class SystemPlaces(private val context: Context) : Places {
     override suspend fun name(lat: Double, lon: Double): String? {
         if (!Geocoder.isPresent()) return null

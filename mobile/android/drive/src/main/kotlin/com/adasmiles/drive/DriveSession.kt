@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import androidx.lifecycle.LifecycleOwner
+import com.adasmiles.contracts.AlertLevel
 import com.adasmiles.contracts.CarProfile
 import com.adasmiles.contracts.Problem
 import com.adasmiles.contracts.Reading
@@ -94,6 +95,8 @@ internal class DriveSession(
     private val picture: CameraPicture,
     private val onMoment: (Moment) -> Unit,
     private val onParked: () -> Unit,
+    /** Called with every reading that holds a critical warning, on the thread that found it. Must not wait. */
+    private val onCritical: (Reading) -> Unit = {},
 ) {
     private val context = parts.context
     val engine: LiveEngine = parts.engine()
@@ -219,9 +222,11 @@ internal class DriveSession(
     /** Vision thread. Warnings first, everything else afterwards. */
     private fun analyse(frame: Frame) {
         engine.picture(frame)
-        engine.reading(parts.seconds())?.let { alerts.offer(it.alert, settings, it.time) }
+        engine.reading(parts.seconds())?.let { alerts.offer(it.alert, settings, it.time); passOn(it) }
         carefully { taps.forEach { it.offer(frame) } }
     }
+
+    private fun passOn(r: Reading) { if (r.alert.level == AlertLevel.CRITICAL) onCritical(r) }
 
     /** A mistake in counting kilometres or in the camera view must not end the warnings. */
     private inline fun carefully(work: () -> Unit) {
@@ -236,7 +241,7 @@ internal class DriveSession(
         val now = parts.seconds()
         val r = engine.reading(now)
         // Again here for warnings that do not come from a picture, such as speeding.
-        if (r != null) alerts.offer(r.alert, settings, now)
+        if (r != null) { alerts.offer(r.alert, settings, now); passOn(r) }
         if (count % 20 == 0L) second(now, r)
         if (count % 2 == 0L) {
             if (r != null) {

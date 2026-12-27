@@ -89,6 +89,7 @@ class AppSystem(private val context: Context, private val permissions: Permissio
         val wanted = when (page) {
             SystemPage.APP -> app
             SystemPage.LOCATION -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            SystemPage.BLUETOOTH -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
             SystemPage.NOTIFICATIONS -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             SystemPage.SUBSCRIPTIONS -> Intent(Intent.ACTION_VIEW, "https://play.google.com/store/account/subscriptions?package=${context.packageName}".toUri())
         }
@@ -99,6 +100,8 @@ class AppSystem(private val context: Context, private val permissions: Permissio
         (activity ?: context).startActivity(if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) else intent)
         true
     } catch (e: ActivityNotFoundException) { Log.w("miles", "no app for $intent", e); false } catch (e: SecurityException) { Log.w("miles", "not allowed: $intent", e); false }
+
+    override fun dial(number: String) = go(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number.replace(" ", ""), null)))
 
     override fun share(address: String, mime: String) = share(address.toUri(), mime)
 
@@ -133,7 +136,7 @@ class AppSystem(private val context: Context, private val permissions: Permissio
         if (on) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    override suspend fun pairedDevices(): List<PairedDevice> = withContext(Dispatchers.IO) { devices().map { PairedDevice(it.name, it.address) } }
+    override suspend fun pairedDevices(): List<PairedDevice> = withContext(Dispatchers.IO) { devices().map { PairedDevice(it.name, it.address, it.phone) } }
 
     private val AppPermission.own get() = when (this) {
         AppPermission.CAMERA -> Permission.CAMERA

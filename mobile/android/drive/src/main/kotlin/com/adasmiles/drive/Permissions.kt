@@ -15,7 +15,7 @@ enum class Permission(@param:StringRes val title: Int, @param:StringRes val reas
         listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
     ),
     NOTIFICATIONS(R.string.permission_notifications, R.string.permission_notifications_reason, listOf(Manifest.permission.POST_NOTIFICATIONS), 33),
-    /** Only when the driver chooses his car's Bluetooth. */
+    /** Only when the driver chooses his car's Bluetooth or links a second phone. */
     BLUETOOTH(R.string.permission_bluetooth, R.string.permission_bluetooth_reason, listOf(Manifest.permission.BLUETOOTH_CONNECT), 31),
 }
 

@@ -7,6 +7,7 @@ import androidx.core.location.LocationManagerCompat
 import com.adasmiles.contracts.DriveController
 import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.DriveState
+import com.adasmiles.contracts.Reading
 import com.adasmiles.contracts.TripRecord
 import com.adasmiles.contracts.TripTotals
 import com.adasmiles.drive.alerts.Alerts
@@ -42,6 +43,7 @@ internal class DriveControl(
     private val scope: CoroutineScope,
     private val picture: CameraPicture,
     private val visible: () -> Boolean = ::appVisible,
+    private val onCritical: (Reading) -> Unit = {},
 ) : DriveController {
     private val context = parts.context
     private val permissions = Permissions(context)
@@ -90,7 +92,7 @@ internal class DriveControl(
         }
         scope.launch {
             steps.withLock {
-                val drive = DriveSession(parts, stores, cars.forTrip(), scope, s, picture, ::moment, ::parked)
+                val drive = DriveSession(parts, stores, cars.forTrip(), scope, s, picture, ::moment, ::parked, onCritical)
                 session = drive
                 drive.engine.scene?.let { sceneFlow.value = LiveScene(it, parts::seconds) }
                 try {

@@ -49,6 +49,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.shadows.ShadowPowerManager
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** Whole drives from start to saved trip; only camera, sound, networks and the C++ engine are replaced. */
 @RunWith(AndroidJUnit4::class)
@@ -70,6 +71,8 @@ class DriveControlTest {
     private var places = 0
     private var prepare: FakeEngine.() -> Unit = {}
     private var visible = true
+    /** Critical readings and the thread that found them. */
+    private val passedOn = CopyOnWriteArrayList<Pair<Reading, Thread>>()
     private lateinit var control: DriveControl
     private lateinit var trips: TripStore
 
@@ -89,7 +92,7 @@ class DriveControlTest {
         )
         val stores = DriveStores(trips, files, Incidents(app, db.incidents(), TripFiles(File(app.noBackupFilesDir, "incidents"), "mp4")),
             PhoneMemory(preferences(app, "phone${System.nanoTime()}", scope)), settings, Notifications(app))
-        control = DriveControl(parts, stores, CarStore(db.cars(), db.trips(), scope, "My car"), scope, CameraPicture(), { visible })
+        control = DriveControl(parts, stores, CarStore(db.cars(), db.trips(), scope, "My car"), scope, CameraPicture(), { visible }, { passedOn += it to Thread.currentThread() })
     }
 
     @After fun close() { scope.cancel(); db.close(); ShadowPowerManager.clearWakeLocks() }
@@ -334,11 +337,16 @@ class DriveControlTest {
         drive()
         move(20f, 2)
         steps.until("camera") { camera.isOpen }
+        assertTrue(passedOn.isEmpty())
         engine.now = engine.now.copy(alert = Alert(AlertKind.CLOSING_IN, AlertLevel.CRITICAL, 5, 1))
         camera.onFrame(testFrame())
         assertEquals("without waiting for the next step", 1, speakers.last().played.size)
+        // This is the thread of the camera here.
+        val fromPicture = passedOn.filter { it.second === Thread.currentThread() }
+        assertEquals("nor does the second phone", 5L, fromPicture.single().first.alert.serial)
         steps.run(20)
         assertEquals("once", 1, speakers.last().played.size)
+        assertTrue("also from the steps in between", passedOn.size >= 20)
     }
 
     @Test fun `changed settings reach the engine during the drive`() {

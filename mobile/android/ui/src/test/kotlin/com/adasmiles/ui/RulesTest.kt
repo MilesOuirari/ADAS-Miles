@@ -6,17 +6,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.adasmiles.contracts.AccidentReport
+import com.adasmiles.contracts.AccidentStep
 import com.adasmiles.contracts.BusinessDetails
 import com.adasmiles.contracts.CarProfile
 import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.DriveState
 import com.adasmiles.contracts.Look
+import com.adasmiles.contracts.OtherParty
 import com.adasmiles.contracts.ProKind
 import com.adasmiles.contracts.ProStatus
 import com.adasmiles.contracts.Problem
 import com.adasmiles.contracts.Reading
 import com.adasmiles.contracts.Settings
 import com.adasmiles.contracts.TripPurpose
+import com.adasmiles.contracts.coordinates
+import com.adasmiles.ui.accident.isStarted
+import com.adasmiles.ui.accident.missing
+import com.adasmiles.ui.accident.unfinished
 import com.adasmiles.ui.cars.Learned
 import com.adasmiles.ui.cars.learnedOf
 import com.adasmiles.ui.design.Palette
@@ -222,6 +229,37 @@ class RulesTest {
         val second = ReplayViewModel.momentAfter(moments, first.seconds - ReplayViewModel.LEAD_IN)!!
         assertEquals(moments.sortedBy { it.seconds }.take(2), listOf(first, second))
         assertNull(ReplayViewModel.momentAfter(moments, Samples.replay.length))
+    }
+
+    // After an accident
+
+    @Test fun theReportNamesWhatTheInsurerWillAskFor() {
+        val empty = AccidentReport(1, 0, Samples.ZONE)
+        assertEquals(emptyList<AccidentStep>(), AccidentStep.entries.filter { empty.isStarted(it) })
+        assertEquals(AccidentStep.entries - AccidentStep.SUMMARY, AccidentStep.entries.filter { Samples.accident.isStarted(it) })
+        assertEquals(emptyList<Int>(), AccidentStep.entries.flatMap { Samples.accident.missing(it) })
+        assertEquals(listOf(R.string.accident_place, R.string.accident_missing_injured), empty.missing(AccidentStep.INJURED))
+        assertEquals("the position says enough", listOf(R.string.accident_missing_injured), empty.copy(lat = 50.0, lon = 7.0).missing(AccidentStep.INJURED))
+        assertEquals("nobody was injured is an answer", emptyList<Int>(), empty.copy(place = "Köln", injured = false).missing(AccidentStep.INJURED))
+        assertEquals(listOf(R.string.accident_plate, R.string.accident_name, R.string.accident_insurer), empty.missing(AccidentStep.OTHERS))
+        val second = Samples.accident.copy(other = Samples.accident.other + OtherParty(name = "Eva", plate = "K-X 1"))
+        assertEquals("everybody counts", listOf(R.string.accident_insurer), second.missing(AccidentStep.OTHERS))
+        assertEquals("witnesses are not always there", emptyList<Int>(), empty.missing(AccidentStep.WITNESSES))
+        assertTrue("no is an answer too", empty.copy(injured = false).isStarted(AccidentStep.INJURED))
+        assertFalse("an empty form is nobody", empty.copy(other = listOf(OtherParty())).isStarted(AccidentStep.OTHERS))
+    }
+
+    @Test fun onlyAFreshReportIsContinued() {
+        fun report(id: Long, hoursAgo: Int, vararg done: AccidentStep) = AccidentReport(id, Samples.NOW - hoursAgo * 3_600_000L, Samples.ZONE, done = done.toSet())
+        assertEquals(2L, unfinished(listOf(report(1, 5), report(2, 1), report(3, 30)), Samples.NOW)?.id)
+        assertEquals("shared is finished", 1L, unfinished(listOf(report(1, 5), report(2, 1, AccidentStep.SUMMARY)), Samples.NOW)?.id)
+        assertNull(unfinished(listOf(report(1, 13), report(2, -2)), Samples.NOW))
+    }
+
+    @Test fun aPositionCanBeReadOutInEveryLanguage() {
+        assertEquals("N 47.72345°, E 10.31234°", AccidentReport(1, 0, "", lat = 47.723451, lon = 10.312339).coordinates)
+        assertEquals("S 33.90000°, W 0.50000°", AccidentReport(1, 0, "", lat = -33.9, lon = -0.5).coordinates)
+        assertNull(AccidentReport(1, 0, "", lat = 47.0).coordinates)
     }
 
     // Texts

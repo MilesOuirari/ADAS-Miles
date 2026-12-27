@@ -78,7 +78,7 @@ class AppSystemTest {
     @Test fun `pages of the system`() {
         val seen = SystemPage.entries.map { system.open(it); shadowOf(app).nextStartedActivity }
         assertEquals(
-            listOf("android.settings.APPLICATION_DETAILS_SETTINGS", "android.settings.LOCATION_SOURCE_SETTINGS", "android.settings.APP_NOTIFICATION_SETTINGS", Intent.ACTION_VIEW),
+            listOf("android.settings.APPLICATION_DETAILS_SETTINGS", "android.settings.LOCATION_SOURCE_SETTINGS", "android.settings.APP_NOTIFICATION_SETTINGS", Intent.ACTION_VIEW, "android.settings.BLUETOOTH_SETTINGS"),
             seen.map { it.action },
         )
         assertEquals("package:${app.packageName}", seen[0].dataString)
@@ -108,6 +108,15 @@ class AppSystemTest {
         assertTrue(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0)
         system.keepScreenOn(false)
         assertFalse(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0)
+    }
+
+    @Test fun `the phone app opens with the number and does not call`() {
+        assertTrue(system.dial("0800 250 260 0"))
+        val asked = shadowOf(app).nextStartedActivity
+        assertEquals(Intent.ACTION_DIAL, asked.action)
+        assertEquals("tel:08002502600", asked.dataString)
+        shadowOf(app).checkActivities(true)
+        assertFalse("a tablet without a phone app", system.dial("112"))
     }
 
     @Test fun `without an activity nothing breaks`() {

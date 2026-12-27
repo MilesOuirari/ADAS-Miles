@@ -88,6 +88,10 @@ data class Settings(
     val showDiagnostics: Boolean = false,
     /** After two hours at the wheel, at night after one and a half. */
     val remindBreak: Boolean = true,
+    /** Send speed, limit and warnings to a second phone on the dashboard. */
+    val secondPhone: Boolean = false,
+    /** On the second phone: Bluetooth address of the phone in the holder; empty = none chosen yet. */
+    val holderPhone: String = "",
 )
 
 interface SettingsRepository {

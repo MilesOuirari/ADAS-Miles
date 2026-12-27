@@ -1,6 +1,10 @@
 package com.adasmiles.ui
 
+import android.app.Activity
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.MediaStore
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -13,20 +17,28 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.core.content.IntentCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.adasmiles.contracts.AccidentReport
+import com.adasmiles.contracts.AccidentStep
 import com.adasmiles.contracts.AlertKind
 import com.adasmiles.contracts.AlertLevel
 import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.DriveState
 import com.adasmiles.contracts.Look
+import com.adasmiles.contracts.OtherParty
 import com.adasmiles.contracts.ProKind
 import com.adasmiles.contracts.ProOffer
 import com.adasmiles.contracts.ProStatus
 import com.adasmiles.contracts.Problem
 import com.adasmiles.contracts.Settings
 import com.adasmiles.contracts.TripPurpose
+import com.adasmiles.ui.accident.TakePhoto
 import com.adasmiles.ui.sample.FakeApp
 import com.adasmiles.ui.sample.Samples
 import com.adasmiles.ui.welcome.TERMS_VERSION
@@ -38,6 +50,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -440,5 +453,276 @@ class AppTest {
         fun state(title: String) = rule.onNode(hasText(title)).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
         assertEquals("Kostenlos und in Pro", state("Warnungen"))
         assertEquals("Nur in Pro", state("Tempolimits"))
+    }
+
+    // After an accident
+
+    private val here = "Deutzer Freiheit 14, 50679 Köln"
+    private fun Use.report() = app.accidents.list.value.single()
+    private fun Use.begin() { act.tap("Unfallhilfe"); act.tap("Unfallhilfe starten") }
+    /** Opens [step] from the finished report. */
+    private fun Use.openStep(step: String) { act.tap("Unfallhilfe"); act.tap(here); act.tap(step) }
+    private fun reported(vararg reports: AccidentReport = arrayOf(Samples.accident)) = FakeApp(accidents = reports.toList())
+
+    @Test fun theStepsLeadToTheReport() = use(FakeApp()) {
+        begin()
+        act.tap("Alle sind in Sicherheit")
+        shows(here)
+        act.tap("Nein")
+        act.tap("Weiter")
+        shows("Alkohol oder Drogen könnten im Spiel sein.")
+        act.tap("Weiter")
+        act.tap("Überspringen")
+        hides("Weiter")
+        act.type("BN-XY 123")
+        act.tap("Weiter")
+        act.tap("Überspringen")
+        shows("Gib keine Schuld zu")
+        act.tap("Überspringen")
+        shows("Dein Bericht")
+        shows("Fehlt: Name, Versicherung")
+        assertEquals("the photos were skipped", setOf(AccidentStep.SAFE, AccidentStep.INJURED, AccidentStep.POLICE, AccidentStep.OTHERS), report().done)
+        assertEquals(listOf(false, "BN-XY 123", "K-AM 1420"), listOf(report().injured, report().other.single().plate, report().ownPlate))
+        back()
+        shows("Weiter mit dem Bericht von 17:05")
+        act.tap("Weiter mit dem Bericht von 17:05")
+        act.tap("PDF erstellen und teilen")
+        assertEquals(listOf("share content://report application/pdf"), app.system.calls)
+        back()
+        shows("Unfallhilfe starten")
+        assertEquals("one report", 1, app.accidents.calls.count { it == "begin" })
+    }
+
+    @Test fun backGoesStepByStepAndTheReportLeadsToEveryStep() = use(FakeApp()) {
+        begin()
+        repeat(3) { act.tap(if (it == 0) "Überspringen" else "Weiter") }
+        shows("Fotos machen")
+        back()
+        shows("Brauchst du die Polizei?")
+        assertTrue("skipped is not done", AccidentStep.SAFE !in report().done)
+        act.tap("Zum Bericht")
+        act.tap("Was ist passiert?")
+        back()
+        shows("Dein Bericht")
+        act.tap("Sind alle in Sicherheit?")
+        act.tap("Alle sind in Sicherheit")
+        shows("Dein Bericht")
+        back()
+        shows("Deine Berichte")
+        back()
+        shows("Fahrt starten")
+    }
+
+    @Test fun anAccidentReportSurvivesEverything() = use(reported()) {
+        openStep("Wer war beteiligt?")
+        rule.onNode(hasText("BN-XY 123")).performTextReplacement("SU-AB 9")
+        assertEquals("there without a button", "SU-AB 9", report().other.single().plate)
+        assertEquals("the rest stays", Samples.accident.other.single().copy(plate = "SU-AB 9"), report().other.single())
+        stage.turn("de-rDE-w852dp-h393dp-land-night-xhdpi")
+        rule.waitForIdle()
+        shows("SU-AB 9")
+        stage.endProcess()
+        rule.waitForIdle()
+        shows("SU-AB 9")
+        back()
+        shows("Dein Bericht")
+    }
+
+    @Test fun theAppNeverCallsByItself() = use(FakeApp()) {
+        act.tap("Unfallhilfe")
+        shows("Auf Anrufen tippst du selbst.", part = true)
+        act.tap("112 anrufen")
+        assertEquals(listOf("dial 112"), app.system.calls)
+        act.tap("Unfallhilfe starten")
+        repeat(2) { act.tap(if (it == 0) "Überspringen" else "Weiter") }
+        act.tap("110 anrufen")
+        app.system.phone = false
+        act.tap("110 anrufen")
+        shows("Dieses Gerät kann nicht telefonieren. Ruf mit einem anderen Handy die 110 an.")
+        act.tap("Weiter")
+        act.tap("Überspringen")
+        hides("Dieses Gerät", part = true)
+        act.tap("0800 250 260 0 anrufen")
+        assertEquals("dial 0800 250 260 0", app.system.calls.last())
+        shows("Dieses Gerät", part = true)
+        act.type("BN-XY 123")
+        rule.onAllNodes(hasSetTextAction() and hasText("Versicherung")).onFirst().performTextInput("Muster")
+        rule.waitForIdle()
+        hides("0800 250 260 0 anrufen")
+    }
+
+    private fun Use.askCamera() = act.tap("Foto aufnehmen").let { shadowOf(stage.screen).nextStartedActivityForResult }
+    private fun Use.answer(requestCode: Int, result: Int) { stage.screen.activityResultRegistry.dispatchResult(requestCode, result, null); rule.waitForIdle() }
+
+    /** The camera is large: while it is open, the phone may stop the app behind it. */
+    @Test fun aPhotoArrivesAlsoAfterTheEndOfTheProcess() = use(reported(Samples.accident.copy(photos = emptyList()))) {
+        openStep("Fotos machen")
+        val asked = askCamera()
+        assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, asked.intent.action)
+        val address = Uri.parse("content://photo/1")
+        assertEquals(address, IntentCompat.getParcelableExtra(asked.intent, MediaStore.EXTRA_OUTPUT, Uri::class.java))
+        // Asked directly: this version of Android would still add it by itself when the camera app starts.
+        val own = TakePhoto.createIntent(stage.screen, address)
+        assertEquals("the camera app may write there", address, own.clipData?.getItemAt(0)?.uri)
+        assertTrue(own.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0)
+        stage.endProcess()
+        answer(asked.requestCode, Activity.RESULT_OK)
+        assertEquals(listOf("photo true"), app.accidents.calls)
+        shows("Foto 1")
+    }
+
+    @Test fun aPhotoArrivesAlsoWhenThePhoneWasTurnedForIt() = use(reported(Samples.accident.copy(photos = emptyList()))) {
+        openStep("Fotos machen")
+        val asked = askCamera()
+        stage.turn("de-rDE-w852dp-h393dp-land-night-xhdpi")
+        answer(asked.requestCode, Activity.RESULT_OK)
+        assertEquals(listOf("photo true"), app.accidents.calls)
+        val second = askCamera()
+        stage.turn("de-rDE-w393dp-h852dp-night-xhdpi")
+        answer(second.requestCode, Activity.RESULT_OK)
+        assertEquals(listOf("1.jpg", "2.jpg"), report().photos)
+    }
+
+    @Test fun aPhotoCanFailAndBeDeleted() = use(reported(Samples.accident.copy(photos = listOf("1.jpg")))) {
+        openStep("Fotos machen")
+        answer(askCamera().requestCode, Activity.RESULT_CANCELED)
+        assertEquals("the address is cleaned up", listOf("photo false"), app.accidents.calls)
+        hides("Das Foto ist nicht angekommen", part = true)
+        app.accidents.photo = false
+        answer(askCamera().requestCode, Activity.RESULT_OK)
+        shows("Das Foto ist nicht angekommen", part = true)
+        act.tap("Foto 1")
+        act.tap("Foto löschen")
+        act.tap("Abbrechen")
+        assertEquals(1, report().photos.size)
+        act.tap("Foto löschen")
+        act.tap("Löschen")
+        assertEquals(emptyList<String>(), report().photos)
+    }
+
+    @Test fun withoutTheCameraTheDriverIsToldWhatToDo() {
+        for ((grant, call) in listOf(Grant.ASKABLE to "request CAMERA", Grant.BLOCKED to "open APP")) use(reported().apply { system.grants.value += AppPermission.CAMERA to grant }) {
+            openStep("Fotos machen")
+            shows("Android öffnet die Kamera erst", part = true)
+            act.tap("Foto aufnehmen")
+            assertNull(shadowOf(stage.screen).nextStartedActivityForResult)
+            assertEquals(listOf(call), app.system.calls)
+        }
+        use(reported()) {
+            openStep("Fotos machen")
+            shadowOf(stage.screen.application).checkActivities(true)
+            act.tap("Foto aufnehmen")
+            shows("Die Kamera lässt sich von hier nicht öffnen", part = true)
+        }
+    }
+
+    @Test fun thePlaceIsLookedForAsSoonAsItIsAllowed() = use(FakeApp(grants = AppPermission.entries.associateWith { Grant.ASKABLE }).apply { accidents.here = null }) {
+        begin()
+        act.tap("Überspringen")
+        act.tap("Position suchen")
+        assertEquals(listOf("request LOCATION"), app.system.calls)
+        app.accidents.here = 50.93841 to 6.98217
+        app.system.grants.value += AppPermission.LOCATION to Grant.GRANTED
+        rule.waitForIdle()
+        shows("N 50.93841°, E 6.98217°")
+        shows(here)
+        act.tap("Position entfernen")
+        assertNull(report().lat)
+        assertEquals("the address may be right all the same", here, report().place)
+        app.accidents.locating.value = setOf(report().id)
+        rule.waitForIdle()
+        shows("Die Position wird gesucht")
+        hides("Position suchen")
+    }
+
+    @Test fun severalPeopleAreKeptApart() = use(reported()) {
+        openStep("Wer war beteiligt?")
+        hides("Person 1")
+        act.tap("Weitere Person")
+        shows("Person 2")
+        act.tap("Person 2 entfernen")
+        assertEquals("nothing was in it", 1, report().other.size)
+        act.tap("Weitere Person")
+        act.tap("Person 1 entfernen")
+        act.tap("Abbrechen")
+        assertEquals(2, report().other.size)
+        act.tap("Person 1 entfernen")
+        act.tap("Löschen")
+        assertEquals(listOf(OtherParty()), report().other)
+    }
+
+    @Test fun theHelpIsThereAfterTheDriveAndNotDuringIt() {
+        val now = Samples.commute.copy(endMillis = Samples.NOW - 5 * 60_000)
+        use(FakeApp(Samples.driving, trips = listOf(now))) {
+            hides("Unfallhilfe")
+            set(DriveState(finishedTrip = now.id))
+            shows("Bonn – Köln, Deutz")
+            act.tap("Unfallhilfe")
+            shows("Unfallhilfe starten")
+        }
+        for (quiet in listOf(Samples.commute, now.copy(demo = true))) use(FakeApp(DriveState(finishedTrip = now.id), trips = listOf(quiet))) {
+            shows("Fahrt löschen")
+            hides("Unfallhilfe")
+            back()
+            shows("Unfallhilfe")
+        }
+    }
+
+    @Test fun aReportIsDeletedOnlyAfterAQuestion() = use(reported()) {
+        act.tap("Unfallhilfe")
+        act.tap("Bericht löschen")
+        act.tap("Abbrechen")
+        assertEquals(1, app.accidents.list.value.size)
+        act.tap("Bericht löschen")
+        act.tap("Löschen")
+        assertEquals(listOf("delete"), app.accidents.calls)
+        hides("Deine Berichte")
+        shows("Unfallhilfe starten")
+    }
+
+    @Test fun aReportThatIsGoneClosesItsPage() = use(reported()) {
+        openStep("Was ist passiert?")
+        app.accidents.list.value = emptyList()
+        rule.waitForIdle()
+        shows("Unfallhilfe starten")
+    }
+
+    @Test fun twoTouchesMakeOneReport() = use(FakeApp()) {
+        app.accidents.ready.value = false
+        act.tap("Unfallhilfe")
+        repeat(2) { act.tap("Unfallhilfe starten") }
+        app.accidents.ready.value = true
+        rule.waitForIdle()
+        shows("Sind alle in Sicherheit?")
+        assertEquals(listOf("begin", "locate"), app.accidents.calls)
+    }
+
+    @Test fun troubleWithTheReportIsSaid() = use(reported().apply { accidents.document = null }) {
+        act.tap("Unfallhilfe")
+        act.tap(here)
+        act.tap("PDF erstellen und teilen")
+        shows("Das hat nicht geklappt")
+        assertEquals(emptyList<String>(), app.system.calls)
+        assertFalse("not shared, so not finished", AccidentStep.SUMMARY in report().done)
+        app.accidents.unsaved.value = true
+        rule.waitForIdle()
+        shows("Der Bericht lässt sich gerade nicht speichern", part = true)
+    }
+
+    /** The clocks at the place of the accident count, not those of the phone. */
+    @Test fun theTimeCanBeCorrected() = use(reported(Samples.accident.copy(zoneId = "America/New_York"))) {
+        act.tap("Unfallhilfe")
+        act.tap(here)
+        shows("Do., 10. Dez. 2026, 10:25")
+        act.tap("Zeitpunkt")
+        act.tap("Weiter")
+        rule.onNode(hasSetTextAction() and hasText("10")).performTextReplacement("09")
+        act.tap("OK")
+        assertEquals(Samples.accident.timeMillis - 3_600_000, report().timeMillis)
+        act.tap("Zeitpunkt")
+        act.tap("Weiter")
+        rule.onNode(hasSetTextAction() and hasText("09")).performTextReplacement("23")
+        act.tap("OK")
+        assertEquals("not in the future", Samples.NOW, report().timeMillis)
     }
 }

@@ -1,7 +1,10 @@
 package com.adasmiles.app
 
 import android.Manifest
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothManager
 import android.content.Intent
+import android.graphics.Bitmap
 import android.location.Location
 import android.location.LocationManager
 import android.os.Looper
@@ -18,9 +21,12 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.Problem
+import com.adasmiles.contracts.Sending
 import com.adasmiles.contracts.Settings
 import com.adasmiles.drive.DriveService
+import java.io.File
 import java.time.Duration
+import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -41,6 +47,8 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowGLSurfaceView
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /**
  * The real app from the first start to a saved trip: real screens, services, database and C++ engine.
@@ -127,6 +135,8 @@ class WholeAppTest {
         firstStart()
         demo()
         pages()
+        secondPhone()
+        accident()
         drive()
     }
 
@@ -158,6 +168,51 @@ class WholeAppTest {
         }
     }
 
+    private val linkThreads get() = Thread.getAllStackTraces().keys.map { it.name }.filter { it.startsWith("miles-link") }
+
+    /** Set up as the phone in the holder, then used as the one on the dashboard. The other phone does not exist here. */
+    private fun secondPhone() {
+        val bluetooth = phone.getSystemService(BluetoothManager::class.java).adapter
+        val pixel = bluetooth.getRemoteDevice("00:11:22:33:44:77")
+        shadowOf(pixel).setName("Pixel 9")
+        shadowOf(pixel).setBluetoothClass(ReflectionHelpers.callConstructor(BluetoothClass::class.java, ClassParameter.from(Int::class.javaPrimitiveType, BluetoothClass.Device.PHONE_SMART)))
+        shadowOf(bluetooth).setBondedDevices(setOf(pixel))
+        shadowOf(bluetooth).setEnabled(true)
+        // The same socket for every call: closed already, so nobody ever answers.
+        pixel.createRfcommSocketToServiceRecord(UUID(0, 0)).close()
+        tap("Zweites Handy")
+        until("the question") { shown("Bluetooth ist noch nicht erlaubt") }
+        assertFalse(services.settings.settings.value.secondPhone)
+        shadowOf(phone).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT)
+        activity!!.pause().resume()
+        tap("An ein zweites Handy senden")
+        until("ready to send") { shown("Beginnt mit der nächsten Fahrt") }
+        assertEquals("nothing runs before the drive", emptyList<String>(), linkThreads)
+        tap("Pixel 9")
+        until("looking for the other phone") { shown("Verbindung wird aufgebaut") && "miles-link-receive" in linkThreads }
+        back()
+        until("the page again") { shown("Handys koppeln") && linkThreads.isEmpty() }
+        back()
+    }
+
+    private fun accident() {
+        tap("Fahren")
+        tap("Unfallhilfe")
+        tap("Unfallhilfe starten")
+        tap("Alle sind in Sicherheit")
+        tap("Nein")
+        tap("Zum Bericht")
+        until("the report") { shown("Dein Bericht") }
+        val report = runBlocking { services.accidents.reports.first() }.single()
+        assertEquals(false, report.injured)
+        assertTrue(report.ownCar, "Golf" in report.ownCar)
+        until("it is on the disk") { File(phone.noBackupFilesDir, "accidents/${report.id}/report.json").exists() }
+        val photo = File(phone.cacheDir, "photo.jpg").apply { outputStream().use { Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+        assertEquals("a photo for the screen", 32, runBlocking { phone.deps.views.picture(photo.path, 32) }?.width)
+        repeat(2) { back() }
+        until("home") { shown("Fahrt starten") }
+    }
+
     private fun drive() {
         services.settings.settings.value.let { runBlocking { services.settings.update { it.copy(savePlaces = false) } } }
         val gps = phone.getSystemService(LocationManager::class.java)
@@ -181,10 +236,16 @@ class WholeAppTest {
         assertEquals("speed", 20f, state.reading!!.speed!!, 1f)
         assertTrue("72 km/h on the screen", shown("72") || shown("71") || shown("73"))
         assertTrue("no camera here, and the driver is told", Problem.CAMERA_FAILED in state.problems || Problem.CAMERA_BUSY in state.problems)
+        assertEquals("open for a second phone", Sending.Waiting, services.secondPhone.sending.value)
+        assertTrue("miles-link-send" in linkThreads)
         val way = state.trip.distanceM
         assertEquals("distance", 1780.0, way, 60.0)
         services.controller.stop()
         until("the end") { state.phase == DrivePhase.IDLE }
+        // Unlike a phone, the Bluetooth of the test goes on waiting after it is closed. Woken up, only a sender that still wants to send stays.
+        until("nothing is sent after it") {
+            Thread.getAllStackTraces().keys.filter { it.name.startsWith("miles-link") }.onEach { it.interrupt() }.isEmpty()
+        }
         val trip = runBlocking { services.trips.trips.first() }.single { !it.demo }
         assertEquals(state.finishedTrip, trip.id)
         assertEquals(way, trip.totals.distanceM, 60.0)

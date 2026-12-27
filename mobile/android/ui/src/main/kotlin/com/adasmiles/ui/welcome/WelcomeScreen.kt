@@ -1,7 +1,6 @@
 package com.adasmiles.ui.welcome
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
@@ -37,15 +35,11 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.adasmiles.ui.AppPermission
@@ -64,8 +58,10 @@ import com.adasmiles.ui.design.ButtonKind
 import com.adasmiles.ui.design.Gap
 import com.adasmiles.ui.design.Icons
 import com.adasmiles.ui.design.IntoSky
+import com.adasmiles.ui.design.Lane
 import com.adasmiles.ui.design.Miles
 import com.adasmiles.ui.design.Note
+import com.adasmiles.ui.design.Point
 import com.adasmiles.ui.design.Space
 import com.adasmiles.ui.design.Text
 import com.adasmiles.ui.design.TextButton
@@ -117,25 +113,6 @@ private val Step.permission
         Step.NOTIFICATIONS -> AppPermission.NOTIFICATIONS
         else -> null
     }
-
-/** Progress as the lane markings of a road: one dash per step. */
-@Composable
-private fun Lane(index: Int, count: Int, modifier: Modifier) {
-    if (count < 2) return
-    val label = stringResource(R.string.step_of, index + 1, count)
-    val on = Miles.colors.accentInk
-    val off = Miles.colors.outline
-    Canvas(modifier.fillMaxWidth().height(8.dp).semantics { contentDescription = label }) {
-        val gap = 10.dp.toPx()
-        val w = (size.width - gap * (count - 1)) / count
-        for (i in 0 until count) {
-            val k = if (layoutDirection == LayoutDirection.Rtl) count - 1 - i else i
-            val x = k * (w + gap)
-            val t = (if (i <= index) 5.dp else 3.dp).toPx()
-            drawLine(if (i <= index) on else off, Offset(x + t / 2, center.y), Offset(x + w - t / 2, center.y), t, StrokeCap.Round)
-        }
-    }
-}
 
 @Composable
 private fun StepBody(model: WelcomeViewModel, step: Step, modifier: Modifier) {
@@ -222,12 +199,6 @@ private fun PermissionText(p: AppPermission) {
 }
 
 private data class Ask(val icon: ImageVector, val title: Int, val why: Int, val without: Int)
-
-@Composable
-private fun Point(icon: ImageVector, text: Int) = Row(Modifier.fillMaxWidth().padding(vertical = Space.m), Arrangement.spacedBy(Space.l)) {
-    Icon(icon, null, Modifier.size(28.dp), tint = Miles.colors.accentInk)
-    Text(stringResource(text), Modifier.weight(1f))
-}
 
 @Composable
 private fun Tick(on: Boolean, onChange: (Boolean) -> Unit, text: String) {

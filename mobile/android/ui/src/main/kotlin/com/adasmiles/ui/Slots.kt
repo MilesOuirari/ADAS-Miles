@@ -3,12 +3,15 @@ package com.adasmiles.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import com.adasmiles.contracts.AccidentRepository
 import com.adasmiles.contracts.AlertKind
 import com.adasmiles.contracts.CarRepository
 import com.adasmiles.contracts.DriveController
 import com.adasmiles.contracts.Navigation
 import com.adasmiles.contracts.ProAccess
 import com.adasmiles.contracts.Reading
+import com.adasmiles.contracts.SecondPhone
 import com.adasmiles.contracts.SettingsRepository
 import com.adasmiles.contracts.TripRepository
 import com.adasmiles.contracts.ViewMode
@@ -28,6 +31,7 @@ class UiDeps(
     val navigation: Navigation,
     val views: ViewSlots,
     val system: SystemSlots,
+    val accidents: AccidentRepository,
     /** Videos of incidents; null hides everything about them. */
     val incidents: IncidentShelf? = null,
     /** Shown on the page about the app. */
@@ -36,6 +40,8 @@ class UiDeps(
     val provider: String = "",
     /** Wall clock in milliseconds. */
     val now: () -> Long = System::currentTimeMillis,
+    /** Link to a second phone; null hides everything about it. */
+    val secondPhone: SecondPhone? = null,
 )
 
 /** What the activity knows about its window. The size is measured by the screens themselves. */
@@ -67,6 +73,9 @@ interface ViewSlots {
 
     /** Opens the recording at [com.adasmiles.contracts.TripRecord.file]; null if it is missing or damaged. May block. */
     suspend fun openReplay(file: String): Replay?
+
+    /** A photo from the storage, upright and at most [side] pixels long; null if it cannot be read. */
+    suspend fun picture(path: String, side: Int): ImageBitmap?
 }
 
 /** What the 3D view shows. */
@@ -122,7 +131,7 @@ enum class Grant {
     BLOCKED,
 }
 
-enum class SystemPage { APP, LOCATION, NOTIFICATIONS, SUBSCRIPTIONS }
+enum class SystemPage { APP, LOCATION, NOTIFICATIONS, SUBSCRIPTIONS, BLUETOOTH }
 
 interface SystemSlots {
     /**
@@ -139,6 +148,9 @@ interface SystemSlots {
     /** Shrinks the app to the small window. False if the phone cannot do it or the driver has switched it off. */
     fun enterPictureInPicture(): Boolean
 
+    /** Opens the phone app with a number; the driver calls himself. False if this device has none. */
+    fun dial(number: String): Boolean
+
     /** Opens the share sheet of the system for a content address made by one of the repositories. */
     fun share(address: String, mime: String)
 
@@ -154,7 +166,7 @@ interface SystemSlots {
     suspend fun pairedDevices(): List<PairedDevice>
 }
 
-data class PairedDevice(val name: String, val address: String)
+data class PairedDevice(val name: String, val address: String, val phone: Boolean = false)
 
 /** Videos of incidents that were saved on the phone. */
 interface IncidentShelf {

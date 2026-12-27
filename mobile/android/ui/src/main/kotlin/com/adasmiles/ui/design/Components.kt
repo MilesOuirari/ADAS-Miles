@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -256,6 +257,34 @@ fun Field(
             unfocusedBorderColor = p.outline, focusedBorderColor = p.accentInk, unfocusedLabelColor = p.quiet, unfocusedSupportingTextColor = p.quiet, focusedSupportingTextColor = p.quiet,
         ),
     )
+}
+
+// Steps
+
+/** Progress as the lane markings of a road: one dash per step. */
+@Composable
+fun Lane(index: Int, count: Int, modifier: Modifier = Modifier) {
+    if (count < 2) return
+    val label = stringResource(R.string.step_of, index + 1, count)
+    val on = Miles.colors.accentInk
+    val off = Miles.colors.outline
+    Canvas(modifier.fillMaxWidth().height(8.dp).semantics { contentDescription = label }) {
+        val gap = 10.dp.toPx()
+        val w = (size.width - gap * (count - 1)) / count
+        for (i in 0 until count) {
+            val k = if (layoutDirection == LayoutDirection.Rtl) count - 1 - i else i
+            val x = k * (w + gap)
+            val t = (if (i <= index) 5.dp else 3.dp).toPx()
+            drawLine(if (i <= index) on else off, Offset(x + t / 2, center.y), Offset(x + w - t / 2, center.y), t, StrokeCap.Round)
+        }
+    }
+}
+
+/** One thing to know, with its picture. */
+@Composable
+fun Point(icon: ImageVector, text: Int) = Row(Modifier.fillMaxWidth().padding(vertical = Space.m), Arrangement.spacedBy(Space.l)) {
+    Icon(icon, null, Modifier.size(28.dp), tint = Miles.colors.accentInk)
+    Text(stringResource(text), Modifier.weight(1f))
 }
 
 // Values

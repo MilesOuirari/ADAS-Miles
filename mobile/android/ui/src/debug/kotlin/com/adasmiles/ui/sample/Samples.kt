@@ -1,5 +1,7 @@
 package com.adasmiles.ui.sample
 
+import com.adasmiles.contracts.AccidentReport
+import com.adasmiles.contracts.AccidentStep
 import com.adasmiles.contracts.Alert
 import com.adasmiles.contracts.AlertKind
 import com.adasmiles.contracts.AlertLevel
@@ -10,6 +12,7 @@ import com.adasmiles.contracts.DriveState
 import com.adasmiles.contracts.Energy
 import com.adasmiles.contracts.FillUp
 import com.adasmiles.contracts.Limit
+import com.adasmiles.contracts.OtherParty
 import com.adasmiles.contracts.Reading
 import com.adasmiles.contracts.RoadUser
 import com.adasmiles.contracts.SeenRoadUser
@@ -135,6 +138,24 @@ object Samples {
         }
         override fun close() = Unit
     }
+
+    // After an accident
+
+    private const val HOUR = 3_600_000L
+    /** Everything is there. */
+    val accident = AccidentReport(
+        id = 1, timeMillis = NOW - 40 * 60_000, zoneId = ZONE, lat = 50.93841, lon = 6.98217, place = "Deutzer Freiheit 14, 50679 Köln",
+        ownDriver = "Eva Muster", ownCar = golf.name, ownPlate = golf.plate, ownInsurer = "Beispiel Versicherung",
+        other = listOf(OtherParty("Peter Beispiel", "Musterweg 3, 53111 Bonn", "0170 0000000", "BN-XY 123", "Ford Transit", "Muster Versicherung", "KH 000 111 222")),
+        witnesses = "Anna Probe, 0171 0000000", policeStation = "Wache Deutz, Frau Beispiel", policeNumber = "261210-1705-044", injured = false,
+        whatHappened = "Ich fuhr auf der Deutzer Freiheit geradeaus. Der Transporter kam von rechts aus einer Ausfahrt.", ownDamage = "Kotflügel rechts vorn, Scheinwerfer",
+        photos = listOf("1.jpg", "2.jpg", "3.jpg", "4.jpg"), done = setOf(AccidentStep.SAFE, AccidentStep.POLICE),
+    )
+    val accidents = listOf(
+        accident.copy(ownDriver = "", ownInsurer = "", other = listOf(accident.other.single().copy(insurer = "", policyNumber = "")), witnesses = "", policeStation = "", policeNumber = "", whatHappened = "", ownDamage = ""),
+        accident.copy(id = 2, timeMillis = NOW - 4100 * HOUR, place = "A 3, Richtung Frankfurt, km 41,5", done = AccidentStep.entries.toSet()),
+        AccidentReport(id = 3, timeMillis = NOW - 9000 * HOUR, zoneId = ZONE),
+    )
 
     // Moments of a drive
 

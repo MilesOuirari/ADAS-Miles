@@ -32,6 +32,8 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     implementation(libs.datastore)
+    // Which way up a photo is; part of the app anyway because of CameraX.
+    implementation(libs.exifinterface)
     implementation(libs.billing)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

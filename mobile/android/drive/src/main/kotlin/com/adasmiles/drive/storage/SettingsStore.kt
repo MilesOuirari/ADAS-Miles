@@ -73,6 +73,8 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
         val powerSaving = booleanPreferencesKey("powerSaving")
         val showDiagnostics = booleanPreferencesKey("showDiagnostics")
         val remindBreak = booleanPreferencesKey("remindBreak")
+        val secondPhone = booleanPreferencesKey("secondPhone")
+        val holderPhone = stringPreferencesKey("holderPhone")
 
         fun read(p: Preferences): Settings {
             val d = Settings()
@@ -89,6 +91,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
                 p[headUpFlipped] ?: d.headUpFlipped, p[headUpBrightness] ?: d.headUpBrightness,
                 p[powerSaving] ?: d.powerSaving, p[showDiagnostics] ?: d.showDiagnostics,
                 p[remindBreak] ?: d.remindBreak,
+                p[secondPhone] ?: d.secondPhone, p[holderPhone] ?: d.holderPhone,
             ))
         }
 
@@ -105,6 +108,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
             p[headUpFlipped] = s.headUpFlipped; p[headUpBrightness] = s.headUpBrightness
             p[powerSaving] = s.powerSaving; p[showDiagnostics] = s.showDiagnostics
             p[remindBreak] = s.remindBreak
+            p[secondPhone] = s.secondPhone; p[holderPhone] = s.holderPhone
         }
 
         /** Warnings depend on these: never pass on a value outside the documented range. */

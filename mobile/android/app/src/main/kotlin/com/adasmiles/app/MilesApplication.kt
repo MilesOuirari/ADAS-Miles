@@ -15,8 +15,8 @@ class MilesApplication : Application() {
         services = s
         system = AppSystem(this, s.permissions) { s.bluetooth.paired() }
         deps = UiDeps(
-            s.controller, s.trips, s.cars, s.settings, s.pro, s.navigation, AppViews(s), system,
-            IncidentVideos(s.incidents), BuildConfig.VERSION_NAME, getString(R.string.provider).trim(),
+            s.controller, s.trips, s.cars, s.settings, s.pro, s.navigation, AppViews(s), system, s.accidents,
+            IncidentVideos(s.incidents), BuildConfig.VERSION_NAME, getString(R.string.provider).trim(), secondPhone = s.secondPhone,
         )
     }
 }

@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** What lies over the road picture. */
-enum class DrivePanel { NONE, DESTINATION, HEAD_UP_HELP, HEAD_UP }
+enum class DrivePanel { NONE, DESTINATION, HEAD_UP_HELP, SECOND_PHONE, HEAD_UP }
 
 class DriveViewModel(private val deps: UiDeps, private val saved: SavedStateHandle) : ViewModel() {
     val panel: StateFlow<DrivePanel> = saved.getStateFlow("panel", DrivePanel.NONE)
@@ -34,7 +34,7 @@ class DriveViewModel(private val deps: UiDeps, private val saved: SavedStateHand
         refusedFlow.value = null
         when (p) {
             // The phone has to be laid down for it: nothing to do at speed.
-            DrivePanel.HEAD_UP_HELP, DrivePanel.HEAD_UP -> {
+            DrivePanel.HEAD_UP_HELP, DrivePanel.SECOND_PHONE, DrivePanel.HEAD_UP -> {
                 if (!deps.pro.status.value.has(ProFeature.HEAD_UP)) return
                 if (!standing && deps.drive.state.value.phase != DrivePhase.DEMO) { refusedFlow.value = Refusal.NOT_WHILE_DRIVING; return }
             }
