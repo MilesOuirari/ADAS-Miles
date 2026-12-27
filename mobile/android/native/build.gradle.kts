@@ -25,6 +25,11 @@ android {
         consumerProguardFiles("consumer-rules.pro")
     }
     externalNativeBuild { cmake { path = file("../../core/CMakeLists.txt"); version = "3.31.6" } }
+    // Tests of the real engine on the desktop: -Pmiles.desktop=<folder with libmiles.so built with -DMILES_JNI=ON>
+    testOptions { unitTests {
+        isReturnDefaultValues = true
+        all { t -> providers.gradleProperty("miles.desktop").orNull?.let { t.jvmArgs("-Djava.library.path=$it"); t.systemProperty("miles.desktop", it) } }
+    } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
 

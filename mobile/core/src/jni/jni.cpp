@@ -8,11 +8,13 @@
 #include "miles/packet.hpp"
 #include "miles/trip.hpp"
 
-#include <android/asset_manager_jni.h>
 #include <atomic>
 #include <cmath>
 #include <exception>
 #include <jni.h>
+#ifdef __ANDROID__
+#include <android/asset_manager_jni.h>
+#endif
 
 using namespace miles;
 
@@ -41,12 +43,44 @@ Holder* holder(jlong h) { return reinterpret_cast<Holder*>(h); }
 Engine* engine(jlong h) { return h ? holder(h)->engine.get() : nullptr; }
 double  seconds(jlong nanos) { return static_cast<double>(nanos) * 1e-9; }
 
+/// Java stores text as UTF-16. The functions of JNI for UTF-8 use a variant that differs for emoji.
 std::string text(JNIEnv* env, jstring s) {
     if (!s) return {};
-    const char* c = env->GetStringUTFChars(s, nullptr);
-    std::string r = c ? c : "";
-    if (c) env->ReleaseStringUTFChars(s, c);
-    return r;
+    std::vector<jchar> in(static_cast<size_t>(env->GetStringLength(s)));
+    env->GetStringRegion(s, 0, static_cast<jsize>(in.size()), in.data());
+    std::string out;
+    for (size_t i = 0; i < in.size(); ++i) {
+        uint32_t c = in[i];
+        if (c >= 0xD800 && c < 0xDC00 && i + 1 < in.size() && in[i + 1] >= 0xDC00 && in[i + 1] < 0xE000)
+            c = 0x10000 + ((c - 0xD800) << 10) + (in[++i] - 0xDC00u);
+        else if (c >= 0xD800 && c < 0xE000) c = '?';
+        const auto more = [&](int shift) { out += static_cast<char>(0x80 | ((c >> shift) & 0x3F)); };
+        if (c < 0x80) out += static_cast<char>(c);
+        else if (c < 0x800) { out += static_cast<char>(0xC0 | (c >> 6)); more(0); }
+        else if (c < 0x10000) { out += static_cast<char>(0xE0 | (c >> 12)); more(6); more(0); }
+        else { out += static_cast<char>(0xF0 | (c >> 18)); more(12); more(6); more(0); }
+    }
+    return out;
+}
+
+/// The other way. Whatever is not valid UTF-8, for example from a damaged file, becomes '?'.
+jstring javaText(JNIEnv* env, const std::string& s) {
+    std::vector<jchar> out;
+    for (size_t i = 0; i < s.size();) {
+        const auto at = [&](size_t k) { return k < s.size() ? static_cast<unsigned char>(s[k]) : 0u; };
+        const uint32_t b = at(i);
+        const size_t n = b < 0x80 ? 1 : (b >> 5) == 6 ? 2 : (b >> 4) == 14 ? 3 : (b >> 3) == 30 ? 4 : 0;
+        uint32_t c = n == 1 ? b : n > 1 ? b & (0x7Fu >> n) : 0;
+        bool good = n > 0;
+        for (size_t k = 1; k < n && good; ++k) { good = (at(i + k) >> 6) == 2; c = (c << 6) | (at(i + k) & 0x3F); }
+        constexpr uint32_t kLeast[] = {0, 0, 0x80, 0x800, 0x10000};
+        if (!good || c < kLeast[n] || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000)) { out.push_back('?'); ++i; continue; }
+        i += n;
+        if (c < 0x10000) { out.push_back(static_cast<jchar>(c)); continue; }
+        out.push_back(static_cast<jchar>(0xD800 + ((c - 0x10000) >> 10)));
+        out.push_back(static_cast<jchar>(0xDC00 + ((c - 0x10000) & 0x3FF)));
+    }
+    return env->NewString(out.data(), static_cast<jsize>(out.size()));
 }
 
 template <class F, class R>
@@ -61,6 +95,25 @@ jfloatArray floats(JNIEnv* env, const std::vector<float>& v) {
     jfloatArray a = env->NewFloatArray(static_cast<jsize>(v.size()));
     if (a && !v.empty()) env->SetFloatArrayRegion(a, 0, static_cast<jsize>(v.size()), v.data());
     return a;
+}
+
+/// Reads the files of the 3D view from the app package. Empty = there is none.
+LiveView::AssetLoader assetLoader(JNIEnv* env, jobject assets) {
+#ifdef __ANDROID__
+    AAssetManager* manager = AAssetManager_fromJava(env, assets);
+    if (!manager) return {};
+    return [manager](const std::string& name, std::vector<uint8_t>& data) {
+        AAsset* a = AAssetManager_open(manager, name.c_str(), AASSET_MODE_BUFFER);
+        if (!a) return false;
+        data.resize(static_cast<size_t>(AAsset_getLength64(a)));
+        const bool ok = data.empty() || AAsset_read(a, data.data(), data.size()) == static_cast<int>(data.size());
+        AAsset_close(a);
+        return ok;
+    };
+#else
+    (void)env; (void)assets;                // tests of the app on the desktop have no 3D view
+    return {};
+#endif
 }
 
 /// Address of a direct buffer that holds at least `need` bytes.
@@ -230,10 +283,7 @@ JNI(jfloat, tripDuration)(JNIEnv*, jobject, jlong h) {
 
 JNI(jstring, tripInfo)(JNIEnv* env, jobject, jlong h) {
     return guard("tripInfo", jstring{}, [&] {
-        std::string s = h && holder(h)->trip ? holder(h)->trip->info() : "";
-        // NewStringUTF needs valid modified UTF-8; a damaged file must not crash the app.
-        for (char& c : s) if (static_cast<unsigned char>(c) >= 0x80 || c == 0) c = '?';
-        return env->NewStringUTF(s.c_str());
+        return javaText(env, h && holder(h)->trip ? holder(h)->trip->info() : "");
     });
 }
 
@@ -272,16 +322,9 @@ JNI(jlong, viewCreate)(JNIEnv* env, jobject, jobject assets) {
     return guard("viewCreate", jlong{0}, [&]() -> jlong {
         auto v = std::make_unique<View>();
         v->assets = env->NewGlobalRef(assets);
-        AAssetManager* manager = AAssetManager_fromJava(env, v->assets);
-        if (!manager) { env->DeleteGlobalRef(v->assets); return 0; }
-        v->view = std::make_unique<LiveView>([manager](const std::string& name, std::vector<uint8_t>& data) {
-            AAsset* a = AAssetManager_open(manager, name.c_str(), AASSET_MODE_BUFFER);
-            if (!a) return false;
-            data.resize(static_cast<size_t>(AAsset_getLength64(a)));
-            const bool ok = data.empty() || AAsset_read(a, data.data(), data.size()) == static_cast<int>(data.size());
-            AAsset_close(a);
-            return ok;
-        });
+        LiveView::AssetLoader load = assetLoader(env, v->assets);
+        if (!load) { env->DeleteGlobalRef(v->assets); return 0; }
+        v->view = std::make_unique<LiveView>(std::move(load));
         return reinterpret_cast<jlong>(v.release());
     });
 }
