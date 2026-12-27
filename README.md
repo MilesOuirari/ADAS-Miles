@@ -30,7 +30,7 @@ It can be started from any directory. If you move the binary, set `ADAS_ASSETS` 
 --scenario N        start with scenario N (1-8) and stay on it
 --seed N            random seed; the same seed gives the same traffic
 --camera MODE       chase | top | driver
---size WxH          window size, default 1280x720
+--size WxH          window size, default 1280x720, at least 640x480
 --screenshot FILE   write one PNG and exit
 --at SECONDS        simulated time of the screenshot, default 10
 ```
@@ -67,7 +67,7 @@ ScenarioSWC ─► EgoVehicleSWC ─► EnvironmentModelSWC ─► PlannerSWC �
 | `HudSWC` | What the driver is told |
 | `RenderingSWC` | Draws the world and the instruments |
 
-The first five form the `Simulation` class, which contains no OpenGL. It advances in fixed steps of 1/60 s, and the renderer extrapolates between steps, so speed does not depend on the frame rate. The signals and their units are defined in `include/data/DataModels.hpp`.
+The first five form the `Simulation` class, which contains no OpenGL. It advances in fixed steps of 1/60 s, and the renderer extrapolates between steps, so speed does not depend on the frame rate. Below 10 images per second the simulation slows down instead of skipping. The signals and their units are defined in `include/data/DataModels.hpp`.
 
 **Coordinates.** Everything is expressed along the road: `s` is the distance driven, `d` the lateral offset, positive to the right. `RoadGeometry` maps this onto the curved road.
 
@@ -82,14 +82,14 @@ Other vehicles use the Intelligent Driver Model for following and MOBIL for lane
 
 ## Protected control path
 
-The control command from planner to vehicle travels in a `SafePacket` with a CRC-8 (SAE J1850) and a 4-bit sequence counter. Corrupt, repeated or out-of-sequence commands are never executed. After more than six missed cycles, about 100 ms, the vehicle ignores the planner and brakes to a standstill in its lane.
+The control command from planner to vehicle travels in a `SafePacket` with a CRC-8 (SAE J1850) and a 4-bit sequence counter. Corrupt, repeated or out-of-sequence commands are never executed. After more than six missed cycles, about 100 ms, the vehicle brakes to a standstill without steering any further. Until it stands, all it accepts from the planner is a request to brake harder.
 
 This follows the idea of the AUTOSAR E2E profiles. It is a demonstration, not a certified implementation.
 
 ## Tests
 
 ```bash
-ctest --test-dir build --output-on-failure -j4
+cd build && ctest --output-on-failure -j4
 ```
 
 | Test | Covers |

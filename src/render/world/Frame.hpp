@@ -105,6 +105,7 @@ inline Instance makeInstance(const glm::mat4& m, float32 rel_s, float32 d) {
     i.row2 = t[2];
     i.paint = { 1.0f, 1.0f, 1.0f, rel_s };
     i.cloth = { 1.0f, 1.0f, 1.0f, d };
+    i.view.x = 1.0f;
     return i;
 }
 

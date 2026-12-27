@@ -329,6 +329,7 @@ struct Instance {
     glm::vec4 cloth;                 ///< Linear RGB, w = d
     glm::vec4 lamps0;                ///< Head, tail, indicator left, indicator right
     glm::vec4 lamps1;                ///< Signal red, yellow, green, interior
+    glm::vec4 view;                  ///< x = visibility: 1 solid .. 0 gone
 };
 
 /// Vertex array with its buffers. Move-only owner of the GL names.

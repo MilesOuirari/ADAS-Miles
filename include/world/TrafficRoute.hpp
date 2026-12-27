@@ -51,8 +51,6 @@ struct Zebra {
 };
 
 struct Ramp {
-    static constexpr float32 kApproach = 110.0f;     ///< Visible curve leading to the acceleration lane [m]
-
     float32 start_s      = 0.0f;
     float32 end_s        = 0.0f;
     float32 next_arrival = 0.0f;                     ///< [s]
@@ -123,7 +121,7 @@ public:
                 f.crosswalks[f.crosswalk_count++] = { z.s, z.phase == Zebra::Phase::OCCUPIED };
         }
         for (const Ramp& r : ramps_) {
-            if (r.start_s - Ramp::kApproach < horizon && f.ramp_count < f.ramps.size())
+            if (r.start_s - kRampReach < horizon && f.ramp_count < f.ramps.size())
                 f.ramps[f.ramp_count++] = { r.start_s, r.end_s };
         }
         for (const SpeedSign& s : signs_) {

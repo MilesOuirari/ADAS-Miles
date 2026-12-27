@@ -8,6 +8,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -32,7 +35,8 @@ bool Application::init() {
     auto& scenario = simulation_.scenario();
     scenario.setSeed(options_.seed);
     if (!simulation_.init()) return false;
-    if (options_.scenario != 0) scenario.setScenario(options_.scenario);
+    // Also if it is the first one that was asked for: the same run as in test_closed_loop
+    if (options_.hold || options_.scenario != 0) scenario.setScenario(options_.scenario);
     if (options_.hold) scenario.setAutoCycle(false);
 
     rendering_ = std::make_unique<RenderingSWC>(window_);
@@ -68,6 +72,8 @@ bool Application::createWindow() {
 
     window_ = glfwCreateWindow(options_.width, options_.height, "ADAS-Miles", nullptr, nullptr);
     if (!window_) return false;
+
+    glfwSetWindowSizeLimits(window_, kMinWindowWidth, kMinWindowHeight, GLFW_DONT_CARE, GLFW_DONT_CARE);
 
     glfwMakeContextCurrent(window_);
     glfwSwapInterval(1);
@@ -139,7 +145,8 @@ void Application::runInteractive() {
 }
 
 bool Application::writeScreenshot() {
-    // Only the last images are drawn: enough for camera and HUD smoothing to settle.
+    // Only the last images are drawn: enough for camera and HUD smoothing to settle. Early
+    // in a run the last one is repeated instead, until the fade from black is over as well.
     constexpr int kWarmUpImages = 60;
     const int steps = std::max(1, static_cast<int>(std::lround(options_.screenshot_at / Simulation::kStep)));
 
@@ -148,6 +155,7 @@ bool Application::writeScreenshot() {
         simulation_.step();
         if (steps - i <= kWarmUpImages) rendering_->step(Simulation::kStep);
     }
+    for (int i = steps; i < kWarmUpImages; ++i) rendering_->step(Simulation::kStep);
     glFinish();
 
     int w = 0, h = 0;
@@ -157,12 +165,23 @@ bool Application::writeScreenshot() {
     glReadBuffer(GL_BACK);
     glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
 
+    // Not stbi_write_png(): it does not notice when the disk is full.
+    const std::string& path = options_.screenshot;
+    std::ofstream file(path, std::ios::binary);
+    const bool    opened = file.is_open();
+    const auto append = [](void* out, void* data, int size) {
+        static_cast<std::ofstream*>(out)->write(static_cast<const char*>(data), size);
+    };
     stbi_flip_vertically_on_write(1);
-    if (!stbi_write_png(options_.screenshot.c_str(), w, h, 3, pixels.data(), w * 3)) {
-        log_.error("Cannot write " + options_.screenshot);
+    const bool encoded = opened && stbi_write_png_to_func(append, &file, w, h, 3, pixels.data(), w * 3);
+    file.close();
+    if (!encoded || !file) {
+        log_.error("Cannot write " + path);
+        std::error_code ignored;
+        if (opened && std::filesystem::is_regular_file(path, ignored)) std::filesystem::remove(path, ignored);
         return false;
     }
-    log_.info("Wrote " + options_.screenshot);
+    log_.info("Wrote " + path);
     return true;
 }
 

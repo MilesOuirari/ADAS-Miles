@@ -31,6 +31,7 @@ constexpr float32 kAebMinOnTime    = 0.5f;   ///< [s]
 
 // ─── Lane changes ──────────────────────────────────────────────────────────
 constexpr float32 kSignalTime         = 0.8f;    ///< Indicator before moving [s]
+constexpr float32 kMinSignalTime      = 0.6f;    ///< One blink: shorter than that nobody understands it [s]
 constexpr float32 kChangeTime         = 4.5f;    ///< Duration of the lateral move [s]
 constexpr float32 kChangeMinSpeed     = 7.0f;    ///< [m/s]
 constexpr float32 kPointOfNoReturn    = 0.6f;    ///< Fraction of the lane width
@@ -89,14 +90,13 @@ void PlannerSWC::onStep(float dt) {
 
     LaneState& lane = world_.lane;
     if (ego_.safe_stop) {
-        // The vehicle ignores us. Keep a plan ready that picks up from wherever it is.
+        // The vehicle takes nothing but the brake from us. Keep a plan ready that picks up from wherever it is.
         const int here = nearestLane(ego_.d);
         lane         = {};
         lane.lane    = lane.target = here;
         lane.profile = LateralProfile::within({ ego_.d, ego_.v_lat, ego_.a_lat, 0.0f }, laneCenter(here),
                                               kMaxLateralComfort, 2.0f, 6.0f);
-        world_.aeb   = {};
-    } else if (lane.phase == LateralPhase::MOVE || lane.phase == LateralPhase::RETURN) {
+    } else {
         lane.clock += dt * clockRate(lane.profile.at(lane.clock));
     }
     plan_.path = pathAlong(lane.profile, lane.clock, 0.0f);
@@ -390,7 +390,6 @@ PlannerSWC::Rollout PlannerSWC::simulate(const PathPlan& plan) const {
 float32 PlannerSWC::emergencyBrake(float32 dt) {
     AebState& aeb = world_.aeb;
     aeb.stay_put = std::max(0.0f, aeb.stay_put - dt);
-    if (ego_.safe_stop) return 0.0f;
 
     Threat  worst;
     boolean standing_obstacle = false;
@@ -462,13 +461,16 @@ void PlannerSWC::updateStrategy(float32 dt) {
 float32 PlannerSWC::laneLoss(int lane, float32& far_loss) const {
     constexpr float32 kStep      = 0.4f;   // [s]
     constexpr int     kNearSteps = 25;     // 10 s
-    constexpr int     kFarSteps  = 40;     // 16 s
+    constexpr int     kFarSteps  = 70;     // 28 s
     constexpr float32 kBrakeTime = 1.5f;   // a lead does not brake to a standstill just because it brakes now
 
     std::array<const Track*, kMaxObjects> leads{};
+    std::array<float32, kMaxObjects>      leaves_at{};
     size_t lead_count = 0;
     for (size_t k = 0; k < track_count_; ++k) {
-        if (usesLane(tracks_[k], lane) && tracks_[k].s > ego_.s) leads[lead_count++] = &tracks_[k];
+        if (!usesLane(tracks_[k], lane) || tracks_[k].s <= ego_.s) continue;
+        leads[lead_count]       = &tracks_[k];
+        leaves_at[lead_count++] = leavesLaneAt(tracks_[k], lane);
     }
     far_loss = 0.0f;
     if (lead_count == 0) return 0.0f;
@@ -480,6 +482,7 @@ float32 PlannerSWC::laneLoss(int lane, float32& far_loss) const {
         const float32 free = envelope_.freeAccel(s, v);
         float32 a = free;
         for (size_t k = 0; k < lead_count; ++k) {
+            if (time > leaves_at[k]) continue;
             const Track::Motion m = leads[k]->at(time, kBrakeTime);
             a = std::min(a, followAccel(v, free, m.s - leads[k]->half_s - (s + kHalfEgoLength), m.v, m.a));
         }
@@ -596,7 +599,7 @@ void PlannerSWC::considerLaneChange(float32 dt) {
         plan.path = pathAlong(LateralProfile({ ego_.d, 0.0f, 0.0f, 0.0f }, laneCenter(target), kChangeTime),
                               0.0f, kSignalTime);
         planAlong(plan);
-        if (!changeIsSafe(target, plan, kSignalTime + kChangeTime, false)) return false;
+        if (!changeIsSafe(target, plan, kSignalTime + kChangeTime)) return false;
 
         lane.phase      = LateralPhase::SIGNAL;
         lane.target     = target;
@@ -610,9 +613,9 @@ void PlannerSWC::considerLaneChange(float32 dt) {
     };
 
     if (tryTo(wish)) return;
-    // No gap on the preferred side for a while: take the other one if it helps as well
-    const float32 other_gain = wish < 0 ? gain_right : gain_left;
-    if (lane.wish_time > 3.0f && other_gain > 0.0f) tryTo(-wish);
+    // No gap on the right for a while: the left will do if it helps as well. Never the
+    // other way round, a slower vehicle is not passed on the right just because the left is busy.
+    if (wish > 0 && lane.wish_time > 3.0f && gain_left > 0.0f) tryTo(-1);
 }
 
 /// Cancels, starts, aborts or finishes the lane change in progress.
@@ -626,15 +629,20 @@ void PlannerSWC::superviseLaneChange() {
         plan.path = pathAlong(change, 0.0f, wait);
         planAlong(plan);
 
-        const boolean ok = !world_.aeb.active && !nearConflictZone(wait + kChangeTime) &&
-                           changeIsSafe(lane.target, plan, wait + kChangeTime, false);
-        if (!ok) {
+        // Whoever held us up may have made way in the meantime
+        const boolean pointless = lane.reason == DriveReason::OVERTAKE &&
+                                  world_.costs.near_loss[static_cast<size_t>(lane.lane)] < 0.6f;
+        const boolean ok = !pointless && !nearConflictZone(wait + kChangeTime) &&
+                           changeIsSafe(lane.target, plan, wait + kChangeTime);
+        const boolean give_up = world_.aeb.active || !port_object_list.read().is_valid;
+        if (give_up || (!ok && lane.signalling >= kMinSignalTime)) {
             lane.phase          = LateralPhase::KEEP;
             lane.target         = lane.lane;
             lane.cooldown_left  = std::max(lane.cooldown_left, 1.5f);
             lane.cooldown_right = std::max(lane.cooldown_right, 1.5f);
             return;
         }
+        if (!ok) return;   // stay in the lane for now, the next moment it may fit again
         plan_ = plan;
         if (wait <= 0.0f) {
             lane.phase   = LateralPhase::MOVE;
@@ -655,7 +663,7 @@ void PlannerSWC::superviseLaneChange() {
         lane.cooldown_right = to_left ? 4.0f : 2.5f;
         return;
     }
-    if (progress < kPointOfNoReturn && !changeIsSafe(lane.target, plan_, remaining, true)) returnToLane();
+    if (progress < kPointOfNoReturn && !changeIsSafe(lane.target, plan_, remaining)) returnToLane();
 }
 
 /// Backs out of a lane change, provided nobody has filled our old place.
@@ -682,10 +690,13 @@ void PlannerSWC::returnToLane() {
 
 /**
  * Follows everybody who uses, or is about to use, the target lane through the whole
- * manoeuvre. `started` relaxes the margins: backing out is not free either, so a
- * change under way is only given up for a real conflict.
+ * manoeuvre. The margins shrink a little once we signal, so that the indicator does
+ * not go on and off again at the limit, and a lot once we move: backing out is not
+ * free either, so a change under way is only given up for a real conflict.
  */
-boolean PlannerSWC::changeIsSafe(int target, const PathPlan& plan, float32 until, boolean started) const {
+boolean PlannerSWC::changeIsSafe(int target, const PathPlan& plan, float32 until) const {
+    const boolean started = world_.lane.phase == LateralPhase::MOVE;
+    const float32 relief  = world_.lane.phase == LateralPhase::SIGNAL ? 1.0f : 0.0f;
     const Rollout ego = simulate(plan);
     if (!started && (ego.min_accel < -2.2f || ego.min_speed < kChangeMinSpeed - 1.5f)) return false;
 
@@ -720,7 +731,7 @@ boolean PlannerSWC::changeIsSafe(int target, const PathPlan& plan, float32 until
                 const float32       gap = m.s - t.half_s - (ego.s[n] + kHalfEgoLength);
                 const float32 pulling_away = std::max(0.0f, m.v - ego.v[n]);
                 const float32 margin = started ? 1.5f
-                                               : std::max(3.0f, 2.0f + 0.5f * ego.v[n] - pulling_away);
+                                               : std::max(3.0f, 2.0f + 0.5f * ego.v[n] - pulling_away) - relief;
                 if (gap < margin) return false;
                 if (requiredDecel(gap - 2.0f, ego.v[n], m.v, m.a, 0.0f) > (started ? 3.5f : 2.0f)) return false;
             }
@@ -729,7 +740,7 @@ boolean PlannerSWC::changeIsSafe(int target, const PathPlan& plan, float32 until
             float32 v = t.v;
             for (int i = 0; i < steps; ++i) {
                 const auto n = static_cast<size_t>(i);
-                const float32 margin = started ? 1.0f + 0.1f * v : 3.0f + 0.5f * v;
+                const float32 margin = started ? 1.0f + 0.1f * v : 3.0f + 0.5f * v - relief;
                 if (i >= first && ego.s[n] - kHalfEgoLength - (s + t.half_s) < margin) return false;
                 if (static_cast<float32>(i) * kGridStep > rear_react && v > ego.v[n]) v -= rear_decel * kGridStep;
                 s += v * kGridStep;
@@ -818,7 +829,8 @@ Trajectory PlannerSWC::buildTrajectory(const Demand& demand, const Rollout& roll
 
     // Emergency and safe stop do not follow the comfort law: plain constant braking
     const boolean braking = world_.aeb.active || ego_.safe_stop;
-    const float32 decel   = ego_.safe_stop ? EgoVehicleSWC::kSafeStopDecel : -world_.accel;
+    const float32 decel   = ego_.safe_stop ? std::max(EgoVehicleSWC::kSafeStopDecel, -port_ego_state.read().accel)
+                                           : -world_.accel;
     float32 y = 0.0f;
     float32 v = ego_.v;
     for (size_t i = 0; i < kPoints; ++i) {

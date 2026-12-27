@@ -35,6 +35,7 @@ constexpr float32 kMaxJerkDown    = 30.0f;   ///< Full braking builds up in 0.3 
 constexpr float32 kMinChangeSpeed = 2.5f;    ///< No lane changes while crawling [m/s]
 constexpr float32 kSignalAhead    = 1.0f;    ///< Indicator on before moving across [s]
 constexpr float32 kRampRunway     = 32.0f;   ///< Road a waiting ramp vehicle keeps for merging from standstill [m]
+constexpr float32 kEaseOff        = 2.0f;    ///< Hardest braking to let somebody in who only signals [m/s²]
 constexpr float32 kLastResort     = 8.5f;    ///< Braking that is still attempted for red lights and people [m/s²]
 
 // ─── Stop-and-go waves ─────────────────────────────────────────────────────
@@ -186,8 +187,10 @@ void EnvironmentModelSWC::observe(const EgoState& ego) {
         if (laneCenter(lane) > left && laneCenter(lane) < right) e.lanes |= laneBit(lane);
     }
     e.claims = e.lanes;
-    const int signalled = nearestLane(e.d) + ego.indicator;
-    if (ego.indicator != 0 && signalled >= 0 && signalled < kNumLanes) e.claims |= laneBit(signalled);
+    // Past the lane marking the signal refers to the lane being entered, not to the one after it.
+    const int     signalled = nearestLane(e.d) + ego.indicator;
+    const boolean arriving  = (e.d - laneCenter(nearestLane(e.d))) * static_cast<float32>(ego.indicator) < -0.3f;
+    if (ego.indicator != 0 && !arriving && signalled >= 0 && signalled < kNumLanes) e.claims |= laneBit(signalled);
 
     bodies_.clear();
     bodies_.push_back(e);
@@ -274,14 +277,39 @@ float32 EnvironmentModelSWC::acceleration(const Vehicle& v, const Body& me, floa
         safe = std::min(safe, safeAccel(speed, distance + traffic::kSafetyMargin, 0.0f, dt));
     };
 
+    // The ego that has just moved in ahead leaves a short gap: brake as hard as
+    // the situation asks for, not as hard as the missing headway would.
+    const Body&   ego     = egoBody();
+    const float32 ego_gap = ego.rear() - me.front();
+    const float32 needed_for_ego = requiredDecel(std::max(0.0f, speed - ego.speed), ego_gap - 1.5f);
+    const auto yieldToEgo = [&](float32 limit) {
+        a = std::min(a, std::max(followAccel(speed, v0, ego_gap, ego.speed, v.driver),
+                                 -std::min(limit, 1.0f + 1.3f * needed_for_ego)));
+    };
+
     // ─── Vehicles ahead, in every lane this vehicle occupies ───────────
     const Body* nearest = nullptr;
     for (int lane = 0; lane <= kRampLane; ++lane) {
         if (!(me.lanes & laneBit(lane))) continue;
         if (const Body* leader = leaderIn(lane, me)) {
-            follow(leader->rear() - me.front(), leader->speed);
+            const float32 gap = leader->rear() - me.front();
+            if (leader->id == 0 && ego.speed > 5.0f && ego.accel > -1.0f) {
+                yieldToEgo(kLastResort);
+                safe = std::min(safe, safeAccel(speed, gap, ego.speed, dt));
+            } else {
+                follow(gap, leader->speed);
+            }
             if (!nearest || leader->rear() < nearest->rear()) nearest = leader;
         }
+    }
+
+    // ─── The ego signals that it wants to come over ────────────────────
+    // Let it in if that is comfortable; once it has visibly started to move,
+    // do so if it is possible at all. Whoever is too close drives past.
+    if ((ego.claims & ~ego.lanes & me.lanes) && ego.s > v.s) {
+        const boolean moving = std::fabs(ego.d - laneCenter(nearestLane(ego.d))) > 0.2f;
+        const float32 limit  = moving ? kLastResort : kEaseOff;
+        if (needed_for_ego < limit) yieldToEgo(limit);
     }
 
     // Areas to keep free when the queue ahead leaves no room behind them.
@@ -343,7 +371,6 @@ float32 EnvironmentModelSWC::acceleration(const Vehicle& v, const Body& me, floa
     // ─── Scenario actors ───────────────────────────────────────────────
     if (v.role == Role::BRAKING) a = std::min(a, -8.0f);
     if (v.role == Role::ESCORT) {
-        const Body& ego = egoBody();
         a = std::min(a, 0.35f * (ego.s + v.escort_y - v.s) + 1.2f * (ego.speed - speed) + ego.accel);
     }
 
@@ -591,13 +618,17 @@ void EnvironmentModelSWC::setLane(Vehicle& v, int lane) {
 
 /// A new vehicle must fit in: nobody, the new driver included, has to brake
 /// harder than `comfort` because of it, and most of the usual headway is there
-/// even if the vehicle ahead is the faster one.
+/// even if the vehicle ahead is the faster one. Around the ego that is at least
+/// a second, however pushy the driver.
 boolean EnvironmentModelSWC::placementOk(const Vehicle& v, float32 comfort) const {
     const Body me = bodyOf(v);
 
     const auto fits = [comfort](const Body& behind, const Body& ahead) {
         const float32 gap  = ahead.rear() - behind.front();
         const float32 free = std::min(0.0f, freeRoadAccel(behind.speed, behind.desired, behind.driver));
+        const boolean beside_ego = behind.id == 0 || ahead.id == 0;
+        if (beside_ego && gap < 2.5f + std::min(behind.speed, ahead.speed) +
+                                1.5f * std::max(0.0f, behind.speed - ahead.speed)) return false;
         return gap > behind.driver.min_gap + 0.8f * behind.driver.headway * behind.speed &&
                safeAccel(behind.speed, gap, ahead.speed, 0.05f) >= 0.0f &&
                followAccel(behind.speed, behind.desired, gap, ahead.speed, behind.driver) >= free - comfort;
@@ -693,7 +724,8 @@ void EnvironmentModelSWC::populate() {
 }
 
 /// Dense queues in all lanes. The object list is limited, so the spacing opens
-/// up beyond the first hundred metres, where perspective hides it.
+/// up beyond the first hundred metres, where perspective hides it. That leaves
+/// enough vehicles to fill the last lane up to the rear as well.
 void EnvironmentModelSWC::populateJam() {
     const float32 ego_s = egoBody().s;
     for (int lane = 0; lane < kNumLanes; ++lane) {
@@ -711,8 +743,8 @@ void EnvironmentModelSWC::populateJam() {
                 continue;
             }
             const float32 y = v.s - ego_s;
-            if (y < -45.0f) break;
-            if (add(v, 1.5f)) front_limit = v.rear() - gap - (y > 135.0f ? rng_.uniform(22.0f, 34.0f) : 0.0f);
+            if (y < -40.0f) break;
+            if (add(v, 1.5f)) front_limit = v.rear() - gap - (y > 105.0f ? rng_.uniform(20.0f, 34.0f) : 0.0f);
             else              front_limit -= 1.0f;
         }
     }
@@ -778,15 +810,15 @@ void EnvironmentModelSWC::replenishJam() {
 
 // ─── On-ramps ──────────────────────────────────────────────────────────────
 
-/// Vehicles start on the curve that leads to the acceleration lane, early
-/// enough to reach it a little ahead of the ego.
+/// Vehicles start where the ramp comes into view, always well ahead of the ego
+/// and early enough to reach the acceleration lane at about the same time.
 void EnvironmentModelSWC::updateRamps(float32 dt) {
     const float32 ego_s = egoBody().s;
     for (Ramp& r : route_.ramps()) {
         const float32 y = r.start_s - ego_s;
         r.next_arrival -= dt;
-        if (y < 130.0f || y > Ramp::kApproach + 245.0f || r.next_arrival > 0.0f) continue;
-        if (addRampVehicle(r, r.start_s - Ramp::kApproach, rng_.uniform(18.0f, 20.0f)))
+        if (y < kRampReach + 100.0f || y > kRampReach + 255.0f || r.next_arrival > 0.0f) continue;
+        if (addRampVehicle(r, r.start_s - kRampReach, rng_.uniform(18.0f, 20.0f)))
             r.next_arrival = rng_.uniform(2.2f, 4.2f);
     }
 }
@@ -917,8 +949,13 @@ void EnvironmentModelSWC::directEmergencyBrake(float32 dt) {
 void EnvironmentModelSWC::directSlowVehicle(float32 dt) {
     const Body& ego = egoBody();
     if (actor_id_ != 0) {
-        const Vehicle* slow = find(actor_id_);
-        if (slow && slow->s > ego.s - 12.0f) return;
+        Vehicle* slow = find(actor_id_);
+        if (slow && slow->s > ego.s - 12.0f) {
+            // The ego has left its lane long before getting there: no obstacle any more.
+            if (slow->lane == nearestLane(ego.d) || slow->s < ego.s + 150.0f) return;
+            slow->role                 = Role::FREE;
+            slow->driver.desired_speed = cfg_.speed_limit / 3.6f * (isHeavy(slow->class_id) ? 0.75f : 0.95f);
+        }
         actor_id_    = 0;
         event_timer_ = rng_.uniform(3.0f, 6.0f);
     }
@@ -937,8 +974,28 @@ void EnvironmentModelSWC::directSlowVehicle(float32 dt) {
     v.role  = Role::SLOW;
     v.s     = ego.s + rng_.uniform(kSpawnFrontMin, kSpawnFrontMax);
     setLane(v, lane);
-    const uint32 id = v.id;
-    if (add(std::move(v), 1.0f)) actor_id_ = id;
+    const uint32  id    = v.id;
+    const float32 speed = v.speed;
+    if (add(std::move(v), 1.0f)) {
+        actor_id_ = id;
+        return;
+    }
+    if (event_timer_ > -3.0f) return;
+
+    // Traffic as fast as the ego can keep the space ahead occupied for minutes.
+    // Then somebody who is already there loses speed, preferably a truck or bus.
+    Vehicle* best = nullptr;
+    for (Vehicle& other : vehicles_) {
+        const float32 ahead = other.s - ego.s;
+        if (other.lane != lane || other.changing() || other.role != Role::FREE || ahead < 130.0f || ahead > kSpawnFrontMax) continue;
+        const auto rank = [](const Vehicle& x) { return x.s + (isHeavy(x.class_id) ? 1000.0f : 0.0f); };
+        if (!best || rank(other) > rank(*best)) best = &other;
+    }
+    if (best) {
+        best->role                 = Role::SLOW;
+        best->driver.desired_speed = speed;
+        actor_id_                  = best->id;
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

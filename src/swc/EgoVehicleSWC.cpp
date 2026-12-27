@@ -25,21 +25,19 @@ void EgoVehicleSWC::onStep(float dt) {
         integrate(dt);
     }
 
-    const boolean safe_stop = missed_commands_ > kMaxMissedCommands;
-
     EgoState ego;
     ego.speed_kph         = v_ * 3.6f;
     ego.speed_limit       = cfg.speed_limit;
-    ego.autopilot_engaged = !safe_stop;
+    ego.autopilot_engaged = !safe_stop_;
     ego.scenario_index    = static_cast<int>(cfg.type);
     ego.world_y           = s_;
     ego.lane_x            = d_;
     ego.accel             = a_;
     ego.lateral_speed     = v_lat_;
     ego.yaw               = std::atan2(v_lat_, std::max(v_, 1.0f));
-    ego.braking           = a_ < -0.7f || (v_ < 0.3f && command_.accel <= 0.0f);
-    ego.safe_stop         = safe_stop;
-    if (!safe_stop) {
+    ego.braking           = a_ < -0.7f || (v_ < 0.3f && (safe_stop_ || command_.accel <= 0.0f));
+    ego.safe_stop         = safe_stop_;
+    if (!safe_stop_) {
         ego.indicator = command_.maneuver == Maneuver::LANE_CHANGE_LEFT  ? -1
                       : command_.maneuver == Maneuver::LANE_CHANGE_RIGHT ?  1 : 0;
     }
@@ -60,6 +58,7 @@ void EgoVehicleSWC::resetTo(const ScenarioConfig& cfg) {
     // it skips a counter value, so the checker has to resynchronise as well.
     command_ = {};
     missed_commands_ = 0;
+    safe_stop_       = false;
     port_control_command.clearUpdated();
     e2e_.reset();
 }
@@ -71,12 +70,14 @@ void EgoVehicleSWC::receiveCommand() {
         if (e2e_.check(packet)) {
             command_ = packet.payload;
             missed_commands_ = 0;
+            if (v_ < 0.1f) safe_stop_ = false;
             return;
         }
         log_.warn("Control command rejected by E2E check");
     }
 
-    if (++missed_commands_ == kMaxMissedCommands + 1) {
+    if (++missed_commands_ > kMaxMissedCommands && !safe_stop_) {
+        safe_stop_ = true;
         log_.error("No valid control command — safe stop");
     }
 }
@@ -85,8 +86,8 @@ void EgoVehicleSWC::integrate(float32 dt) {
     float32 a_req     = command_.accel;
     float32 a_lat_req = command_.lateral_accel;
 
-    if (missed_commands_ > kMaxMissedCommands) {
-        a_req     = -kSafeStopDecel;
+    if (safe_stop_) {
+        a_req     = std::min(a_req, -kSafeStopDecel);   // never softer than what was last asked for
         a_lat_req = -2.0f * v_lat_;     // stop drifting, stay where we are
     }
 

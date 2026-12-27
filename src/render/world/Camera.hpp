@@ -44,6 +44,8 @@ public:
     }
 
     glm::vec3 eye(const RoadFrame& road) const    { return at(road, shown_.eye); }
+    /// Distance ahead of the ego (negative behind it), height above the road, d.
+    const glm::vec3& eyeOnRoad() const            { return shown_.eye; }
     glm::mat4 viewMatrix(const RoadFrame& road) const {
         return glm::lookAt(eye(road), at(road, shown_.target), glm::vec3(0, 1, 0));
     }
@@ -75,8 +77,8 @@ private:
         case CameraMode::COUNT:
             break;
         }
-        const float32 back = 7.4f + 0.035f * speed_;
-        return { { -back, 3.05f + 0.010f * speed_, d_ }, { 5.0f, 0.55f, 0.55f * d_ + 0.45f * ego_d }, 47.0f };
+        const float32 back = 7.8f + 0.030f * speed_;
+        return { { -back, 3.15f + 0.010f * speed_, d_ }, { 5.0f, 0.28f, 0.55f * d_ + 0.45f * ego_d }, 47.0f };
     }
 
     static glm::vec3 at(const RoadFrame& road, const glm::vec3& p) {

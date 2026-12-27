@@ -159,6 +159,7 @@ layout(location = 8) in vec4 i_paint;
 layout(location = 9) in vec4 i_cloth;
 layout(location = 10) in vec4 i_lamps0;
 layout(location = 11) in vec4 i_lamps1;
+layout(location = 12) in vec4 i_view;
 uniform mat4 u_clip;
 out vec3 v_pos;
 out vec3 v_normal;
@@ -167,6 +168,7 @@ out vec2 v_uv;
 out vec2 v_sd;
 flat out vec4 v_material;
 flat out float v_lamp;
+flat out float v_visible;
 void main() {
     vec4 p = vec4(a_pos, 1.0);
     v_pos  = vec3(dot(i_row0, p), dot(i_row1, p), dot(i_row2, p));
@@ -183,7 +185,8 @@ void main() {
     v_uv       = a_uv;
     v_sd       = vec2(i_paint.w, i_cloth.w);
     v_material = a_material;
-    gl_Position = u_clip * vec4(v_pos, 1.0);
+    v_visible  = i_view.x;
+    gl_Position = i_view.x > 0.0 ? u_clip * vec4(v_pos, 1.0) : vec4(0.0, 0.0, 2.0, 1.0);   // clipped
 }
 )";
 
@@ -224,6 +227,9 @@ constexpr const char* kDepthFs = R"(#version 330 core
 void main() {}
 )";
 
+/// Prefix for programs whose instances can fade out.
+constexpr const char* kDissolve = "#define DISSOLVE\n";
+
 constexpr const char* kSolidFs = R"(
 in vec3 v_pos;
 in vec3 v_normal;
@@ -232,6 +238,9 @@ in vec2 v_uv;
 in vec2 v_sd;
 flat in vec4 v_material;
 flat in float v_lamp;
+#ifdef DISSOLVE
+flat in float v_visible;
+#endif
 uniform sampler2D u_sign;
 out vec4 frag;
 
@@ -289,6 +298,11 @@ vec3 facade(vec3 wall, vec3 n) {
 }
 
 void main() {
+#ifdef DISSOLVE
+    // Ordered noise instead of blending: no sorting, and the depth buffer stays valid.
+    float threshold = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (v_visible < 1.0 && v_visible <= threshold) discard;
+#endif
     vec3  n      = normalize(v_normal);
     vec3  v      = normalize(camera.xyz - v_pos);
     vec3  albedo = v_color.rgb;
@@ -403,7 +417,8 @@ uniform vec2 u_crossing[8];   // centre
 uniform vec2 u_ramp[4];       // start, end
 uniform vec4 u_dash;          // dash, period, line width, 1 = kerbs instead of verges
 
-const float kRampRadius = 380.0;
+const float kRampRadius = 232.6;
+const float kRampReach  = 200.0;   // as in RoadMath.hpp
 const float kRampTaper  = 45.0;
 
 float hash(vec2 p) {
@@ -487,16 +502,17 @@ void main() {
             paint = max(paint, line(d, edge - 0.15, 0.2, w) * inside);
             paint = max(paint, line(d, 7.0, 0.30, fd) * dashes(s, 3.0, 6.0, fs) * inside);
             open_edge = max(open_edge, inside);
-        } else if (a - sr < 420.0) {
+        } else if (a - sr < kRampReach) {
             float x     = a - sr;
             float c     = 8.75 + x * x / (2.0 * kRampRadius);
             float slope = x / kRampRadius;
             float k     = 1.0 / sqrt(1.0 + slope * slope);
             float q     = (d - c) * k;                       // distance across the ramp
             float w     = max(fwidth(q), 1e-4);
-            asphalt = max(asphalt, band(q, -2.05, 2.7, w));
-            gravel  = max(gravel, band(q, -3.0, 3.6, w));
-            paint   = max(paint, max(line(q, -1.65, 0.2, w), line(q, 1.65, 0.2, w)));
+            float known = 1.0 - smoothstep(0.75 * kRampReach, kRampReach, x);   // nothing is published beyond
+            asphalt = max(asphalt, band(q, -2.05, 2.7, w) * known);
+            gravel  = max(gravel, band(q, -3.0, 3.6, w) * known);
+            paint   = max(paint, max(line(q, -1.65, 0.2, w), line(q, 1.65, 0.2, w)) * known);
             // Painted island between carriageway and ramp until there is room for grass.
             float left = c - 1.75 / k;
             float gap  = left - 7.0;
@@ -573,7 +589,7 @@ void main() {
         float len  = 6.0 + 14.0 * fract(pick * 97.0);
         float body = band(x, x0, x0 + len, fs) * band(lane, -1.55, 1.55, fd);
         float core = band(x, x0 + 0.08, x0 + len - 0.08, fs) * band(lane, -1.47, 1.47, fd);
-        tar *= 1.0 - 0.16 * core - 0.40 * (body - core);
+        tar *= 1.0 - (0.16 * core + 0.40 * (body - core)) * dividers;
     }
     vec3 road_color = tar * vec3(0.98, 1.0, 1.05);
     if (town) {
@@ -766,6 +782,7 @@ uniform vec3  u_color;     // sRGB: the assistance layer is drawn over the grade
 uniform float u_length;
 uniform float u_flow;      // metres the pattern has travelled
 uniform float u_alpha;
+uniform float u_fill;      // opacity between the edges
 out vec4 frag;
 
 void main() {
@@ -779,8 +796,10 @@ void main() {
     float phase = fract((v_path.y - u_flow) / 11.0 + 0.10 * abs(x));
     float wave  = smoothstep(0.0, 0.75, phase) * (1.0 - smoothstep(0.75, 1.0, phase));
     wave *= 1.0 - smoothstep(1.2, 4.0, fwidth(v_path.y));
-    float a = side * (0.30 + 0.20 * wave) + 0.42 * rim;
+    float a = side * (u_fill + 0.20 * wave) + 0.42 * rim;
     vec3  c = mix(u_color, vec3(1.0), 0.10 * wave + 0.16 * rim);
+    // Seen from the bonnet the first metres would fill half the image: they recede.
+    a *= mix(0.38, 1.0, smoothstep(3.0, 13.0, distance(v_pos, camera.xyz)));
     a *= fade_in * fade_out * u_alpha;
     frag = vec4(c * a, a);
 }

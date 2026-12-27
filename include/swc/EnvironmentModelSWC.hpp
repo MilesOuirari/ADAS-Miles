@@ -9,8 +9,10 @@
  * MOBIL rule and treat the ego vehicle like any other vehicle. A collision-free
  * speed bound (traffic::safeAccel) sits on top of every driver decision.
  *
- * Integration is semi-implicit, so the published velocities are exactly the
- * displacement of the last cycle divided by its duration.
+ * Integration is semi-implicit, so the published velocities are the displacement
+ * of the last cycle divided by its duration. Positions are 32-bit floats that grow
+ * with every kilometre: a scenario held for hours loses precision (0.5 m/s in ds/dt
+ * after about 130 km), every new run starts at zero again.
  */
 
 #include "core/ComponentBase.hpp"

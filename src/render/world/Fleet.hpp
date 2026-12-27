@@ -15,8 +15,10 @@
 #include "EgoCar.hpp"
 #include "Frame.hpp"
 #include "Mood.hpp"
+#include "Scenery.hpp"
 #include "render/RenderFrame.hpp"
 #include <glm/gtc/matrix_transform.hpp>
+#include <map>
 
 namespace adas::render::world {
 
@@ -68,15 +70,29 @@ public:
     ~Fleet() { for (const auto& f : sign_faces_) glDeleteTextures(1, &f.texture); }
 
     // ─── Per image ─────────────────────────────────────────────────────
-    void begin(const RoadFrame& road, const Mood& mood, const glm::vec3& camera, float32 time) {
+    /// `camera` is the scene position, `viewer` the same in road terms (s from the ego, height, d).
+    void begin(const RoadFrame& road, const Mood& mood, const Layout& layout, const glm::vec3& camera, const glm::vec3& viewer, float32 time) {
         road_   = &road;
         mood_   = &mood;
+        layout_ = &layout;
         camera_ = camera;
+        viewer_ = viewer;
         time_   = time;
         for (auto& list : lists_) list.clear();
         signs_.clear();
         glows.clear();
         decals.clear();
+    }
+
+    /// Vehicles join the traffic in plain view and fade in. Whoever is there when a run starts is there at once.
+    void updatePresence(const ObjectList& objects, boolean new_run, float32 dt) {
+        std::map<uint32, float32> now;
+        for (size_t i = 0; i < std::min(objects.count, kMaxObjects); ++i) {
+            const uint32 id    = objects.objects[i].id;
+            const auto   known = presence_.find(id);
+            now[id] = new_run ? 1.0f : known == presence_.end() ? 0.0f : std::min(1.0f, known->second + dt / kFadeInTime);
+        }
+        presence_.swap(now);
     }
 
     void addTraffic(const ObjectData& o) {
@@ -216,7 +232,9 @@ private:
             body = glm::rotate(body, pitch, glm::vec3(0, 0, 1));
             body = glm::translate(body, { 0.0f, -0.35f, 0.0f });
         }
+        const float32 visible = is_ego ? 1.0f : visibility(o, rel_s);
         Instance i = makeInstance(glm::scale(body, scale), rel_s, o.d);
+        i.view.x = visible;
         const glm::vec3 paint = model.repaint ? livery.paint : model.paint;
         i.paint = glm::vec4(paint, i.paint.w);
         i.cloth = glm::vec4(livery.cloth, i.cloth.w);
@@ -237,6 +255,7 @@ private:
             case LampSlot::TAIL: strength = o.braking ? 0.50f + 0.30f * night : 0.26f * lit; break;
             default:             strength = on * (0.45f + 0.25f * night); break;
             }
+            strength *= visible;
             if (strength > 0.0f) glow(i, l, glm::vec3(l.pos.x > 0.0f ? 1.0f : -1.0f, 0, 0), strength, l.slot == LampSlot::HEAD ? 4.5f : 3.2f);
         }
 
@@ -250,7 +269,9 @@ private:
             glm::mat4 m = glm::translate(id == MOTORCYCLE ? body : frame, { w.pos.x * scale.x, r, w.pos.z * scale.z });
             if (w.steers) m = glm::rotate(m, -steer, glm::vec3(0, 1, 0));
             m = glm::rotate(m, -std::fmod(along / r, 2.0f * kPi), glm::vec3(0, 0, 1));
-            lists_[WHEEL].push_back(makeInstance(glm::scale(m, glm::vec3(r, r, w.width)), rel_s, o.d));
+            Instance wheel = makeInstance(glm::scale(m, glm::vec3(r, r, w.width)), rel_s, o.d);
+            wheel.view.x = visible;
+            lists_[WHEEL].push_back(wheel);
         }
 
         // ─── Marks on the road ─────────────────────────────────────────
@@ -261,13 +282,29 @@ private:
                                { half_l, half_w, static_cast<float32>(kind), y }, c });
         };
         const float32 dark = id == MOTORCYCLE ? 0.45f : 0.62f;
-        on_road(0.0f, 0.5f * o.length + 0.45f, 0.5f * o.width + 0.45f, Decal::CONTACT_SHADOW, 0.012f, { 0, 0, 0, dark });
+        on_road(0.0f, 0.5f * o.length + 0.45f, 0.5f * o.width + 0.45f, Decal::CONTACT_SHADOW, 0.012f, { 0, 0, 0, dark * visible });
         if (lit > 0.0f && !is_ego) {
-            on_road(0.5f * o.length + 8.0f, 8.0f, 2.6f, Decal::HEADLIGHT_POOL, 0.016f, glm::vec4(0.30f, 0.28f, 0.23f, 0.0f) * night);
+            on_road(0.5f * o.length + 8.0f, 8.0f, 2.6f, Decal::HEADLIGHT_POOL, 0.016f, glm::vec4(0.30f, 0.28f, 0.23f, 0.0f) * night * visible);
         }
         if (o.braking && night > 0.3f) {
-            on_road(-0.5f * o.length - 1.1f, 1.9f, 1.6f, Decal::BRAKE_GLOW, 0.020f, glm::vec4(0.20f, 0.02f, 0.015f, 0.0f) * night);
+            on_road(-0.5f * o.length - 1.1f, 1.9f, 1.6f, Decal::BRAKE_GLOW, 0.020f, glm::vec4(0.20f, 0.02f, 0.015f, 0.0f) * night * visible);
         }
+    }
+
+    /// Fades in what is new and out what is about to leave the object list far ahead.
+    float32 visibility(const ObjectData& o, float32 rel_s) const {
+        const auto    known = presence_.find(o.id);
+        const float32 far   = std::clamp((kObjectRange - rel_s) / kFadeOutLength, 0.0f, 1.0f);
+        return clearOfCamera(o, rel_s) * far * (known == presence_.end() ? 1.0f : known->second);
+    }
+
+    /// Whoever queues behind the ego would fill the image from inside: dissolves around the camera.
+    float32 clearOfCamera(const ObjectData& o, float32 rel_s) const {
+        const float32 along  = std::abs(viewer_.x - rel_s) - 0.5f * o.length;
+        const float32 across = std::abs(viewer_.z - o.d) - 0.5f * o.width;
+        const float32 above  = viewer_.y - o.height - 1.6f;
+        const float32 t = std::clamp((std::max({ along, across, above }) - 0.5f) / 1.4f, 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
     }
 
     float32 sampleCurvature(float32 s) const {
@@ -305,7 +342,8 @@ private:
 
         const float32 k     = o.height / 1.76f;
         const float32 rel_s = o.s - road_->egoS();
-        const float32 step_up = hasPavement(mood_->setting) ? kKerbHeight * std::clamp((std::abs(o.d) - 7.15f) / 0.25f, 0.0f, 1.0f) : 0.0f;
+        const float32 step_up = hasPavement(mood_->setting) ? kKerbHeight * layout_->pavement(o.s) *
+                                                              std::clamp((std::abs(o.d) - 7.15f) / 0.25f, 0.0f, 1.0f) : 0.0f;
         const RoadFrame::Pose pose = road_->place(o.s, o.d, step_up);
         const glm::mat4 base = glm::scale(standing(pose.pos, pose.heading + o.yaw), glm::vec3(k));
 
@@ -364,7 +402,10 @@ private:
                            { 0.55f, 0.50f, static_cast<float32>(Decal::CONTACT_SHADOW), step_up + 0.012f }, { 0, 0, 0, 0.45f } });
     }
 
-    static constexpr float32 kWheelRange = 150.0f;   ///< Beyond this a wheel covers less than two pixels
+    static constexpr float32 kWheelRange    = 150.0f;   ///< Beyond this a wheel covers less than two pixels
+    static constexpr float32 kObjectRange   = 258.0f;   ///< Just before the end of the object list [m]
+    static constexpr float32 kFadeOutLength = 14.0f;    ///< [m]
+    static constexpr float32 kFadeInTime    = 0.7f;     ///< [s]
 
     std::array<Model, MODEL_COUNT>                 models_;
     std::array<std::vector<Instance>, MODEL_COUNT> lists_;
@@ -374,10 +415,13 @@ private:
     std::vector<Instance>     packed_;
     size_t                    first_sign_ = 0;
     StreamBuffer              instances_;
+    std::map<uint32, float32> presence_;        ///< Object → 0 just arrived .. 1 fully there
 
     const RoadFrame* road_ = nullptr;
     const Mood*      mood_ = nullptr;
+    const Layout*    layout_ = nullptr;
     glm::vec3        camera_{ 0.0f };
+    glm::vec3        viewer_{ 0.0f };
     float32          time_ = 0.0f;
 };
 

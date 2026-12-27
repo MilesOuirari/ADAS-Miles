@@ -58,6 +58,7 @@ struct Record {
     boolean late_aeb_display = false;  ///< AEB active but the display said something else
     boolean bad_trajectory   = false;
     boolean wording_too_long = false;
+    boolean numbers_disagree = false;  ///< Distance in the text and beside it differ
 };
 
 /// The test track: four lanes, the ego vehicle and whatever the test puts there.
@@ -229,6 +230,9 @@ private:
         r.late_aeb_display |= t.maneuver == Maneuver::EMERGENCY_BRAKE && h.state != AdasState::AEB_ACTIVE;
         r.wording_too_long |= h.headline.size() > 26 || h.detail.size() > 45 ||   // "·" takes two bytes
                               h.headline.empty() || h.headline.find('!') != std::string::npos;
+        if (h.lead_id != 0 && h.state == AdasState::FOLLOWING && h.detail.find(" m") != std::string::npos) {
+            r.numbers_disagree |= std::stoi(h.detail) != h.gap_metres;
+        }
         if (r.hud_states.empty() || r.hud_states.back() != h.state || h.headline != last_headline_) {
             const boolean urgent = h.state == AdasState::AEB_ACTIVE || h.state == AdasState::AEB_WARNING ||
                                    h.state == AdasState::SAFE_STOP;
@@ -351,6 +355,7 @@ void test_steady_following() {
     ASSERT_TRUE(t.display().state == AdasState::FOLLOWING);
     ASSERT_LE(std::abs(t.display().time_gap - time_gap), 0.05f);
     ASSERT_TRUE(t.display().detail.find(" s behind car") != std::string::npos);
+    ASSERT_TRUE(!t.record.numbers_disagree);
     PASS(text({ { "time gap", time_gap }, { "max decel", t.record.max_decel }, { "jerk", t.record.max_jerk } }) +
          ", \"" + t.display().detail + "\"");
 }
@@ -498,6 +503,98 @@ void test_overtake() {
     PASS(text({ { "passed after", passed_at }, { "min km/h", min_speed * 3.6f }, { "lat accel", t.record.max_lat_accel },
                 { "overshoot", std::max(laneCenter(1) - t.record.min_d, t.record.max_d - laneCenter(3)) },
                 { "indicator lead", indicator_lead } }));
+}
+
+void test_waits_for_the_left() {
+    TEST("Slow truck, left lane busy for 5 s: waits for it instead of passing on the right");
+    Track t(100.0f, 120.0f);
+    t.add(2, 80.0f, mps(70.0f), ObjectClass::TRUCK);
+    t.add(1, 0.0f, 0.0f);
+    float32 passed_at = -1.0f, d_then = 99.0f, last_y = -1.0f;
+    t.script = [&](Track& w) {
+        ObjectData& other = w.objects[1];
+        if (w.time < 5.0f) { other.s = w.ego().world_y - 4.0f; other.speed = w.speed(); }
+        else               { other.accel = other.speed > mps(50.0f) ? -2.0f : 0.0f; }
+        const float32 y = w.ego().world_y - w.objects[0].s;
+        if (last_y < 0.0f && y >= 0.0f) { passed_at = w.time; d_then = w.ego().lane_x; }
+        last_y = y;
+    };
+    t.run(40.0f);
+    ASSERT_TRUE(!t.record.contact && t.record.aeb_cycles == 0);
+    ASSERT_TRUE(passed_at > 5.0f);
+    ASSERT_LE(d_then, laneCenter(1) + 0.5f);
+    ASSERT_TRUE(t.record.headlines.count("Changing lane right") == 0);
+    PASS(text({ { "passed after", passed_at }, { "at d", d_then } }));
+}
+
+void test_signal_is_readable() {
+    TEST("Gap closes just after the indicator came on: blinks once, stays in its lane");
+    Track t(100.0f, 120.0f);
+    t.add(2, 80.0f, mps(70.0f), ObjectClass::TRUCK);
+    while (t.ego().indicator == 0 && t.time < 20.0f) t.step();
+    ASSERT_TRUE(t.ego().indicator == -1);
+    t.add(1, t.ego().world_y - 4.0f, t.speed());
+    const float32 from = t.time;
+    while (t.ego().indicator != 0 && t.time < from + 5.0f) t.step();
+    const float32 signalled = t.time - from;
+    ASSERT_GE(signalled, 0.5f);
+    ASSERT_LE(signalled, 1.0f);
+    ASSERT_LE(std::abs(t.ego().lane_x - laneCenter(2)), 0.05f);
+    PASS(text({ { "indicator on for", signalled } }));
+}
+
+void test_no_change_at_junction() {
+    TEST("Slow leader just before a green junction: overtakes behind it, not in front");
+    Track t(50.0f, 50.0f);
+    t.features.intersections[0] = { 85.0f, TrafficLightState::GREEN, 60.0f };
+    t.features.intersection_count = 1;
+    t.add(2, 45.0f, mps(35.0f));
+    t.add(3, 40.0f, mps(35.0f));
+    float32 change_from = -1.0f;
+    t.script = [&](Track& w) {
+        if (change_from < 0.0f && w.trajectory().maneuver != Maneuver::KEEP_LANE) change_from = w.ego().world_y;
+    };
+    t.run(40.0f);
+    ASSERT_TRUE(!t.record.contact && t.record.aeb_cycles == 0);
+    ASSERT_GE(change_from, 85.0f + 20.0f);          // where the crossing road ends
+    PASS(text({ { "changes lanes at", change_from } }));
+}
+
+void test_no_pointless_changes() {
+    TEST("Does not tuck in behind a slower car only to pull out again");
+    {
+        Track t(120.0f, 120.0f);
+        t.add(3, 170.0f, mps(104.0f));
+        int     lane = 2, changes = 0;
+        float32 passed_at = -1.0f;
+        t.script = [&](Track& w) {
+            if (passed_at < 0.0f && w.ego().world_y > w.objects[0].s) passed_at = w.time;
+            for (int l = 0; l < kNumLanes; ++l) {
+                if (l == lane || std::abs(w.ego().lane_x - laneCenter(l)) > 0.3f) continue;
+                lane = l;
+                ++changes;
+            }
+        };
+        t.run(60.0f);
+        ASSERT_TRUE(!t.record.contact);
+        ASSERT_TRUE(passed_at > 0.0f);
+        ASSERT_TRUE(changes == 1 && lane == 3);
+        PASS(text({ { "passed after", passed_at }, { "lane changes", static_cast<float32>(changes) } }));
+    }
+    TEST("Does not overtake a leader that is already leaving the lane");
+    {
+        Track t(115.0f, 120.0f);
+        t.add(2, 80.0f, mps(105.0f));
+        t.script = [&](Track& w) {
+            // Indicates for 1.5 s, then moves over
+            if (w.time > 1.0f) Track::steerTo(w.objects[0], 3, w.time > 2.5f ? 1.0f : 0.0f);
+        };
+        t.run(15.0f);
+        ASSERT_TRUE(!t.record.contact && t.record.aeb_cycles == 0);
+        ASSERT_TRUE(!showed(t.record, AdasState::LANE_CHANGE_LEFT));
+        ASSERT_LE(std::abs(t.ego().lane_x - laneCenter(2)), 0.1f);
+        PASS(text({ { "final km/h", t.speed() * 3.6f } }));
+    }
 }
 
 /// A slow leader makes a lane change attractive; `other` must prevent it.
@@ -739,6 +836,12 @@ void test_blocked_junction() {
     ASSERT_LE(t.speed(), 0.01f);
     ASSERT_GE(dist, 0.0f);
     ASSERT_LE(dist, 4.0f);
+    t.features.intersections[0].state = TrafficLightState::YELLOW;
+    t.run(1.5f);
+    ASSERT_TRUE(t.display().headline == "Waiting at traffic light");
+    t.features.intersections[0].state = TrafficLightState::RED;
+    t.run(1.5f);
+    ASSERT_TRUE(t.display().headline == "Waiting at red light");
     PASS(text({ { "bumper to line", dist } }));
 }
 
@@ -792,17 +895,51 @@ void test_pedestrian_steps_out() {
 
 void test_crossing_vehicle() {
     TEST("Late crossing vehicle in the junction: waits, then goes");
+    float32 slowest = 99.0f;
+    boolean on_its_path = false;
     Track t(0.0f, 50.0f);
     t.features.intersections[0] = { 5.0f, TrafficLightState::GREEN, 20.0f };
     t.features.intersection_count = 1;
     ObjectData& car = t.add(-1, 18.0f, 0.0f);
-    car.d   = -14.0f;
+    car.d   = -20.0f;
     car.yaw = 1.5708f;
     car.lateral_speed = 5.0f;
+    t.script = [&](Track& w) {
+        if (w.time > 2.5f) slowest = std::min(slowest, w.speed());     // by then we have set off
+        on_its_path |= w.objects[0].d < 3.0f && w.front() > 17.0f;
+    };
     t.run(12.0f);
     ASSERT_TRUE(!t.record.contact && t.record.aeb_cycles == 0);
+    ASSERT_TRUE(t.record.headlines.count("Yielding to traffic") == 1);
+    ASSERT_LE(slowest, 1.5f);
+    ASSERT_TRUE(!on_its_path);
     ASSERT_GE(t.ego().world_y, 40.0f);
-    PASS(text({ { "s after 12 s", t.ego().world_y } }));
+    PASS(text({ { "slowest", slowest }, { "s after 12 s", t.ego().world_y } }));
+}
+
+void test_crossing_traffic_is_no_lead() {
+    TEST("Red light: a car on the crossing road is not shown as the vehicle ahead");
+    Track t(50.0f, 50.0f);
+    t.features.intersections[0] = { 150.0f, TrafficLightState::RED, 60.0f };
+    t.features.intersection_count = 1;
+    ObjectData& crossing = t.add(-1, 163.0f, 0.0f);
+    crossing.d   = -40.0f;
+    crossing.yaw = 1.5708f;
+    boolean shown = false;
+    t.script = [&](Track& w) {
+        w.objects[0].lateral_speed = w.time > 6.0f ? 4.0f : 0.0f;
+        shown |= w.display().lead_id != 0;
+    };
+    t.run(25.0f);
+    ASSERT_LE(t.speed(), 0.01f);
+    ASSERT_TRUE(!shown);
+
+    // With a car in front of us at the light it is that one, whoever passes behind
+    const ObjectData ahead = t.add(nearestLane(t.ego().lane_x), t.front() + 7.0f, 0.0f);
+    t.objects[0].d = -20.0f;
+    t.run(8.0f);
+    ASSERT_TRUE(t.display().lead_id == ahead.id);
+    PASS(text({ { "bumper to line", 150.0f - t.front() } }));
 }
 
 void test_bend_speed() {
@@ -841,12 +978,14 @@ void test_lost_commands() {
     for (const boolean corrupt : { true, false }) {
         TEST((corrupt ? "Corrupted packets lead to a safe stop, and recovery" : "Missing packets lead to a safe stop, and recovery"));
         Logger::setGlobalLevel(LogLevel::FATAL);
-        Track t(80.0f, 80.0f);
+        Track t(60.0f, 80.0f);
         t.run(3.0f);
+        ASSERT_GE(t.ego().accel, 0.5f);             // the last command that gets through is to accelerate
         (corrupt ? t.corrupt : t.drop) = true;
         t.run(12.0f);
         ASSERT_TRUE(t.ego().safe_stop);
         ASSERT_LE(t.speed(), 0.01f);
+        ASSERT_TRUE(t.ego().braking);
         ASSERT_TRUE(t.display().state == AdasState::SAFE_STOP);
         ASSERT_LE(t.record.max_decel, 3.6f);
         (corrupt ? t.corrupt : t.drop) = false;
@@ -859,15 +998,115 @@ void test_lost_commands() {
     }
 }
 
+void test_unreliable_link() {
+    TEST("Every other 8 commands lost: a safe stop lasts until the vehicle stands");
+    Logger::setGlobalLevel(LogLevel::FATAL);
+    Track t(100.0f, 100.0f);
+    t.run(2.0f);
+    int     cycle = 0, stops = 0;
+    boolean stopping = false;
+    float32 last_speed = 99.0f;
+    boolean sped_up = false;
+    t.script = [&](Track& w) {
+        w.drop = cycle++ % 16 < 8;
+        if (w.ego().safe_stop && !stopping) ++stops;
+        stopping = w.ego().safe_stop;
+        if (stopping) sped_up |= w.speed() > last_speed + 0.02f;
+        last_speed = w.speed();
+    };
+    while (t.time < 12.0f && t.speed() > 0.1f) t.step();
+    const float32 standing_after = t.time - 2.0f;
+    ASSERT_LE(standing_after, 10.0f);
+    ASSERT_TRUE(stops == 1 && !sped_up);
+    t.script = nullptr;
+    t.drop   = false;
+    t.run(20.0f);
+    ASSERT_TRUE(!t.ego().safe_stop);
+    ASSERT_GE(t.ego().speed_kph, 60.0f);
+    PASS(text({ { "standing after", standing_after } }));
+    Logger::setGlobalLevel(LogLevel::ERROR);
+}
+
+void test_lost_commands_in_lane_change() {
+    TEST("Commands lost halfway through a lane change: ends up in the middle of a lane");
+    Logger::setGlobalLevel(LogLevel::FATAL);
+    float32 worst = 0.0f;
+    for (const int cycles : { 5, 9, 60, 900 }) {
+        for (const float32 moved : { 0.4f, 0.9f, 1.7f, 2.6f }) {
+            Track t(100.0f, 120.0f);
+            t.add(2, 110.0f, mps(65.0f), ObjectClass::TRUCK);
+            t.add(3, 105.0f, mps(65.0f), ObjectClass::TRUCK);
+            t.run(1.0f);
+            while (t.ego().lane_x > laneCenter(2) - moved && t.time < 20.0f) t.step();
+            ASSERT_LE(t.time, 19.0f);
+            t.drop = true;
+            for (int i = 0; i < cycles; ++i) t.step();
+            t.drop = false;
+            t.objects.clear();                      // nothing left to change lanes for
+            t.cfg.speed_limit = 40.0f;              // and too slow to do so
+            t.run(35.0f);
+            const float32 off = std::abs(t.ego().lane_x - laneCenter(nearestLane(t.ego().lane_x)));
+            worst = std::max(worst, off);
+            ASSERT_LE(off, 0.1f);
+            ASSERT_TRUE(!t.ego().safe_stop && t.speed() > 5.0f);
+        }
+    }
+    PASS(text({ { "furthest from a lane centre", worst } }));
+    Logger::setGlobalLevel(LogLevel::ERROR);
+}
+
+void test_lost_commands_in_emergency() {
+    TEST("Commands lost during an emergency brake: does not brake any softer");
+    Logger::setGlobalLevel(LogLevel::FATAL);
+    float32 min_gap = 99.0f;
+    for (const float32 after : { 0.1f, 0.3f, 0.5f, 0.8f }) {
+        Track t(80.0f, 80.0f);
+        t.escort();
+        t.run(1.0f);
+        t.add(2, t.front() + 45.0f, 0.0f);
+        while (t.trajectory().maneuver != Maneuver::EMERGENCY_BRAKE && t.time < 5.0f) t.step();
+        t.run(after);
+        t.drop = true;
+        t.run(10.0f);
+        ASSERT_TRUE(!t.record.contact);
+        ASSERT_TRUE(t.ego().safe_stop);
+        ASSERT_LE(t.speed(), 0.01f);
+        min_gap = std::min(min_gap, t.gapTo(t.objects[2]));
+    }
+    PASS(text({ { "min gap", min_gap } }));
+    Logger::setGlobalLevel(LogLevel::ERROR);
+}
+
 void test_no_object_data() {
     TEST("Invalid object list: brakes to a stop in its lane");
-    Track t(60.0f, 80.0f);
-    t.objects_valid = false;
-    t.run(12.0f);
-    ASSERT_LE(t.speed(), 0.01f);
-    ASSERT_LE(t.record.max_decel, 3.0f);
-    ASSERT_TRUE(t.record.lanes.size() == 1 && !t.record.bad_trajectory);
-    PASS(text({ { "max decel", t.record.max_decel } }));
+    {
+        Track t(60.0f, 80.0f);
+        t.objects_valid = false;
+        t.run(12.0f);
+        ASSERT_LE(t.speed(), 0.01f);
+        ASSERT_LE(t.record.max_decel, 3.0f);
+        ASSERT_TRUE(t.record.lanes.size() == 1 && !t.record.bad_trajectory);
+        PASS(text({ { "max decel", t.record.max_decel } }));
+    }
+    TEST("Object list becomes invalid while signalling: stays in its lane as well");
+    {
+        float32 max_decel = 0.0f;
+        for (const float32 after : { 0.0f, 0.3f, 0.6f }) {
+            Track t(100.0f, 100.0f);
+            while (t.ego().indicator == 0 && t.time < 20.0f) t.step();
+            ASSERT_LE(t.time, 19.0f);
+            t.run(after);
+            t.objects_valid = false;
+            t.run(2.0f);
+            ASSERT_TRUE(t.display().detail == "No object data");
+            t.run(15.0f);
+            ASSERT_LE(t.speed(), 0.01f);
+            ASSERT_LE(std::abs(t.ego().lane_x - laneCenter(2)), 0.1f);
+            max_decel = std::max(max_decel, t.record.max_decel);
+        }
+        ASSERT_LE(max_decel, 3.0f);
+        PASS(text({ { "max decel", max_decel } }));
+    }
 }
 
 void test_run_reset() {
@@ -891,6 +1130,53 @@ void test_run_reset() {
     PASS(text({ { "drift", drift } }));
 }
 
+void test_run_reset_from_alarm() {
+    TEST("New run during an emergency brake, a safe stop or a yellow light starts from scratch as well");
+    Logger::setGlobalLevel(LogLevel::FATAL);
+    enum Situation { EMERGENCY, SAFE_STOP, YELLOW };
+    float32 slowest = 999.0f;
+    for (const Situation situation : { EMERGENCY, SAFE_STOP, YELLOW }) {
+        const boolean yellow = situation == YELLOW;
+        Track t(50.0f, 50.0f);
+        t.escort();
+        const Intersection light = { 48.0f, TrafficLightState::YELLOW, 3.0f };
+        if (yellow) {
+            t.run(1.8f);                               // too close by now: decides to drive on
+            t.features.intersections[0]  = light;
+            t.features.intersection_count = 1;
+        } else if (situation == EMERGENCY) {
+            t.run(1.0f);
+            t.add(2, t.front() + 14.0f, 0.0f);
+        } else {
+            t.run(1.0f);
+            t.drop = true;
+        }
+        t.run(0.5f);
+        ASSERT_TRUE((t.trajectory().maneuver == Maneuver::EMERGENCY_BRAKE) == (situation == EMERGENCY));
+        ASSERT_TRUE(t.ego().safe_stop == (situation == SAFE_STOP));
+
+        t.drop = false;
+        t.objects.resize(2);
+        ++t.cfg.run_id;
+        t.step();
+        ASSERT_TRUE(!t.ego().safe_stop && t.ego().autopilot_engaged && t.ego().accel == 0.0f);
+        ASSERT_TRUE(t.trajectory().maneuver == Maneuver::KEEP_LANE);
+        ASSERT_TRUE(t.display().state == (yellow ? AdasState::STOPPING : AdasState::CRUISE));
+        t.run(1.5f);
+        if (yellow) {
+            t.features.intersections[0].state = TrafficLightState::RED;
+            t.run(8.0f);
+            ASSERT_LE(t.front(), light.stop_line_s);   // far enough away this time
+        } else {
+            ASSERT_TRUE(!t.ego().safe_stop);
+            slowest = std::min(slowest, t.ego().speed_kph);
+            ASSERT_GE(slowest, 49.0f);                 // nothing left to brake for
+        }
+    }
+    PASS(text({ { "km/h afterwards", slowest } }));
+    Logger::setGlobalLevel(LogLevel::ERROR);
+}
+
 int main() {
     std::cout << "═══ Planner Closed-Loop Tests ═══" << std::endl;
     Logger::setGlobalLevel(LogLevel::ERROR);
@@ -905,6 +1191,10 @@ int main() {
     test_stop_and_go();
     test_wide_neighbours();
     test_overtake();
+    test_waits_for_the_left();
+    test_signal_is_readable();
+    test_no_change_at_junction();
+    test_no_pointless_changes();
     test_blocked_lane_changes();
     test_abort();
     test_brake_during_change();
@@ -917,10 +1207,15 @@ int main() {
     test_crosswalk();
     test_pedestrian_steps_out();
     test_crossing_vehicle();
+    test_crossing_traffic_is_no_lead();
     test_bend_speed();
     test_lost_commands();
+    test_unreliable_link();
+    test_lost_commands_in_lane_change();
+    test_lost_commands_in_emergency();
     test_no_object_data();
     test_run_reset();
+    test_run_reset_from_alarm();
 
     std::cout << "\n" << tests_passed << "/" << tests_total << " tests passed." << std::endl;
     return (tests_passed == tests_total) ? 0 : 1;

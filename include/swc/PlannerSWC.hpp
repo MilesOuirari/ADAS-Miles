@@ -107,7 +107,7 @@ private:
 
     struct LaneCosts {
         std::array<float32, kNumLanes> near_loss{};   ///< Mean speed lost over 10 s [m/s]
-        std::array<float32, kNumLanes> far_loss{};    ///< The same over 16 s
+        std::array<float32, kNumLanes> far_loss{};    ///< The same over 28 s
         std::array<float32, kNumLanes> cost{};
     };
 
@@ -155,7 +155,7 @@ private:
     float32 laneLoss(int lane, float32& far_loss) const;
     boolean nearRamp(float32 seconds, boolean& traffic) const;
     boolean nearConflictZone(float32 seconds) const;
-    boolean changeIsSafe(int target, const PathPlan& plan, float32 until, boolean started) const;
+    boolean changeIsSafe(int target, const PathPlan& plan, float32 until) const;
 
     Demand  longitudinalDemand(const PathPlan& plan, int step, float32 s, float32 v) const;
     Rollout simulate(const PathPlan& plan) const;

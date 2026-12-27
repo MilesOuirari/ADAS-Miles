@@ -62,10 +62,10 @@ void RenderingSWC::onStep(float dt) {
     frame_.new_run = frame_.scenario.run_id != last_run_id_;
     frame_.camera  = camera_;
     frame_.auto_cycle = frame_.scenario.duration > 0.0f;
-    last_run_id_   = frame_.scenario.run_id;
 
     glfwGetFramebufferSize(window_, &frame_.width, &frame_.height);
     if (frame_.width <= 0 || frame_.height <= 0) return;   // minimised
+    last_run_id_ = frame_.scenario.run_id;                 // only once an image of the new run is drawn
 
     world_->render(frame_);
     hud_->render(frame_, [this](float32 s, float32 d, float32 h) {

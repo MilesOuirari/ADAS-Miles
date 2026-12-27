@@ -34,6 +34,7 @@ constexpr float32 kWingHeight  = 122.0f;          ///< Speed and distance panels
 constexpr float32 kSpeedWidth  = 284.0f;
 constexpr float32 kLeadWidth   = 250.0f;
 constexpr float32 kHintsWidth  = 192.0f;
+constexpr float32 kHintsHeight = 132.0f;
 constexpr float32 kStateGap    = 16.0f;           ///< State line to the panels beside it
 
 constexpr float32 kTwoPi = 6.2831853f;
@@ -134,13 +135,16 @@ struct HudRenderer::Impl {
     Alert   alert     = Alert::NONE;              ///< Current or, while fading out, last alert
     float32 alert_on  = 0.0f;                     ///< 1 the moment an alert starts, then fades
     float32 alert_age = 0.0f;                     ///< [s] for the pulse
+    float32 band_on   = 0.0f;                     ///< Frame around the image, only while the car still rolls
     float32 banner    = 0.0f;                     ///< State line grown to banner size
     std::string headline;
     float32 headline_age = 0.0f;                  ///< [s]
     float32 panel_width  = 0.0f;                  ///< [px], 0 = not laid out yet
     boolean state_at_top = false;                 ///< Where the state line currently sits
+    boolean state_in_own_row = false;             ///< Too long for the gap between the panels
     float32 state_on     = 1.0f;                  ///< Fades it out and in when it moves
-    SteadyNumber speed, gap, lead_speed;
+    SteadyNumber speed, lead_speed;
+    int          gap = 0;
     SteadyNumber time_tenths;                     ///< Time gap or, in a collision alert, TTC [0.1 s]
     Threshold    over_limit, close_gap;
     float32 speed_digits = 1.0f;                  ///< Eased digit count, places the unit
@@ -205,6 +209,10 @@ void HudRenderer::Impl::animate(const RenderFrame& f) {
         if (snap) banner = 0.0f;
     }
     alert_age += dt;
+    // The frame stands for braking right now. Once the car stands, the banner alone says why.
+    if (now != Alert::NONE && f.ego.speed_kph > 1.0f) band_on = 1.0f;
+    else if (snap)                                    band_on = 0.0f;
+    else                                              ease(band_on, 0.0f, dt, 0.30f);
 
     const std::string text = f.hud.headline.empty() ? fallbackHeadline(f.hud.state) : f.hud.headline;
     if (text != headline) { headline = text; headline_age = 0.0f; }
@@ -237,10 +245,10 @@ void HudRenderer::Impl::animate(const RenderFrame& f) {
         const float32 range = std::max(kGaugeSeconds * v, kGaugeMinRange);
         lead_id = f.hud.lead_id;
         if (fresh) lead_class = ObjectClass::CAR;
-        gap.update(std::max(0.0f, f.hud.lead_gap), fresh);
+        gap = f.hud.gap_metres;
         lead_speed.update(std::max(0.0f, f.hud.lead_speed_kph), fresh);
-        const float32 time = isCollisionAlert(f.hud.state) ? f.hud.ttc : f.hud.time_gap;
-        time_tenths.update(10.0f * std::clamp(time, 0.0f, kNoTtc), fresh);
+        time_tenths.update(isCollisionAlert(f.hud.state) ? 10.0f * std::clamp(f.hud.ttc, 0.0f, kNoTtc)
+                                                         : static_cast<float32>(f.hud.gap_tenths), fresh);
         gauge        = std::clamp(f.hud.lead_gap / range, 0.0f, 1.0f);
         gauge_second = v / range;
         for (size_t i = 0; i < f.objects.count; ++i) {
@@ -280,15 +288,17 @@ void HudRenderer::Impl::drawPanel(float32 x, float32 y, float32 w, float32 h) {
     canvas.rect(x, y, w, h, kInk.withAlpha(kPanelAlpha), kCorner * u);
 }
 
+/// A narrow frame: whoever has to brake has to see the road and the traffic.
 void HudRenderer::Impl::drawAlertBand() {
-    if (alert_on <= 0.0f) return;
+    const float32 opacity = alert_on * band_on;
+    if (opacity < 0.01f) return;
     const boolean emergency = alert == Alert::EMERGENCY;
     const float32 wave  = 0.5f + 0.5f * std::cos(kTwoPi * kPulseHz * alert_age);
-    const float32 glow  = emergency ? 0.50f + 0.30f * wave : 0.42f;
+    const float32 line  = emergency ? 0.65f + 0.35f * wave : 0.90f;
     const Color   color = alertColor();
-    canvas.setOpacity(alert_on);
-    canvas.edgeBand((emergency ? 8.0f : 5.0f) * u, (emergency ? 150.0f : 90.0f) * u,
-                    color.withAlpha(0.95f), color.withAlpha(glow));
+    canvas.setOpacity(opacity);
+    canvas.edgeBand((emergency ? 8.0f : 5.0f) * u, (emergency ? 55.0f : 35.0f) * u,
+                    color.withAlpha(line), color.withAlpha(emergency ? 0.30f : 0.20f));
     canvas.setOpacity(1.0f);
 }
 
@@ -349,12 +359,14 @@ void HudRenderer::Impl::drawState(const RenderFrame& f) {
                                       canvas.textWidth(f.hud.detail, { Face::TEXT, z.sub * u, {}, Align::LEFT, true }));
         return text + (2.0f * z.pad + z.icon + z.gap + 5.0f) * u;
     };
-    // Centred on the road where possible, but never into the panels on either
-    // side: on narrow screens it moves over first, then the banner grows less.
-    const float32 lo = left + (state_at_top ? scenario_width : kSpeedWidth * u) + kStateGap * u;
-    const float32 hi = right - ((state_at_top ? kHintsWidth : kLeadWidth) + kStateGap) * u;
-    const float32 limit = hi - lo;
+    // Centred on the road where possible, but never into the panels on either side: on narrow
+    // screens it moves over first, then the banner grows less, then it gets a row of its own.
+    float32 lo = left + (state_at_top ? scenario_width : kSpeedWidth * u) + kStateGap * u;
+    float32 hi = right - ((state_at_top ? kHintsWidth : kLeadWidth) + kStateGap) * u;
     const float32 small = widthFor(kLine), large = widthFor(kBanner);
+    state_in_own_row = small > hi - lo - (state_in_own_row ? 24.0f * u : 0.0f);
+    if (state_in_own_row) { lo = left; hi = right; }
+    const float32 limit = hi - lo;
     const float32 grow  = banner * std::clamp((limit - small) / std::max(1.0f, large - small), 0.0f, 1.0f);
     const auto at = [&](float32 Size::* m) { return (kLine.*m + (kBanner.*m - kLine.*m) * grow) * u; };
     const float32 pad  = at(&Size::pad), icon = at(&Size::icon), gutter = at(&Size::gap);
@@ -378,7 +390,8 @@ void HudRenderer::Impl::drawState(const RenderFrame& f) {
 
     const float32 h  = at(&Size::height);
     const float32 x  = std::max(lo, std::min(center - 0.5f * panel_width, hi - panel_width));
-    const float32 y  = state_at_top ? top : bottom - h;
+    const float32 row = state_in_own_row ? ((state_at_top ? kHintsHeight : kWingHeight) + kStateGap) * u : 0.0f;
+    const float32 y  = state_at_top ? top + row : bottom - h - row;
     const float32 cy = y + 0.5f * h;
     Color backing = kInk.withAlpha(kPanelAlpha);
     if (emergency) backing = mix(backing, kAlarm.withAlpha(0.96f), alert_on);
@@ -430,7 +443,7 @@ void HudRenderer::Impl::drawLead(const RenderFrame& f) {
                 { Face::TEXT, 15.0f * u, kQuiet, Align::RIGHT, true });
 
     const float32 baseline = y0 + 74.0f * u;
-    const float32 w = canvas.text(std::to_string(gap.value()), x0 - 2.0f * u, baseline,
+    const float32 w = canvas.text(std::to_string(gap), x0 - 2.0f * u, baseline,
                                   { Face::DISPLAY, 42.0f * u, kWhite, Align::LEFT, true });
     canvas.text("m", x0 + w + 5.0f * u, baseline, { Face::TEXT, 16.0f * u, kQuiet });
 
@@ -488,7 +501,7 @@ void HudRenderer::Impl::drawLeadTag(const RenderFrame& f, const ProjectFn& proje
 
     const boolean danger = isCollisionAlert(f.hud.state);
     const boolean red    = danger && alert == Alert::EMERGENCY;
-    const std::string label = std::to_string(gap.value()) + " m";
+    const std::string label = std::to_string(gap) + " m";
     const TextStyle style{ Face::STRONG, 14.0f * u, danger && !red ? kAmber : kWhite, Align::CENTER, true, false };
     const float32 w = canvas.textWidth(label, style) + 18.0f * u, h = 24.0f * u;
     const float32 y = p.y - h - 10.0f * u;
@@ -553,7 +566,7 @@ void HudRenderer::Impl::drawHints() {
                                                { "Restart",     { "R", nullptr } },
                                                { "Auto / hold", { "Space", nullptr } } } };
     const float32 width = kHintsWidth * u, pad = kPadding * u;
-    drawPanel(right - width, top, width, 132.0f * u);
+    drawPanel(right - width, top, width, kHintsHeight * u);
     const TextStyle label{ Face::TEXT, 14.0f * u, kQuiet };
     const TextStyle cap{ Face::STRONG, 13.0f * u, kWhite, Align::CENTER };
     float32 y = top + 14.0f * u;

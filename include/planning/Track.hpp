@@ -114,6 +114,16 @@ inline boolean usesLane(const Track& t, int lane) {
            std::abs(t.d - laneCenter(lane)) < t.half_d + kHalfEgoWidth + kVehicleClearance;
 }
 
+/// When a vehicle that has announced a change to another lane will be out of
+/// this one [s from now]; far in the future for everybody else.
+inline float32 leavesLaneAt(const Track& t, int lane) {
+    constexpr float32 kNever = 1e6f, kIndicating = 1.0f, kTypicalSpeed = 0.8f;
+    if (t.target_lane < 0 || t.target_lane == lane || t.v < 3.0f) return kNever;
+    const float32 out_of_way = t.half_d + kHalfEgoWidth + kVehicleClearance - std::abs(t.d - laneCenter(lane));
+    const float32 speed      = std::abs(t.v_lat);
+    return std::max(0.0f, out_of_way) / std::max(speed, kTypicalSpeed) + (speed < 0.1f ? kIndicating : 0.0f);
+}
+
 inline float32 clearanceFor(const Track& t, boolean tight) {
     if (t.class_id == ObjectClass::PEDESTRIAN) {
         return tight ? kTightPedestrianClearance : kPedestrianClearance;

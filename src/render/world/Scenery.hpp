@@ -20,9 +20,8 @@ namespace adas::render::world {
 /// Junctions, crossings and ramps seen during this run. Kept a little longer
 /// than they are published, so nothing regrows while it is still in view.
 struct Layout {
-    static constexpr float32 kRampRadius = 380.0f;   ///< Mirrored in the ground shader
+    static constexpr float32 kRampRadius = 232.6f;   ///< The parabola merging traffic drives; mirrored in the ground shader
     static constexpr float32 kRampTaper  = 45.0f;
-    static constexpr float32 kRampReach  = 420.0f;
 
     std::vector<float32> junctions;   ///< Stop lines
     std::vector<float32> crossings;   ///< Centres
@@ -72,6 +71,16 @@ struct Layout {
             }
         }
         return e;
+    }
+
+    /// 1 where a pavement can run along the road, 0 where a crossing road interrupts it.
+    float32 pavement(float32 s) const {
+        float32 there = 1.0f;
+        for (const float32 j : junctions) {
+            const float32 outside = std::max(j + 6.0f - s, s - (j + 20.0f));
+            there = std::min(there, std::clamp(outside / 0.4f, 0.0f, 1.0f));
+        }
+        return there;
     }
 
     /// Distance from (s, d) to the closest ramp, measured to its centreline.
@@ -309,7 +318,26 @@ private:
                 if (layout_.isFree(b.s0 + x, d, 14.0f)) farm(b, { x, height(b.s0 + x, d) - 0.2f, d });
             }
         }
+        rampWood(b);
         if (!country && hash32(static_cast<uint32>(cell) ^ seed_ * 31u) % 23u == 7u && cell > 4) bridge(b);
+    }
+
+    /// Trees between a ramp and the carriageway, and around the place where the ramp leaves the view.
+    void rampWood(Builder& b) const {
+        for (const auto& r : layout_.ramps) {
+            for (int k = 0; k < 56; ++k) {
+                Random own(hash32(static_cast<uint32>(static_cast<int>(r.start_s)) * 7919u + static_cast<uint32>(k)) ^ seed_);
+                const float32 back   = own.range(74.0f, kRampReach + 22.0f);
+                const float32 x      = r.start_s - back - b.s0;
+                const float32 centre = kRampLaneCenter + 0.5f * back * back / Layout::kRampRadius;
+                const float32 d      = own.chance(0.72f) ? own.range(13.5f, std::max(14.0f, centre - 4.0f)) : centre + own.range(5.0f, 22.0f);
+                if (x < 0.0f || x >= kCellLength || !layout_.isFree(b.s0 + x, d, 1.6f)) continue;
+                Builder t{ b.m, own, b.s0 };
+                const glm::vec3 at(x, height(b.s0 + x, d) - 0.1f, d);
+                if (own.chance(0.45f)) bush(t, at, own.range(1.2f, 2.2f));
+                else                   tree(t, at, own.range(6.0f, 9.5f));
+            }
+        }
     }
 
     /// Double-wave steel barrier on posts, swinging around the acceleration lane.
@@ -320,7 +348,7 @@ private:
             // Where a ramp joins from the right the rail would run across it.
             boolean open = false;
             if (side > 0.0f) {
-                for (const auto& r : layout_.ramps) open = open || (b.s0 + x + step > r.start_s - 260.0f && b.s0 + x < r.start_s);
+                for (const auto& r : layout_.ramps) open = open || (b.s0 + x + step > r.start_s - 52.0f && b.s0 + x < r.start_s);
             }
             if (open) continue;
             const float32 z0 = side * line(x), z1 = side * line(x + step);

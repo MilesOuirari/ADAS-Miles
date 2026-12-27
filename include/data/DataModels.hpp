@@ -73,7 +73,7 @@ struct ScenarioConfig {
     uint32       run_id           = 0;
     uint32       seed             = 1;       ///< Seed for everything random in this run
     float32      elapsed          = 0.0f;    ///< Seconds since this run started
-    float32      duration         = 0.0f;    ///< Seconds until auto-cycle moves on; 0 = never
+    float32      duration         = 0.0f;    ///< Value of `elapsed` at which auto-cycle moves on; 0 = never
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -254,7 +254,7 @@ template <typename T>
 struct SafePacket {
     uint8 sequence_counter = 0;   ///< 4-bit counter
     T     payload{};
-    uint8 crc = 0;                ///< CRC-8 over the payload
+    uint8 crc = 0;                ///< CRC-8 over the counter and the payload
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -283,6 +283,8 @@ struct HudState {
     float32     lead_speed_kph  = 0.0f;
     float32     time_gap        = 0.0f;     ///< lead_gap / ego speed [s]
     float32     ttc             = kNoTtc;   ///< Time to collision [s]
+    int         gap_metres      = 0;        ///< lead_gap as displayed: steadied, the same number wherever it appears
+    int         gap_tenths      = 0;        ///< time_gap as displayed [0.1 s]
     std::string headline;                   ///< e.g. "Following", "Changing lane left"
     std::string detail;                     ///< e.g. "42 m · 1.8 s gap"
 };

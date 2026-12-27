@@ -86,6 +86,9 @@ struct Metrics {
     bool    bad_number      = false;
     bool    path_detached   = false;   ///< Published path does not start at the vehicle
     bool    lead_mismatch   = false;   ///< HUD names a lead vehicle that does not exist
+    int     short_signals   = 0;       ///< Indicator on for less than half a second
+    bool    two_distances   = false;   ///< HUD text and lead panel disagree about the distance
+    bool    crossing_lead   = false;   ///< HUD presents somebody on the crossing road as the vehicle ahead
 
     float32 averageKph() const { return cycles ? static_cast<float32>(speed_sum / static_cast<double>(cycles)) : 0.0f; }
 };
@@ -142,20 +145,48 @@ public:
         if (aeb && !aeb_) ++m_.aeb_events;
         aeb_ = aeb;
 
-        const auto& hud = r.hud.read();
-        if (hud.lead_id != 0) {
-            bool found = false;
-            for (size_t i = 0; i < obj.count; ++i) found |= obj.objects[i].id == hud.lead_id;
-            m_.lead_mismatch |= !found;
+        // An indicator that just flashes up means nothing to anybody; an emergency may well cut it short
+        if (ego.indicator != 0 && ego.indicator == indicator_) {
+            indicator_for_ += dt;
+        } else {
+            if (indicator_ != 0 && indicator_for_ < 0.5f && !aeb) ++m_.short_signals;
+            indicator_     = ego.indicator;
+            indicator_for_ = 0.0f;
         }
+
+        const auto& hud = r.hud.read();
+        const ObjectData* lead = nullptr;
+        for (size_t i = 0; i < obj.count; ++i) if (obj.objects[i].id == hud.lead_id) lead = &obj.objects[i];
+        m_.lead_mismatch |= hud.lead_id != 0 && !lead;
+        if (lead) m_.two_distances |= !distanceAgrees(hud);
+
+        // Unless we give way to them or brake for them, which the text may take a moment to say
+        const bool beside = lead && lead->lane < 0 && lead->class_id != ObjectClass::PEDESTRIAN &&
+                            std::fabs(lead->d - ego.lane_x) > 5.0f && hud.headline != "Yielding to traffic" &&
+                            hud.state != AdasState::AEB_WARNING && hud.state != AdasState::AEB_ACTIVE;
+        beside_for_ = beside ? beside_for_ + dt : 0.0f;
+        m_.crossing_lead |= beside_for_ > 1.0f;
     }
 
 private:
+    /// "42 m · 1.8 s behind car", "Next vehicle 42 m ahead": the same 42 as in the lead panel.
+    static bool distanceAgrees(const HudState& hud) {
+        const std::string& text = hud.detail;
+        const size_t end = text.find(" m");
+        if (end == std::string::npos || text.find("to stop line") != std::string::npos ||
+            text.find("to crossing") != std::string::npos) return true;
+        const size_t before = text.find_last_not_of("0123456789", end - 1);
+        const size_t begin  = before == std::string::npos ? 0 : before + 1;
+        return begin == end || text.substr(begin, end - begin) == std::to_string(hud.gap_metres);
+    }
+
     void newRun(uint32 id, const EgoState& ego) {
         run_id_ = id;
         lane_ = nearestLane(ego.lane_x);
         ahead_.clear(); on_ramp_.clear(); front_ = -1e9f; stopped_for_ = 0.0f; aeb_ = false;
         counted_line_ = counted_crossing_ = -1e9f;
+        indicator_ = 0;
+        beside_for_ = 0.0f;
     }
 
     void watchObjects(const EgoState& ego, const ObjectList& obj) {
@@ -218,6 +249,9 @@ private:
     float32 stopped_for_ = 0.0f;
     float32 counted_line_ = -1e9f, counted_crossing_ = -1e9f;
     bool    aeb_ = false;
+    int     indicator_     = 0;
+    float32 indicator_for_ = 0.0f;
+    float32 beside_for_    = 0.0f;
     std::set<uint32> ahead_, on_ramp_;
 };
 
@@ -249,6 +283,9 @@ void expectSafe(const Metrics& m, const std::string& name) {
     expect(!m.bad_number,              name + ": NaN or infinity in a signal");
     expect(!m.path_detached,           name + ": published path does not start at the vehicle");
     expect(!m.lead_mismatch,           name + ": HUD lead vehicle is not in the object list");
+    expect(!m.two_distances,           name + ": HUD shows two different distances to the lead vehicle");
+    expect(!m.crossing_lead,           name + ": HUD takes crossing traffic for the vehicle ahead");
+    expect(m.short_signals == 0,       name + ": indicator flashed up " + std::to_string(m.short_signals) + " time(s)");
 }
 
 } // namespace
