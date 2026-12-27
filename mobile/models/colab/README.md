@@ -1,0 +1,81 @@
+# Training on Google Colab
+
+`train.ipynb` trains the street networks on a graphics card and writes one result file. It is made for somebody who does not program:
+
+**https://colab.research.google.com/github/MilesOuirari/ADAS-Miles/blob/android-app/mobile/models/colab/train.ipynb**
+
+Trained are `facing`, `scene`, `users` and `scene_large`, in this order. `scene_large` is `scene` with the larger encoder YOLOX-m, only for
+the large file of fast phones; it is worth its time on the phone only if it beats `scene` clearly at the same input (`mean_iou` in `facts.json`).
+
+The networks, their losses, the choice of the samples, the export and the measurements are those of `../scene`, `../facing` and
+`../users`. Input, output and file format stay the same, so the new files replace the old ones without a change in the app.
+
+| Part | File | What it does |
+|---|---|---|
+| Course of the whole | `run.py` | checks, rehearsal with a few pictures, data, trainings in order, result; speaks to the user in plain sentences |
+| Data | `prepare.py`, `list_a2d2.py`, `a2d2_files.json` | fetches A2D2 and comma10k beside the training and makes the small copy of `../streets`. The list holds the place of every single file, so 54 GB are loaded instead of 230 |
+| | `panda.py`, `panda_files.json` | cut-outs of PandaSet, only if the user agrees to its terms |
+| | `lights_by_eye.json` | arrows and wrong colours of traffic lights, seen by eye: numbers of the lights as `../streets/lights.py` counts them |
+| Samples on the card | `pool.py`, `change.py` | see below |
+| Training | `tasks.py`, `train.py`, `users_loss.py` | the networks as tasks for one loop |
+| Storage | `keep.py` | states in the Drive that survive a stop at any moment; if the Drive is full, `train.py` keeps the state on the disk and goes on |
+| Result | `finish.py`, `plain.py`, `before.txt` | ONNX files compared with the network, numbers on the drives held back, `result.zip` |
+| Checks | `test_colab.py` | `python test_colab.py`, some minutes, no data and no card needed |
+| | `try_card.py` | every part for some seconds on a real card: does it work, how fast is it, how much memory is needed; about four minutes |
+
+## Without the notebook
+
+`run.py` needs neither the notebook nor a Drive, only a folder that survives a stop:
+
+```
+pip install onnx==1.24.0 onnxruntime==1.32.0
+python try_card.py
+nohup python -u run.py --work /content/miles --state /content/state --hours 3.5 > run.log 2>&1 &
+python pieces.py cut /content/state /content/pieces
+```
+
+Started again with the same folders, it goes on where it was. `pieces.py` cuts the newest states and finished networks into files of at
+most 90 MB to carry them to another machine; `pieces.py join` puts them together there.
+
+## Two weak processor cores and a fast card
+
+Preparing one picture for `scene` as in `../scene/scene_data.py` takes 30 ms of a processor core, reading it 6 ms (measured on a desktop
+core), and a T4 wants 100 or more pictures a second (estimated). So pictures only get read and unpacked by the processor. They lie in a
+stock on the card (about 1500 pictures of `scene`), threads
+exchange the oldest ones all the time, and turning, scaling, light, weather, blur, noise and JPEG happen on the card for the whole
+batch. If the processor is slow, a picture is used some more times, always in another view and light; the card never waits.
+`test_colab.py` compares both ways: same picture for the same random numbers, same distribution over many.
+
+All of A2D2 needs about 0.3 s of a processor core per picture (measured), so with two weak cores the data takes 50 to 90 minutes (estimated).
+Meanwhile `scene` is trained with the drives that are there, then `scene_large`; also after a stop on a machine without data.
+A drive that was missed because the connection was lost is tried again at the end; if it stays missing, the run says so and goes on.
+
+## Stops
+
+Every three minutes the whole state goes to the Drive: network, optimiser, running mean, random numbers, step and time used. Two files per
+network are written in turn, so one good copy always exists and the bin of the Drive stays empty. The learning rate follows the share of
+the time that is used up. Finished parts are skipped at the next start. The notebook fetches the newest program at every start; the
+rehearsal is repeated only if the program, the card or PyTorch has changed. A state that no longer fits the network is not used.
+
+A step with numbers that are not finite is left out and counted; if the memory is too small, the batch becomes smaller. If the Drive is
+full, the user is told so, the state stays on the disk of the machine, and a finished network waits up to an hour for room.
+
+## Drives that are never used
+
+20181204_154421, 20181108_123750 and 20180925_135056 of A2D2 and ten drives of PandaSet are kept for the last examination. They are not in
+the lists, so the notebook cannot load them. 20180810_142822 and 20181204_170238 are left out of the training and used for the numbers
+in the result (for `facing` and `users` only the first one is held back).
+
+## What the result file contains
+
+`scene.pt`, `facing.pt`, `users.pt`, `scene_large.pt` (weights with 16 bits, to be loaded by the export scripts, `scene_large` with
+`--size m`), the ONNX files of the first three in their usual size,
+the output of the `measure_*.py` scripts, `facts.json` (versions, card, times, loss curves, commit) and `before.txt` (the same numbers of the
+weights before). With PandaSet there is also `facing_panda`: to be used only if it is better than `facing` on the A2D2 drive held back.
+**No pictures and no labels**: A2D2 (CC BY-ND) does not allow to pass on changed copies. For the same reason the packed data in the Drive is
+private, and it is deleted when everything is finished.
+
+## Data
+
+A2D2: Audi Autonomous Driving Dataset, Audi AG 2020, CC BY-ND 4.0. comma10k: comma.ai, MIT. YOLOX start weights: Megvii, Apache 2.0.
+PandaSet (optional): Hesai and Scale AI, CC BY 4.0 with additional terms.
