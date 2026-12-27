@@ -36,13 +36,13 @@ A2D2 does not tell the colour of a light. Colours were guessed from the pixels a
 
 `compare_core.py` checks that the C++ classes of the app say the same as these scripts.
 
-
 ## Results
 
 100 minutes on one shared processor core, after a first training of the same kind. City drive that no training saw (20180810_142822), 113 pictures:
 
 **Road users:** `users.tflite` and the original `yolox_s.tflite` give the same boxes and scores (107 of 107 on 24 pictures; the same lines in
-`core/tools/drive/evaluate.py` on 18 recorded drives, 20 to 40 seconds each). All 462 lists of the published weights are inside, bit by bit.
+`core/tools/drive/evaluate.py` on 18 recorded drives: 12 of them, 20 seconds each,
+with this file, 6 of them, 40 seconds each, with an earlier one). The trained weights hold all 462 lists of the published ones, bit by bit.
 
 | Traffic lights by height in the input | 8-12 px | 12-20 px | 20 px and more | False ones per picture |
 |---|---|---|---|---|
