@@ -116,7 +116,7 @@ internal class DriveControl(
     private fun moment(m: Moment) {
         stateFlow.update {
             if (it.phase != DrivePhase.DRIVING && it.phase != DrivePhase.STARTING) it
-            else it.copy(reading = m.reading, trip = m.totals, energyNow = m.energyNow, problems = m.problems)
+            else it.copy(reading = m.reading, trip = m.totals, energyNow = m.energyNow, problems = m.problems, restAfterS = m.restAfterS)
         }
         val what = when {
             !m.plan.camera -> Notifications.Drive.TOO_HOT

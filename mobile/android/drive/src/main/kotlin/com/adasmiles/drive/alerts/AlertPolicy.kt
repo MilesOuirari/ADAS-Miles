@@ -44,6 +44,14 @@ internal class AlertPolicy {
         return Cue(tone, buzz, a.level, volume)
     }
 
+    /** A gentle sound that belongs to no alert. Never into a warning or a phone call. */
+    fun hint(s: Settings, seconds: Double, inCall: () -> Boolean): Cue? {
+        if (seconds < busyUntil || !s.sound || s.volume <= 0f || inCall()) return null
+        busyLevel = AlertLevel.INFO
+        busyUntil = seconds + ToneMaker.millis(Tone.NOTE) / 1000.0
+        return Cue(Tone.NOTE, if (s.vibration) buzz(AlertLevel.INFO) else null, AlertLevel.INFO, s.volume * s.volume)
+    }
+
     fun reset() { serial = 0; level = AlertLevel.NONE; busyUntil = 0.0; busyLevel = AlertLevel.NONE }
 
     private fun tone(a: Alert) = when (a.kind) {

@@ -39,12 +39,14 @@ import com.adasmiles.drive.sensors.YawFromGps
 import com.adasmiles.drive.storage.TripFiles
 import com.adasmiles.drive.storage.TripRecorder
 import com.adasmiles.drive.storage.TripStore
+import com.adasmiles.trip.BreakWatch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -77,7 +79,7 @@ internal class DriveStores(
 )
 
 /** What a drive tells its surroundings ten times per second. */
-internal class Moment(val reading: Reading?, val totals: TripTotals, val energyNow: Double?, val problems: Set<Problem>, val plan: HeatPlan)
+internal class Moment(val reading: Reading?, val totals: TripTotals, val energyNow: Double?, val problems: Set<Problem>, val plan: HeatPlan, val restAfterS: Double?)
 
 /**
  * One live drive from start to end. Threads: camera pictures are analysed on the vision thread,
@@ -135,6 +137,10 @@ internal class DriveSession(
     private var count = 0L
     private var problems = emptySet<Problem>()
     private var latency: Float? = null
+    private var breaks = BreakWatch()
+    private var lastSecond: Double? = null
+    private var restAfterS: Double? = null
+    private var restUntil = 0.0
 
     /** Loads the models and opens all sources. Takes a few seconds. */
     suspend fun open() {
@@ -148,6 +154,7 @@ internal class DriveSession(
         alerts.open()
         video.open()
         beginTrip()
+        breaks = BreakWatch(BreakWatch.carried(stores.trips.trips.first(), wallStart))
         loadModels()
         started = true
         jobs = listOf(
@@ -236,7 +243,7 @@ internal class DriveSession(
                 recorder.add(r, parts.millis())
                 if (settings.incidentVideo && incident.update(r)) video.save()
             }
-            onMoment(Moment(r, recorder.totals, recorder.energyNow, problems, heat.plan))
+            onMoment(Moment(r, recorder.totals, recorder.energyNow, problems, heat.plan, restAfterS))
         }
         count++
     }
@@ -257,9 +264,21 @@ internal class DriveSession(
         if (parked.update(now, speed, sensors.shaking, phone.charging, carGone)) onParked()
         else if (parked.lastMoved == now) recorder.moved()
 
+        remindOfRest(now, speed)
         if (count % (20 * STORAGE_S) == 0L) checkStorage()
         problems = problems(plan)
         if (count > 0 && count % (20 * SAVE_S) == 0L) saveSoon(r)
+    }
+
+    private fun remindOfRest(now: Double, speed: Float?) {
+        val hour = Instant.ofEpochMilli(parts.millis()).atZone(ZoneId.systemDefault()).hour
+        val due = breaks.update(now - (lastSecond ?: now), speed?.let { it > 1f }, hour)
+        lastSecond = now
+        if (due && settings.remindBreak) {
+            restAfterS = breaks.atWheelS
+            restUntil = now + REST_SHOWN_S
+            alerts.hint(settings, now)
+        } else if (now > restUntil) restAfterS = null
     }
 
     private fun steerCamera(allowed: Boolean) {
@@ -344,6 +363,8 @@ internal class DriveSession(
     companion object {
         private const val TICK_MS = 50L
         private const val SAVE_S = 5
+        /** Long enough to notice it between two looks at the road. */
+        private const val REST_SHOWN_S = 30.0
         private const val STORAGE_S = 10
         private const val WAKE_MS = 60_000L
 

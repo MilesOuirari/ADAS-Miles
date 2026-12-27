@@ -37,6 +37,8 @@ internal class Alerts(private val speaker: Speaker) {
         policy.next(alert, settings, seconds, speaker::inCall)?.let(speaker::play)
     }
 
+    @Synchronized fun hint(settings: Settings, seconds: Double) { policy.hint(settings, seconds, speaker::inCall)?.let(speaker::play) }
+
     @Synchronized fun open() { policy.reset(); speaker.open() }
     @Synchronized fun close() = speaker.close()
 }

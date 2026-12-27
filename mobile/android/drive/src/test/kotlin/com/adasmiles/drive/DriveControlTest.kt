@@ -16,6 +16,8 @@ import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.Problem
 import com.adasmiles.contracts.Reading
 import com.adasmiles.contracts.Settings
+import com.adasmiles.contracts.TripRecord
+import com.adasmiles.contracts.TripTotals
 import com.adasmiles.drive.camera.CameraPicture
 import com.adasmiles.drive.camera.testFrame
 import com.adasmiles.drive.incident.Incidents
@@ -360,6 +362,33 @@ class DriveControlTest {
         drive()
         move(20f, 1)
         assertFalse("restorePose" in engine.calls)
+    }
+
+    @Test fun `after two hours at the wheel a break is suggested once, short stops before count`() {
+        // One hour and 55 minutes earlier today, ended five minutes ago.
+        runBlocking {
+            val now = steps.millis()
+            trips.saveDemo(TripRecord(carId = 1, startMillis = now - 120 * 60_000L, endMillis = now - 5 * 60_000L, zoneId = "UTC", totals = TripTotals(distanceM = 9e4)), emptyList())
+        }
+        settings.value = Settings(vibration = false)
+        drive()
+        move(20f, 20)
+        assertEquals(7200.0, state.restAfterS!!, 60.0)
+        assertEquals(1, speakers.last().played.size)
+        move(20f, 60)
+        assertNull(state.restAfterS)
+        assertEquals(1, speakers.last().played.size)
+    }
+
+    @Test fun `no reminder of a break if switched off`() {
+        runBlocking {
+            val now = steps.millis()
+            trips.saveDemo(TripRecord(carId = 1, startMillis = now - 180 * 60_000L, endMillis = now - 60_000L, zoneId = "UTC", totals = TripTotals(distanceM = 9e4)), emptyList())
+        }
+        settings.value = Settings(remindBreak = false)
+        drive()
+        move(20f, 20)
+        assertNull(state.restAfterS)
     }
 
     @Test fun `losing the service saves the trip`() {

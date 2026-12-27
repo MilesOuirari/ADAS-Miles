@@ -72,6 +72,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
         val headUpBrightness = floatPreferencesKey("headUpBrightness")
         val powerSaving = booleanPreferencesKey("powerSaving")
         val showDiagnostics = booleanPreferencesKey("showDiagnostics")
+        val remindBreak = booleanPreferencesKey("remindBreak")
 
         fun read(p: Preferences): Settings {
             val d = Settings()
@@ -87,6 +88,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
                 p[incidentVideo] ?: d.incidentVideo, p[savePlaces] ?: d.savePlaces, p[autoStartDevice] ?: d.autoStartDevice,
                 p[headUpFlipped] ?: d.headUpFlipped, p[headUpBrightness] ?: d.headUpBrightness,
                 p[powerSaving] ?: d.powerSaving, p[showDiagnostics] ?: d.showDiagnostics,
+                p[remindBreak] ?: d.remindBreak,
             ))
         }
 
@@ -102,6 +104,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
             p[incidentVideo] = s.incidentVideo; p[savePlaces] = s.savePlaces; p[autoStartDevice] = s.autoStartDevice
             p[headUpFlipped] = s.headUpFlipped; p[headUpBrightness] = s.headUpBrightness
             p[powerSaving] = s.powerSaving; p[showDiagnostics] = s.showDiagnostics
+            p[remindBreak] = s.remindBreak
         }
 
         /** Warnings depend on these: never pass on a value outside the documented range. */

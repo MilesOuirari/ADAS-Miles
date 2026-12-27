@@ -20,6 +20,8 @@ data class DriveState(
     val problems: Set<Problem> = emptySet(),
     /** Id of the trip that was just saved. */
     val finishedTrip: Long? = null,
+    /** Seconds at the wheel without a rest; only set while the driver is reminded of a break. */
+    val restAfterS: Double? = null,
 )
 
 interface DriveController {
@@ -84,6 +86,8 @@ data class Settings(
     val headUpFlipped: Boolean = true, val headUpBrightness: Float = 1f,
     val powerSaving: Boolean = false,
     val showDiagnostics: Boolean = false,
+    /** After two hours at the wheel, at night after one and a half. */
+    val remindBreak: Boolean = true,
 )
 
 interface SettingsRepository {

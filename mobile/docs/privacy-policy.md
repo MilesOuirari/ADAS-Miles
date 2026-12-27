@@ -1,0 +1,53 @@
+# Privacy policy (draft)
+
+*To be checked by a lawyer. Fill in every `[...]`.*
+
+## Deutsch
+
+**Verantwortlich:** [Name, Anschrift, E-Mail]
+
+**Kurz gesagt:** Die App hat keine Berechtigung für das Internet. Es gibt kein Konto, keine Werbung und keine Auswertung
+deines Verhaltens. Deine Fahrten bleiben auf deinem Telefon.
+
+| Was | Wozu | Wo und wie lange |
+|---|---|---|
+| Kamerabilder | Fahrzeuge, Personen, Fahrspuren und Verkehrszeichen erkennen | Nur im Arbeitsspeicher; jedes Bild wird sofort überschrieben. Gesichter und Kennzeichen werden nicht erkannt |
+| Standort, Bewegungssensoren, Luftdruck | Geschwindigkeit, Strecke, Verbrauch, Warnungen | Auf dem Telefon, bis du die Fahrt löschst |
+| Aufzeichnung einer Fahrt | 3D-Wiedergabe: einfache Formen, Geschwindigkeit, Strecke; keine Bilder | Auf dem Telefon; du wählst, wie lange. Ohne „Orte speichern“ enthält sie keine Orte |
+| Adressen von Start und Ziel | Fahrtenbuch | Android fragt dafür seinen Adressdienst, meist von Google, und übermittelt diese zwei Punkte. Abschaltbar unter „Orte speichern“ |
+| Namen gekoppelter Bluetooth-Geräte | Erinnerung im Auto, nur wenn du sie einschaltest | Gespeichert wird nur die Kennung des gewählten Geräts |
+| Vorfallvideo | Beweis nach einem Vorfall, nur wenn du es einschaltest | Die letzten Sekunden im Arbeitsspeicher; gespeichert wird nur nach einem Vorfall, gelöscht nach 14 Tagen, wenn du es nicht behältst |
+
+**Käufe** laufen über Google Play. Wir erfahren weder Namen noch Zahlungsdaten. Es gilt die Datenschutzerklärung von Google.
+
+**Weitergabe:** Dateien verlassen das Telefon nur, wenn du sie teilst. Öffnest du ein Ziel, bekommt die Karten-App dieses Ziel.
+Beim Umzug auf ein neues Telefon kann Android Fahrten und Fahrtenbuch direkt übertragen; in eine Sicherung im Internet gelangen sie nicht.
+
+**Rechtsgrundlage:** Erfüllung des Vertrags (Art. 6 Abs. 1 lit. b DSGVO), für Kamera, Standort und Bluetooth deine Einwilligung, die du
+in den Einstellungen von Android jederzeit zurücknehmen kannst. [Vom Anwalt prüfen lassen, auch für das Vorfallvideo.]
+
+**Deine Rechte:** Auskunft, Berichtigung, Löschung, Einschränkung, Übertragbarkeit, Widerspruch und Beschwerde bei einer Aufsichtsbehörde.
+Weil alle Daten nur auf deinem Telefon liegen, kannst du sie dort selbst ansehen, ausgeben und löschen.
+
+## English
+
+**Responsible:** [name, address, e-mail]
+
+**In short:** The app has no permission to use the internet. There is no account, no advertising and no analytics. Your trips stay on your phone.
+
+| What | Why | Where and how long |
+|---|---|---|
+| Camera pictures | To recognise vehicles, people, lanes and signs | Only in memory; every picture is overwritten at once. Faces and number plates are not recognised |
+| Location, motion sensors, air pressure | Speed, route, consumption, warnings | On the phone until you delete the trip |
+| Recording of a trip | 3D replay: simple shapes, speed, route; no pictures | On the phone; you choose how long. Without "Save places" it contains no places |
+| Addresses of start and destination | Logbook | Android asks its address service for them, usually from Google, and sends these two points. Can be switched off under "Save places" |
+| Names of paired Bluetooth devices | Reminder in the car, only if you switch it on | Only the identifier of the chosen device is stored |
+| Incident video | Evidence after an incident, only if you switch it on | The last seconds in memory; saved only after an incident, deleted after 14 days unless you keep it |
+
+**Purchases** run through Google Play. We learn neither your name nor your payment data. Google's privacy policy applies.
+
+**Sharing:** Files leave the phone only when you share them. When you open a destination, the map app receives it. When you move to a new
+phone, Android can transfer trips and logbook directly; they are never put into an online backup.
+
+**Your rights:** access, correction, deletion, restriction, portability, objection, and complaint to a supervisory authority. As all data
+are only on your phone, you can see, export and delete them there yourself.

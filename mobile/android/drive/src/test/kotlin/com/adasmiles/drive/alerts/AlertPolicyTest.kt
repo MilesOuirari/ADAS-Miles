@@ -84,4 +84,17 @@ class AlertPolicyTest {
         println("alert to play(): median $typical µs")
         assertTrue("$typical µs", typical < 1000)
     }
+
+    @Test fun `a hint is gentle, waits for no warning and stays out of phone calls`() {
+        val policy = AlertPolicy()
+        val s = Settings(volume = 0.5f)
+        assertEquals(Cue(Tone.NOTE, longArrayOf(0, 60), AlertLevel.INFO, 0.25f), policy.hint(s, 1.0) { false })
+        assertNull(policy.hint(s, 10.0) { true })
+        assertNull(policy.hint(s.copy(sound = false), 10.0) { false })
+        policy.next(Alert(AlertKind.CLOSING_IN, AlertLevel.CRITICAL, 1, 1), s, 20.0) { false }
+        assertNull(policy.hint(s, 20.1) { false })
+        // And the warning itself is never held back by a hint.
+        policy.hint(s, 40.0) { false }
+        assertNotNull(policy.next(Alert(AlertKind.CLOSING_IN, AlertLevel.CRITICAL, 2, 1), s, 40.01) { false })
+    }
 }
