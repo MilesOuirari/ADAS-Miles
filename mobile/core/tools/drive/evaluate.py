@@ -66,6 +66,14 @@ def radar_lead(radar, t, speed, curvature):
     return x, v
 
 
+def confirmed(tracks, x, v, ttc):
+    """The radar must see contact ahead with what we saw: same distance, same speed. Guard rails echo everywhere."""
+    for seen, rx, rv, left in zip(tracks, x, v, ttc):
+        if left < 5.0 and any(o[6] and abs(o[2]-rx) < 0.3*rx+3 and abs(o[4]-rv) < max(4, 0.4*abs(rv)) for o in seen):
+            return True
+    return False
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('drives')
@@ -140,7 +148,7 @@ def main():
         for i in begin:
             k = int(kinds[i])
             w = slice(max(0, i-10), i+40)
-            real = {CLOSING_IN: np.nanmin(np.where(np.isfinite(rx[w]), ttc[w], np.inf)) < 5.0,
+            real = {CLOSING_IN: confirmed(r['tracks'][w], rx[w], rv[w], ttc[w]),
                     TOO_CLOSE: np.nanmin(np.append(rx[w]/np.maximum(true_v[w], 1), 99)) < 1.0}.get(k)
             alarms.append((name, round(t[i]-t[0], 1), k, int(r['level'][i]), real))
         danger = (ttc < 2.4) & (rx < 60) & (true_v > 5)
