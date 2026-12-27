@@ -266,10 +266,11 @@ void Scene::updateActors(const LiveState* s, float dt, bool snap) {
         const float k = snap ? 1.0f : approach(dt, 0.18f);
         a->pos = guess + k * (to - guess);
         if (!snap) fade(a->alpha, 1.0f, dt, kFadeTime);
-        follow(a->certainty, t.reliable ? 1.0f : 0.0f, dt, 0.25f, snap);
 
         const Alert& alert = s->alert;
         const bool named = alert.level != AlertLevel::NONE && alert.track == t.id && aboutSomebodyAhead(alert);
+        // A warning needs no exact distance, but whoever it is about must be plain to see.
+        follow(a->certainty, t.reliable || named ? 1.0f : 0.0f, dt, 0.25f, snap);
         follow(a->focus, named ? 1.0f : 0.0f, dt, 0.10f, snap);
         follow(a->lead, t.id == s->lead_id ? 1.0f : 0.0f, dt, 0.15f, snap);
 

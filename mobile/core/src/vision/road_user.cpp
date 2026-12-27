@@ -19,7 +19,7 @@ constexpr Kind kKinds[] = {
     {2.50f, 0.10f, 3.00f, 0.12f, 11.0f, 0.10f, 0.5f, 1.2f},      // bus
     {0.80f, 0.30f, 1.55f, 0.10f,  2.1f, 0.00f, 0.3f, 2.0f},     // motorcycle with rider
     {0.65f, 0.45f, 1.70f, 0.12f,  1.7f, 0.00f, 0.3f, 1.0f},     // bicycle with rider
-    {0.55f, 0.35f, 1.70f, 0.10f,  0.4f, 0.00f, 0.0f, 0.7f},     // person
+    {0.55f, 0.35f, 1.50f, 0.22f,  0.4f, 0.00f, 0.0f, 0.7f},     // person, from small child to tall man
 };
 const Kind& kind(ObjClass c) { return kKinds[static_cast<size_t>(c)]; }
 
@@ -29,6 +29,8 @@ bool twoWheels(ObjClass c) { return c == ObjClass::MOTORCYCLE || c == ObjClass::
 constexpr double kPushMemory    = 1.5;     ///< How long somebody keeps braking or accelerating [s]
 constexpr double kSlopeWay      = 120.0;   ///< The slope of the road stays similar for that way [m],
 constexpr double kSlopeTime     = 30.0;    ///< and at standstill, where others move over it, for that time [s]
+constexpr double kTightHill     = 2000.0;  ///< Radius of dips and hilltops, seldom smaller outside towns [m]
+constexpr double kOverhead      = 1.5;     ///< Largest height over our plane that a hill explains: signs and bridges hang higher [m]
 constexpr double kUsualSpeed    = 20.0;    ///< Assumed while the own speed is unknown [m/s]
 constexpr double kNod           = 0.0020;  ///< Pitching of the car from picture to picture [rad]
 constexpr double kContactError  = 0.35;    ///< Where below the vehicle the detector sees the ground [m]
@@ -316,6 +318,12 @@ float RoadUser::mismatch(const Sighting& s) const {
     return clear == 0 ? kInf : sum * 4.0f / static_cast<float>(used);
 }
 
+bool RoadUser::possible() const {
+    const double away = x(), hill = std::min(away / (2 * kTightHill), kOverhead / away);
+    if (std::fabs(z_[GROUND]) > 2.0 * std::sqrt(groundVariance()) + hill) return false;
+    return std::fabs(z_[HEIGHT] - std::log(kind(cls_).height)) < 4 * kind(cls_).height_spread;
+}
+
 bool RoadUser::cuesAgree() const {
     const Kind& k = kind(cls_);
     if (std::fabs(z_[GROUND]) > 2.0 * std::sqrt(groundVariance())) return false;
@@ -334,6 +342,8 @@ float RoadUser::sigmaVx() const {
     const double r = z_[RATE];
     return x() * static_cast<float>(std::sqrt(std::max(0.0, p_[RATE][RATE] + r * r * p_[DIST][DIST] + 2 * r * p_[DIST][RATE])));
 }
+
+float RoadUser::sigmaRate() const { return static_cast<float>(std::sqrt(std::max(0.0, p_[RATE][RATE]))); }
 
 float RoadUser::sigmaY() const { return x() * std::sqrt(std::max(0.0f, pbb_)); }
 

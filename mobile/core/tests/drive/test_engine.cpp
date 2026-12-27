@@ -116,6 +116,52 @@ void movesOnBetweenPictures() {
     NEAR(big.s.lead()->box.x0, 200.5, 1e-3); NEAR(big.s.lead()->box.y1, 460.5, 1e-3);
 }
 
+/// The camera sits beside the middle of the car: the driver sees lines and road users as seen from the middle.
+void linesBelongToTheCar() {
+    fake::clear();
+    for (const bool running : {false, true}) {            // set before the start, or later in the settings
+        Bench b;
+        EngineConfig c = config();
+        if (!running) c.car.lens_offset = -0.35f;
+        b.engine.start(c);
+        b.run(1);
+        if (running) {
+            NEAR(b.s.lanes.left.c0, -1.5, 0.03);
+            c.car.lens_offset = -0.35f;
+            b.engine.configure(c.car, c.warnings);
+            b.run(1);
+        }
+        b.engine.stateAt(b.t = b.t + 0.01, b.s);
+        NEAR(b.s.lanes.left.c0, -1.85, 0.03);
+        NEAR(b.s.lanes.right.c0, 1.65, 0.03);
+        NEAR(b.s.lanes.width, 3.5, 1e-4);
+        NEAR(fake::tracker_line, -1.5, 1e-4);             // which works with what the lens sees
+    }
+}
+
+/// Two cars that drift over the right border, one of them wide: the warning comes at the border, not at a fixed place.
+void widthCountsInTheLane() {
+    fake::clear();
+    fake::car = false;
+    for (const float width : {1.6f, 2.3f}) {
+        Bench b;
+        EngineConfig c = config();
+        c.car.width = width;
+        c.warnings.lane_drift = true;
+        fake::drift = 0;
+        b.speed = 28;
+        b.engine.start(c);
+        b.run(2);
+        float over = 0;
+        while (b.s.alert.kind != AlertKind::LANE_DRIFT && over < 2) {
+            over += 0.1f * 0.25f;
+            fake::drift = over;
+            b.run(0.1);
+        }
+        NEAR(2 - over - width / 2, 0, 0.12);              // from the side of the car to the right border
+    }
+}
+
 void effortFollowsTier() {
     struct { int tier; float speed; int looks, crops, signs; } cases[] = {
         {0, 20, 25, 0, 13}, {1, 20, 100, 100, 50}, {1, 5, 100, 0, 50}, {2, 5, 100, 100, 100}, {7, 5, 100, 100, 100}, {-3, 20, 25, 0, 13}};
@@ -468,6 +514,8 @@ void manyThreads() {
 int main() {
     joinsEverything();
     movesOnBetweenPictures();
+    linesBelongToTheCar();
+    widthCountsInTheLane();
     effortFollowsTier();
     learnsQuicklyOnSlowPhones();
     worksWithMissingParts();

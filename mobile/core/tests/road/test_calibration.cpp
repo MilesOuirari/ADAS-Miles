@@ -106,6 +106,43 @@ void noticesMovedPhone() {
     compare(r.calibrator.pose(), r.car.pose, 0.3, 0.05);
 }
 
+/// The holder sinks a little or somebody touches the phone: too little to see at once,
+/// but distances would be wrong for as long as it takes to forget the old position.
+void noticesSmallMoves() {
+    struct Case { double pitch, yaw, roll, height; };
+    for (const Case& c : {Case{0.8, 0, 0, 0}, Case{-0.8, 0, 0, 0}, Case{0, 1.0, 0, 0}, Case{0, 0, 5, 0}, Case{0, 0, 0, -0.15}}) {
+        Rig r;
+        aim(r.car, 2, 0, 0, 1.3);
+        r.drive(60, Rig::VALID);
+        CHECK(r.calibrator.pose().valid);
+        r.drive(12);
+        aim(r.car, 2 + c.pitch, c.yaw, c.roll, 1.3 + c.height);
+        CHECK(r.drive(15, Rig::INVALID) < 14);                  // no distances until it is known again
+        r.drive(20, Rig::VALID);
+        CHECK(r.calibrator.pose().valid);
+        compare(r.calibrator.pose(), r.car.pose, 0.3, 0.05);
+    }
+}
+
+void noticesRollOnSmoothRoad() {
+    // Only rough asphalt shows roll and height, and here it is rare; the lines go on all the time.
+    Rig r;
+    aim(r.car, 2, 0, 0, 1.3);
+    r.drive(60, Rig::VALID);
+    CHECK(r.calibrator.pose().valid);
+    r.drive(12);
+    r.road.stripes = {{-1.8, 0.15, 0, 0}, {1.8, 0.15, 0, 0}};
+    r.car.pose.roll = static_cast<float>(5 * kDegree);
+    for (int i = 0; i < 5; ++i) {
+        r.road.grain = 0;
+        r.drive(9.4);
+        r.road.grain = 10;
+        r.drive(1.1);
+    }
+    CHECK(r.calibrator.pose().valid);
+    compare(r.calibrator.pose(), r.car.pose, 0.3, 0.05);
+}
+
 void laneChangeIsNoMove() {
     // For some seconds the lines point 2.3 degrees away from the driving direction.
     for (const bool lanes_known : {true, false}) {
@@ -208,6 +245,8 @@ int main() {
     findsPose();
     needsMovement();
     noticesMovedPhone();
+    noticesSmallMoves();
+    noticesRollOnSmoothRoad();
     laneChangeIsNoMove();
     savedPose();
     withoutMarkings();

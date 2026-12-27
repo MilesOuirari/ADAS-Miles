@@ -80,6 +80,7 @@ struct Engine::Impl {
     Calibrator   calibrator;
     SightCheck   sight;
     Tracker      tracker;
+    float        lens_offset = 0;         ///< Right of the middle of the car [m]
     MotionFilter own;                     ///< Same input as `motion`; so the analysis never blocks the display
     Image        image;
     Intrinsics   cam;                     ///< Of the last picture
@@ -117,6 +118,7 @@ struct Engine::Impl {
     std::atomic<int>  tier{1};
     Recorder     recorder;
 
+    void setCar(const VehicleShape& car) { tracker.setOwnCar(car); lens_offset = car.lens_offset; }
     void fulfil();
     void forgetScene();
     void add(const Sample& s, Time t);
@@ -144,7 +146,7 @@ void Engine::Impl::fulfil() {
         again = wish_recalibrate;
         wish_recalibrate = false;
     }
-    if (car) tracker.setOwnCar(*car);
+    if (car) setCar(*car);
     if (again) { calibrator.reset(); forgetScene(); }
     if (pose) calibrator.restore(*pose);
 }
@@ -229,6 +231,8 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     }
     if (!rests) tracker.update(p.t, image.cam, s->pose, ego, s->lanes, detections);
     s->tracks = tracker.tracks(p.t);
+    // Up to here the lines were as the lens sees them; road users already belong to the middle of the car.
+    for (LaneLine* l : {&s->lanes.left, &s->lanes.right, &s->lanes.left2, &s->lanes.right2}) l->c0 += lens_offset;
     s->lead_id = tracker.leadId();
     if (signs_ok && !rests && analysed % effort.signs_every == 0) limit = signs.update(image, ego, s->pose);
     if (!rests) ++analysed;
@@ -322,6 +326,7 @@ void Engine::Impl::compose(Time t, LiveState& out) {
     for (Track& o : out.tracks) {
         advance(o, age);
         o.reliable = o.reliable && o.unseen < kReliableTo;
+        o.ttc_reliable = o.ttc_reliable && o.unseen < kReliableTo;
         if (o.id == s->lead_id) out.lead_id = o.id;
     }
     std::stable_sort(out.tracks.begin(), out.tracks.end(), [](const Track& a, const Track& b) { return a.x < b.x; });
@@ -380,9 +385,9 @@ bool Engine::start(const EngineConfig& config) {
         e.sign_path = config.sign_model;
     }
     if (!e.configured) {
-        e.tracker.setOwnCar(config.car);
+        e.setCar(config.car);
         const std::lock_guard<std::mutex> lock(e.reading);
-        e.warner.configure(config.warnings);
+        e.warner.configure(config.warnings, config.car.width);
     }
     if (e.started) {                      // another trip with the same engine
         const CameraPose pose = e.calibrator.pose();
@@ -420,7 +425,7 @@ void Engine::configure(const VehicleShape& car, const WarningSettings& warnings)
         impl_->wish_car = car;
     }
     const std::lock_guard<std::mutex> lock(impl_->reading);
-    impl_->warner.configure(warnings);
+    impl_->warner.configure(warnings, car.width);
 }
 
 void Engine::setTier(int tier) { impl_->tier = std::clamp(tier, 0, 2); }

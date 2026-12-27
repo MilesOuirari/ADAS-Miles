@@ -204,6 +204,18 @@ void closingIn() {
     Times bike;
     situation("cyclist", s, 10, [&](const Scene& r) { bike.add(r, CLOSING); CHECK(only(r, CLOSING, 1, 2)); });
     bike.check("cyclist 35 km/h slower", 1.8f, 0.9f);
+    // Both switches promise him: "vehicles" and "pedestrians and cyclists".
+    s.settings.closing_in = false;
+    situation("cyclist, only people wanted", s, 10, [&](const Scene& r) { CHECK(only(r, CLOSING, 1, 2)); });
+    s.settings.person = false;
+    silent("cyclist, neither wanted", s, 10);
+    s.settings.closing_in = true;
+    situation("cyclist, only vehicles wanted", s, 10, [&](const Scene& r) { CHECK(only(r, CLOSING, 1, 2)); });
+    s.settings.person = true;
+    s.actors[0].cls = ObjClass::MOTORCYCLE;              // not "people"
+    s.settings.closing_in = false;
+    silent("motorcycle, only people wanted", s, 10);
+    s.settings.closing_in = true;
     // 12 Sensitivity moves the moment.
     s.actors = {car(110, 0)};
     float at[3] = {};
@@ -321,6 +333,29 @@ void closingInStaysSilent() {
     s.actors = {car(95, 0)};
     s.driver = [](const Scene& r) { const float left = r.trueGap(0) - 3; return left < 78 ? -std::max(1.0f, r.own * r.own / (2 * std::max(0.5f, left))) : 0.0f; };
     situation("driver brakes firmly", s, 14, [](const Scene& r) { CHECK(r.count(CLOSING, CRITICAL) == 0); CHECK(r.contact > 1e8f); });
+}
+
+/// The distance contradicts the flat road, time to contact is known: a hill, or a box that jumped.
+void onlyTimeToContact() {
+    const auto unsure = [](LiveState& q) { for (Track& o : q.tracks) { o.ttc_reliable = o.reliable; o.reliable = false; } };
+    Scene s;
+    s.speed = kmh(90);
+    s.actors = {car(200, 0)};
+    s.edit = [=](LiveState& q, float) { unsure(q); };
+    Times queue;
+    situation("queue behind a hilltop", s, 9, [&](const Scene& r) { queue.add(r, CLOSING); CHECK(only(r, CLOSING, 1, 2)); });
+    queue.check("queue behind a hilltop", 3, 2.4f);
+    s.actors = {car(70, kmh(90), between(3, 60, -6))};
+    Times lead;
+    situation("lead brakes in a dip", s, 11, [&](const Scene& r) { lead.add(r, CLOSING); CHECK(only(r, CLOSING, 1, 2)); });
+    lead.check("lead brakes in a dip", 3, 2.4f);
+    // Two cars far ahead melt into one box, which looks like one car that is suddenly nearer.
+    s.actors = {car(60, kmh(90))};
+    s.edit = [=](LiveState& q, float t) {
+        unsure(q);
+        if (t > 4 && t < 4.8f) for (Track& o : q.tracks) { o.x -= 20 * (t - 4) + 8; o.vx -= 20; }
+    };
+    silent("box jumps to another car", s, 10);
 }
 
 void persons() {
@@ -658,6 +693,7 @@ int main() {
     brakingFormula();
     closingIn();
     closingInStaysSilent();
+    onlyTimeToContact();
     persons();
     tooClose();
     speeding();

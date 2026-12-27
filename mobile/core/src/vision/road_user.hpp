@@ -66,9 +66,12 @@ public:
     float length() const;                  ///< Usual one, away from us [m]
     float sigmaX() const;                  ///< [m]
     float sigmaVx() const;
+    float sigmaRate() const;               ///< Of speed / distance, whatever the true size is [1/s]
     float sigmaY() const;
     /// Size and ground contact lead to the same distance.
     bool  cuesAgree() const;
+    /// They differ no more than a hilly road or an unusual size explains.
+    bool  possible() const;
     bool  turned() const { return turned_; }            ///< Seen from the side
 
     uint32_t id() const { return id_; }

@@ -403,6 +403,25 @@ void doubtful() {
     CHECK(m.tracker.tracks(m.t).empty());
 }
 
+/// In dips and behind hilltops the distance is uncertain, time to contact is not.
+void hills() {
+    for (const float height : {-1.0f, 0.0f, 4.5f}) {            // of the wheels over the plane of our own
+        Run r(25);
+        r.camera.noise = 0.5f;
+        r.bodies = {body(130, 0, -20)};
+        while (r.bodies[0].ahead > 60) {
+            r.camera.true_pitch_error = height / (r.bodies[0].ahead + r.camera.car.lens_to_bumper);
+            r.step();
+        }
+        const std::vector<Track> all = r.tracker.tracks(r.t);
+        CHECK(all.size() == 1);
+        if (all.empty()) continue;
+        CHECK(all[0].reliable == (height == 0));
+        CHECK(all[0].ttc_reliable == (height < 1));             // nothing drives on a bridge towards us
+        NEAR(all[0].ttc, 3, 0.4);
+    }
+}
+
 void extrapolation() {
     Run r(25);
     r.bodies = {body(50, 0, -10)};
@@ -443,6 +462,21 @@ void onFootAndByBike() {
     NEAR(b->x, 16, 2);
     NEAR(b->vx, -6, 1.2);
     CHECK(r.tracker.leadId() == b->id);                         // a cyclist ahead limits our speed
+}
+
+void smallAndTall() {
+    for (const float height : {1.0f, 1.3f, 1.75f, 1.95f}) {
+        Run r(10);
+        r.camera.noise = 0.6f;
+        Body b = body(40, 0, -10);
+        b.cls = ObjClass::PERSON;
+        b.width = 0.3f * height; b.height = height; b.length = 0.3f; b.round = 0;
+        r.bodies = {b};
+        r.run(2.5f);                                            // now 15 m
+        const std::vector<Track> all = r.tracker.tracks(r.t);
+        CHECK(all.size() == 1 && all[0].reliable && all[0].ttc_reliable);
+        if (!all.empty()) NEAR(all[0].x, 15, 2.2);
+    }
 }
 
 /// Parts of a car: rear lamps in the dark, or what looks out behind another one.
@@ -569,7 +603,9 @@ int main() {
     bends();
     overtaking();
     doubtful();
+    hills();
     onFootAndByBike();
+    smallAndTall();
     parts();
     across();
     extrapolation();

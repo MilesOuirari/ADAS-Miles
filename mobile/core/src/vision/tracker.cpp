@@ -19,8 +19,10 @@ constexpr double kForgetAtMost = 1.0;
 constexpr float  kSamePlace    = 0.5f;     ///< Overlap from which an unseen track is a copy of a seen one
 constexpr double kLongestGap   = 2.0;      ///< Pause between pictures after which all starts again [s]
 constexpr float  kKnownRange   = 0.15f;    ///< Largest uncertainty of a reliable track, share of the distance
-constexpr float  kKnownSpeed   = 2.0f;     ///< and of its speed [m/s], as warnings rest on it;
-constexpr float  kKnownFar     = 0.05f;    ///< far away, where there is time, per metre of distance
+constexpr float  kRoughRange   = 0.3f;     ///< Enough to warn: time to contact does not depend on the distance
+constexpr float  kKnownSpeed   = 2.0f;     ///< Of its speed [m/s], as warnings rest on it;
+constexpr float  kKnownFar     = 0.05f;    ///< far away, where there is time, per metre of distance;
+constexpr float  kKnownShare   = 0.15f;    ///< when it comes closer quickly, share of that speed
 constexpr float  kShapeError   = 0.35f;    ///< Rounded rears, towbars, place of the lens in the car [m]
 constexpr float  kPitchSigma   = 0.0055f;  ///< Calibration and hills together, measured on real drives [rad]
 constexpr float  kUnknownPitch = 0.06f;    ///< Before the calibration is done
@@ -275,8 +277,10 @@ std::vector<Track> Tracker::tracks(Time t) const {
         o.age = static_cast<float>(t - u.born());
         o.unseen = static_cast<float>(t - u.lastSeen());
         o.in_path = f.in_path;
-        o.reliable = m.pose.valid && u.hits() >= 6 && o.age > 0.7f && o.unseen < 0.35f && u.cuesAgree() &&
-                     u.sigmaX() < kKnownRange * u.x() && u.sigmaVx() < std::max(kKnownSpeed, kKnownFar * u.x());
+        const bool known = m.pose.valid && u.hits() >= 6 && o.age > 0.7f && o.unseen < 0.35f &&
+                           u.sigmaRate() * u.x() < std::max({kKnownSpeed, kKnownFar * u.x(), -kKnownShare * u.vx()});
+        o.reliable = known && u.cuesAgree() && u.sigmaX() < kKnownRange * u.x();
+        o.ttc_reliable = known && u.possible() && u.sigmaX() < kRoughRange * u.x();
         o.box = u.box();
         out.push_back(o);
     }

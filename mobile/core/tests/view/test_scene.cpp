@@ -144,6 +144,12 @@ void certainty() {
     s.tracks[0].reliable = true;
     p.run(s, 1);
     CHECK(p.only().certainty > 0.95f);
+    s.tracks[0].reliable = false;
+    s.alert.kind = AlertKind::CLOSING_IN;
+    s.alert.level = AlertLevel::CRITICAL;
+    s.alert.track = s.tracks[0].id;
+    p.run(s, 1);
+    CHECK(p.only().certainty > 0.95f);                                     // the driver is warned about it
 }
 
 void lamps() {

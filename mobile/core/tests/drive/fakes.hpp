@@ -24,15 +24,17 @@ inline std::atomic<float> gap{40}, closing{0};      ///< The one car ahead at th
 inline std::atomic<bool>  car{true}, reliable{true};
 inline std::atomic<bool>  learning{false};           ///< The calibration never finishes
 inline std::atomic<int>   limit{0};
+inline std::atomic<float> drift{0};                  ///< How far the car is right of its usual place in the lane [m]
 inline std::atomic<int>   sight{0};
 
 // Questions.
 inline std::atomic<int>   looks{0}, crops{0}, sign_looks{0}, lane_looks{0}, resets{0}, restored{0};
 inline std::atomic<int>   picture_width{0};
 inline std::atomic<float> own_width{0};
+inline std::atomic<float> tracker_line{0};           ///< Left lane border the tracker was given
 
 inline void clear() {
-    detector_ms = 0; gap = 40; closing = 0; car = true; reliable = true; learning = false; limit = 0; sight = 0;
+    detector_ms = 0; gap = 40; closing = 0; car = true; reliable = true; learning = false; limit = 0; sight = 0; drift = 0;
     looks = crops = sign_looks = lane_looks = resets = restored = 0;
 }
 
@@ -66,8 +68,9 @@ Tracker::Tracker(const VehicleShape& own) : impl_(std::make_unique<Impl>()) { se
 Tracker::~Tracker() = default;
 void Tracker::setOwnCar(const VehicleShape& own) { fake::own_width = own.width; }
 void Tracker::reset() { impl_->seen = false; ++fake::resets; }
-void Tracker::update(Time t, const Intrinsics&, const CameraPose&, const EgoMotion&, const LaneState&, const std::vector<Detection>& d) {
+void Tracker::update(Time t, const Intrinsics&, const CameraPose&, const EgoMotion&, const LaneState& lanes, const std::vector<Detection>& d) {
     impl_->t = t;
+    fake::tracker_line = lanes.left.c0;
     impl_->seen = !d.empty();
     if (impl_->seen) impl_->box = d[0].box;
 }
@@ -106,7 +109,7 @@ bool LaneFinder::vanishingPoint(float&, float&, float&) const { return false; }
 LaneState LaneFinder::update(const Image&, const CameraPose&, const EgoMotion&) {
     ++fake::lane_looks;
     LaneState l;
-    l.left.c0 = -1.5f; l.right.c0 = 2.0f;
+    l.left.c0 = -1.5f - fake::drift; l.right.c0 = 2.0f - fake::drift;
     l.left.c1 = l.right.c1 = 0.01f;
     l.left.x_end = l.right.x_end = 60;
     l.left.confidence = l.right.confidence = 1;

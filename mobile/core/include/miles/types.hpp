@@ -135,6 +135,7 @@ struct Track {
     float    unseen   = 0;         ///< Since last measured [s]
     bool     in_path  = false;     ///< Overlaps the own path
     bool     reliable = false;     ///< Independent distance cues agree
+    bool     ttc_reliable = false; ///< Enough is known to warn: growth in the picture shows ttc on hilly roads and for any size
     Box      box;                  ///< Last measured, for the camera view
 };
 
@@ -181,7 +182,7 @@ struct LiveState {
     bool       demo = false;       ///< Invented by the demo drive, not measured
     EgoMotion  ego;
     CameraPose pose;
-    LaneState  lanes;
+    LaneState  lanes;              ///< Relative to the middle of the own car, like the tracks
     std::vector<Track> tracks;     ///< Nearest first
     uint32_t   lead_id  = 0;       ///< Vehicle that limits our speed, 0 = none
     float      headway  = kInf;    ///< Time gap to the lead [s]

@@ -15,7 +15,8 @@ struct WarningSettings {
 
 /**
  * Decides when to warn. Rules: only `reliable` tracks and a valid camera pose
- * may cause CLOSING_IN, TOO_CLOSE or PERSON_AHEAD; never from a single picture;
+ * may cause CLOSING_IN, TOO_CLOSE or PERSON_AHEAD, where `ttc_reliable` is enough
+ * for CLOSING_IN and PERSON_AHEAD; never from a single picture;
  * an alert ends with hysteresis and does not repeat for the same cause within
  * a few seconds; the driver braking already lowers urgency.
  */
@@ -23,7 +24,7 @@ class Warner {
 public:
     Warner();
     ~Warner();
-    void  configure(const WarningSettings& s);
+    void  configure(const WarningSettings& s, float own_width = 1.84f);     ///< Width of the own car [m]
     void  reset();
     /// Fills state.alert from the other members of `state`.
     void  update(LiveState& state);

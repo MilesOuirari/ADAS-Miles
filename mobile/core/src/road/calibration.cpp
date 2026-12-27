@@ -57,7 +57,7 @@ struct Calibrator::Impl {
     void   finishChunk();
     void   solve();
     Belief savedBelief() const;
-    bool   moved(int k, size_t count, double limit) const;
+    bool   moved(int k, size_t count, double limit, double share) const;
     size_t chunksSinceMove() const;
 };
 
@@ -105,7 +105,8 @@ void Calibrator::Impl::solve() {
 }
 
 /// True if the last `count` chunks agree about the unknown `k` but are off by more than `limit`.
-bool Calibrator::Impl::moved(int k, size_t count, double limit) const {
+/// `share` of them is enough.
+bool Calibrator::Impl::moved(int k, size_t count, double limit, double share) const {
     if (beliefs.size() < count) return false;
     const std::vector<Belief> late(beliefs.end() - static_cast<long>(count), beliefs.end());
     std::vector<Belief> early(beliefs.begin(), beliefs.end() - static_cast<long>(count));
@@ -114,20 +115,30 @@ bool Calibrator::Impl::moved(int k, size_t count, double limit) const {
     const Estimate fresh = calib::combine(start(), late), before = calib::combine(start(), early);
     const double off = fresh.mean[k] - before.mean[k];
     if (std::fabs(off) < std::max(limit, 3.5 * std::hypot(fresh.sigma[k], before.sigma[k]))) return false;
+    // Many chunks say nothing about roll and height: then the others count, if there are some.
+    const bool seldom = k == ROLL || k == SIZE;
+    const double vague = k == SIZE ? 0.12 : (k == ROLL ? 2.0 : 1.0) * kDegree;
+    double known = 0, agree = 0;
     for (const Belief& b : late) {
         double value, sigma;
-        if (!b.single(k, value, sigma) || sigma > 1.0 * kDegree || (value - before.mean[k]) * off < 0.4 * off * off) return false;
+        if (!b.single(k, value, sigma) || sigma > vague) continue;
+        ++known;
+        if ((value - before.mean[k]) * off >= 0.4 * off * off) ++agree;
     }
-    return true;
+    return known >= (seldom ? 3 : share * static_cast<double>(count)) && agree >= share * known;
 }
 
 /// Number of chunks since the phone was moved, 0 if it was not.
 size_t Calibrator::Impl::chunksSinceMove() const {
     // Changing the lane turns the car against the lines for some seconds, and hilltops
-    // tilt the road: small differences must last longer.
-    struct Rule { int unknown; size_t chunks; double limit; };
-    for (const Rule& r : {Rule{PITCH, 2, 2.0}, Rule{PITCH, 3, 1.3}, Rule{PITCH, 6, 1.0}, Rule{YAW, 2, 6.0}, Rule{YAW, 6, 1.3}})
-        if (moved(r.unknown, r.chunks, r.limit * kDegree)) return r.chunks;
+    // tilt the road: small differences must last longer. Single bad chunks do not count then.
+    struct Rule { int unknown; size_t chunks; double limit, share; };
+    for (const Rule& r : {Rule{PITCH, 2, 2.0 * kDegree, 1}, Rule{PITCH, 3, 1.3 * kDegree, 1}, Rule{PITCH, 6, 1.0 * kDegree, 1},
+                          Rule{YAW, 2, 6.0 * kDegree, 1}, Rule{YAW, 6, 1.3 * kDegree, 1},
+                          Rule{PITCH, 10, 0.55 * kDegree, 0.8}, Rule{YAW, 10, 0.8 * kDegree, 0.8},
+                          Rule{ROLL, 10, 2.0 * kDegree, 0.8}, Rule{ROLL, 20, 2.0 * kDegree, 0.8},
+                          Rule{SIZE, 10, 0.08, 0.8}, Rule{SIZE, 20, 0.08, 0.8}})
+        if (moved(r.unknown, r.chunks, r.limit, r.share)) return r.chunks;
     return 0;
 }
 

@@ -22,7 +22,6 @@ constexpr float kGapBegin = 0.9f, kGapEnd = 1.1f;                    ///< [s]
 constexpr float kGapSpeedBegin = 40 / 3.6f, kGapSpeedEnd = 35 / 3.6f;
 constexpr float kGapFor = 2.0f;
 
-constexpr float kHalfCar       = 0.92f;       ///< Own car, middle to side [m]
 constexpr float kSpeedingAgain = 60.0f;
 constexpr float kShowInfo      = 4.0f;        ///< Messages without a condition that ends by itself [s]
 
@@ -70,6 +69,7 @@ struct Known {
     float    farthest = 0;                    ///< Largest distance so far [m]
     float    in_path = 0;                     ///< Without interruption [s]
     float    off_rate = 0;                    ///< Sideways speed relative to our path, smoothed [m/s]
+    float    usual = 0, steady = 0;           ///< Speed relative to us, smoothed [m/s], and for how long it has been like that [s]
     float    firm_time = 0, hard_time = 0;    ///< How long braking has been needed [s]
     int      firm_looks = 0, hard_looks = 0;  ///< In how many pictures
     float    needed = 0;                      ///< [m/s²]
@@ -99,6 +99,7 @@ bool speedKnown(const EgoMotion& e) { return std::isfinite(e.speed) && e.speed_s
 
 struct Warner::Impl {
     WarningSettings set;
+    float    half_car = 0.92f;                ///< Own car, middle to side [m]
     bool     running = false;
     Time     now = 0;
     float    dt = 0;
@@ -200,15 +201,21 @@ void Warner::Impl::judge(Known& k, const Track& o, const LiveState& s) {
     k.off_rate += (rate - k.off_rate) * (k.in_path > 0 ? std::min(1.0f, dt / 0.3f) : 1.0f);
     k.in_path = o.in_path ? k.in_path + dt : 0;
 
+    // Size and place on the road contradict each other on hills, but also when a box jumps to
+    // another vehicle. That one seems to come closer all of a sudden, a real one does so for a while.
+    k.usual = std::isfinite(k.last.unseen) ? k.usual + (o.vx - k.usual) * std::min(1.0f, dt / 0.4f) : o.vx;
+    k.steady = o.unseen < 0.35f && std::fabs(o.vx - k.usual) < std::max(3.0f, 0.3f * closing) ? k.steady + dt : 0;
+    const bool sure = o.reliable || (o.ttc_reliable && k.steady >= 0.7f);
+
     const float other = speed + o.vx, contact = closing > 0.1f ? o.x / closing : kInf;
-    const float reach = kHalfCar + 0.5f * o.width + 0.3f;
+    const float reach = half_car + 0.5f * o.width + 0.3f;
     const float later = off + k.off_rate * std::min(contact, person ? 1.0f : 1.8f);
     const bool  leaves = off * k.off_rate > 0 && std::fabs(later) > reach;
     // Oncoming traffic and parked cars often stand in front of us in a bend.
     const float sideways = std::fabs(curvature) * speed * speed;
     float settle = o.id == s.lead_id || person ? 0.2f : 0.5f;
     if (own_known && other < 1.5f && sideways > 1.0f) settle = 0.8f;
-    bool ahead = o.in_path && o.reliable && s.pose.valid && !leaves && k.in_path >= settle && k.credible(speed);
+    bool ahead = o.in_path && sure && s.pose.valid && !leaves && k.in_path >= settle && k.credible(speed);
     if (own_known && other < 1.5f) ahead = ahead && std::fabs(off) < reach;
     if (own_known && other < -2.5f) ahead = ahead && sideways < 0.7f && std::fabs(off) < 0.9f && k.in_path >= 0.8f;
 
@@ -240,15 +247,19 @@ void Warner::Impl::judge(Known& k, const Track& o, const LiveState& s) {
 
 void Warner::Impl::closingIn(const LiveState& s, bool person) {
     const AlertKind kind = person ? AlertKind::PERSON_AHEAD : AlertKind::CLOSING_IN;
-    const bool wanted = person ? set.person && (!speedKnown(s.ego) || s.ego.speed < kPersonSpeed) : set.closing_in;
-    if (!wanted) { if (of(kind).on()) end(kind); return; }
+    // Cyclists are vehicles, but the driver may as well expect them under "people".
+    const auto wanted = [&](ObjClass c) {
+        if (person) return set.person && (!speedKnown(s.ego) || s.ego.speed < kPersonSpeed);
+        return set.closing_in || (set.person && c == ObjClass::BICYCLE);
+    };
+    if (!wanted(person ? ObjClass::PERSON : ObjClass::BICYCLE)) { if (of(kind).on()) end(kind); return; }
 
     AlertLevel level = AlertLevel::NONE;
     const Known* worst = nullptr;
     float tension = 0;                        // of the road user the alert is about
     Active& a = of(kind);
     for (const Known& k : known) {
-        if ((k.last.cls == ObjClass::PERSON) != person || k.seen != now) continue;
+        if ((k.last.cls == ObjClass::PERSON) != person || k.seen != now || !wanted(k.last.cls)) continue;
         if (k.id == a.track) tension = k.needed;
         AlertLevel l = AlertLevel::NONE;
         if (k.firm_time >= 0.5f && k.firm_looks >= 3) l = AlertLevel::CAUTION;
@@ -314,13 +325,13 @@ void Warner::Impl::laneDrift(const LiveState& s) {
     // Drifting is slow. Whoever changes lanes on purpose steers across the line; the
     // direction of the car shows that before the line itself moves quickly.
     auto drifts = [&](const Border& b, const LaneLine& line, float side) {
-        const float gap = side * b.at - kHalfCar, speed = -side * b.rate, heading = -side * line.c1 * s.ego.speed;
+        const float gap = side * b.at - half_car, speed = -side * b.rate, heading = -side * line.c1 * s.ego.speed;
         return b.known && speed > 0.1f && std::max(speed, heading) < 0.35f && gap > -0.4f && gap < std::max(0.05f, 0.5f * speed);
     };
     const bool now_drifting = drifts(left, l.left, -1) || drifts(right, l.right, 1);
     drift_time.update(now_drifting, dt);
     if (a.on()) {
-        const bool inside = left.known && right.known && -left.at > kHalfCar + 0.2f && right.at > kHalfCar + 0.2f;
+        const bool inside = left.known && right.known && -left.at > half_car + 0.2f && right.at > half_car + 0.2f;
         if (inside || !usable || now - a.since > static_cast<double>(kShowInfo)) quiet(AlertKind::LANE_DRIFT, 0.5f);
     } else if (drift_time.time() >= 0.4f && now - a.ended > 10) {
         raise(AlertKind::LANE_DRIFT, AlertLevel::CAUTION, 0);
@@ -385,8 +396,9 @@ void Warner::Impl::choose(LiveState& s) {
 Warner::Warner() : impl_(std::make_unique<Impl>()) {}
 Warner::~Warner() = default;
 
-void Warner::configure(const WarningSettings& s) {
+void Warner::configure(const WarningSettings& s, float own_width) {
     impl_->set = s;
+    impl_->half_car = 0.5f * (std::isfinite(own_width) ? std::clamp(own_width, 1.0f, 3.0f) : 1.84f);
     impl_->set.closing_sensitivity = std::isfinite(s.closing_sensitivity) ? std::clamp(s.closing_sensitivity, 0.5f, 1.6f) : 1.0f;
     impl_->set.speeding_margin = std::isfinite(s.speeding_margin) ? std::clamp(s.speeding_margin, 0.0f, 15.0f) : 1.4f;
 }
