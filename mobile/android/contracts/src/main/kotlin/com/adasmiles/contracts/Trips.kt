@@ -51,6 +51,12 @@ data class TripTotals(
     val alerts: Map<AlertKind, Int> = emptyMap(),
     /** Share of the distance with a usable GPS or bridged signal, 0..1. */
     val coverage: Double = 1.0,
+    /** Part of [distanceM] driven at more than 80 km/h for a longer time. */
+    val motorwayM: Double = 0.0,
+    /** Energy a calmer way of driving would have saved on this trip, by kind of tip. */
+    val avoidable: Map<TipKind, Double> = emptyMap(),
+    /** [CarProfile.learnedFactor] that is part of [energy]; null = not recorded. */
+    val learnedFactor: Double? = null,
 ) {
     val averageSpeed get() = if (drivingS + standingS > 0) distanceM / (drivingS + standingS) else 0.0
     val per100Km get() = if (distanceM > 500) energy / distanceM * 100_000 else null
@@ -82,4 +88,7 @@ enum class TipKind {
 /** `value` and `saving` are filled in to the translated text (saving in currency per 100 km, may be null). */
 data class Tip(val kind: TipKind, val value: Double, val saving: Double? = null)
 
-data class DriveScore(val total: Int, val distance: Int, val smooth: Int, val limits: Int, val economy: Int)
+/** 0..100 each. A part without enough data is [UNKNOWN] and stays empty on the screen. */
+data class DriveScore(val total: Int, val distance: Int, val smooth: Int, val limits: Int, val economy: Int) {
+    companion object { const val UNKNOWN = -1 }
+}

@@ -5,3 +5,6 @@ dependencies {
     api(project(":contracts"))
     testImplementation(libs.junit)
 }
+
+// Without this a cached result would hide that the real drives were not checked.
+tasks.test { inputs.property("drives", providers.environmentVariable("MILES_DRIVES").orElse("")) }
