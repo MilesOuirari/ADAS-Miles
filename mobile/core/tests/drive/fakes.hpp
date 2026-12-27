@@ -129,6 +129,7 @@ struct SightCheck::Impl {};
 SightCheck::SightCheck() = default;
 SightCheck::~SightCheck() = default;
 void SightCheck::reset() {}
+void SightCheck::setPose(const CameraPose&) {}
 Visibility SightCheck::update(const Image&, const EgoMotion&) { return {static_cast<Sight>(fake::sight.load()), SightReason::NONE}; }
 
 /// Speed straight from GPS; not safe for several threads, like the real one.

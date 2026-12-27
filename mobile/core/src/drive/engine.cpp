@@ -189,6 +189,7 @@ void Engine::Impl::analyse(const Picture& p, double entered) {
     const EgoMotion ego = own.at(p.t);
     auto s = std::make_shared<Seen>();
     s->t = p.t;
+    sight.setPose(calibrator.pose());
     s->view = sight.update(image, ego);
     s->lanes = finder.update(image, calibrator.pose(), ego);
     calibrator.update(image, finder, s->lanes, ego, own);

@@ -63,6 +63,8 @@ public:
     ~SightCheck();
     void       reset();
     Visibility update(const Image& image, const EgoMotion& ego);
+    /// Optional: with a valid pose it knows where the horizon is and notices fog sooner.
+    void       setPose(const CameraPose& pose);
 
 private:
     struct Impl;
