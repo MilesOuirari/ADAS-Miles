@@ -83,16 +83,18 @@ void Scene::update(const LiveState* s, float dt) {
     // A jump in time, such as a tap on the time line of a replay: show the new moment at once.
     const bool jumped = s && known_ && !(std::fabs(s->t - last_ - static_cast<double>(dt)) < 0.8);
     if (jumped) { actors_.clear(); lines_.clear(); }
-    updateOwn(s, dt, jumped || !known_);
+    // A replay may stand still or run eight times as fast: the world moves with the time of its states.
+    const float moved = !s || !known_ ? dt : jumped ? 0.0f : std::max(0.0f, static_cast<float>(s->t - last_));
+    updateOwn(s, dt, moved, jumped || !known_);
     updateLines(s, dt, jumped);
-    updateActors(s, dt, jumped);
+    updateActors(s, dt, moved, jumped);
     updatePath(s, dt, jumped || !known_);
     time += static_cast<double>(dt);
     known_ = s != nullptr;
     if (s) last_ = s->t;
 }
 
-void Scene::updateOwn(const LiveState* s, float dt, bool snap) {
+void Scene::updateOwn(const LiveState* s, float dt, float moved, bool snap) {
     const auto number = [](float v, float limit) { return std::isfinite(v) ? clamp(v, -limit, limit) : 0.0f; };
     const EgoMotion e = s ? s->ego : EgoMotion{};
     const bool moving = s && std::isfinite(e.speed_sigma);       // infinite = speed unknown
@@ -101,7 +103,7 @@ void Scene::updateOwn(const LiveState* s, float dt, bool snap) {
     follow(lateral, moving ? number(e.lateral, 10.0f) : 0.0f, dt, 0.25f, snap);
     follow(curvature, s ? number(s->lanes.curvature, 0.08f) : 0.0f, dt, 0.22f, snap);
     follow(brake, accel < (brake > 0.5f ? -0.5f : -1.0f) ? 1.0f : 0.0f, dt, 0.06f, false);
-    travelled += static_cast<double>(speed * dt);
+    travelled += static_cast<double>(speed * moved);
     // The patterns on the road repeat after 4 and 15 m: wrapped, the number keeps its precision on long drives.
     if (travelled > 6000.0) travelled -= 6000.0;
 }
@@ -184,7 +186,7 @@ void Scene::updateLines(const LiveState* s, float dt, bool snap) {
     if (snap) lanes_ = centred; else fade(lanes_, centred ? 1.0f : 0.0f, dt, 0.5f);
 }
 
-void Scene::updateActors(const LiveState* s, float dt, bool snap) {
+void Scene::updateActors(const LiveState* s, float dt, float moved, bool snap) {
     for (Actor& a : actors_) a.seen = false;
     const float yaw_rate = s && std::isfinite(s->ego.yaw_rate) ? clamp(s->ego.yaw_rate, -1.5f, 1.5f) : 0.0f;
     const size_t before = actors_.size();
@@ -214,7 +216,7 @@ void Scene::updateActors(const LiveState* s, float dt, bool snap) {
             return V2{bumper + 0.5f * (l * std::fabs(cs) + w * std::fabs(sn)), t.y + 0.5f * l * sn * std::fabs(cs)};
         };
         if (a) {
-            const V2 to = middle(a->heading, a->length, a->width), off = to - (a->pos + dt * vel);
+            const V2 to = middle(a->heading, a->length, a->width), off = to - (a->pos + moved * vel);
             if (std::fabs(off.x) > 5.0f + 0.12f * bumper || std::fabs(off.y) > 1.6f) { a->id = 0; a = nullptr; }
         }
         // A changed class must last: detectors waver between car and van.
@@ -259,10 +261,10 @@ void Scene::updateActors(const LiveState* s, float dt, bool snap) {
             const float to = std::fabs(off) < 0.6f ? road + 0.8f * calm(off) : std::fabs(back) < 0.6f ? road + kPi + 0.8f * calm(back) : road + off;
             a->heading = angle(a->heading + clamp(angle(to - a->heading) * approach(dt, 0.30f), -2.5f * dt, 2.5f * dt));
         }
-        a->travelled = std::fmod(a->travelled + a->speed * dt, 1000.0f);
+        a->travelled = std::fmod(a->travelled + a->speed * moved, 1000.0f);
 
         const V2 to = middle(a->heading, a->length, a->width);
-        const V2 guess = a->pos + dt * a->vel;
+        const V2 guess = a->pos + moved * a->vel;
         const float k = snap ? 1.0f : approach(dt, 0.18f);
         a->pos = guess + k * (to - guess);
         if (!snap) fade(a->alpha, 1.0f, dt, kFadeTime);
@@ -286,7 +288,7 @@ void Scene::updateActors(const LiveState* s, float dt, bool snap) {
     for (Actor& a : actors_) {
         if (a.seen) continue;
         a.id = 0;
-        a.pos = a.pos + dt * a.vel;
+        a.pos = a.pos + moved * a.vel;
         fade(a.alpha, 0.0f, dt, kFadeTime);
         follow(a.lead, 0.0f, dt, 0.15f, false);
         follow(a.focus, 0.0f, dt, 0.15f, false);

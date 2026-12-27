@@ -252,6 +252,30 @@ void jumpInTime() {
     NEAR(p.scene.speed, 5, 0.01);
 }
 
+/// The clock of a replay stands still or runs faster than the display: everybody stays where he was recorded.
+void replayPace() {
+    for (const float pace : {0.0f, 1.0f, 2.0f, 4.0f, 8.0f}) {
+        Player p;
+        LiveState s = road(28).add(CAR, 150, -3.5f, -50).at(0);
+        p.run(s, 0.25f);
+        s.tracks[0].x -= 0.25f * 50;
+        const double begin = p.scene.travelled;
+        float worst = 0, driven = 0;
+        bool  steady = true;
+        for (int i = 0; i < 300 && s.tracks[0].x > 10; ++i) {
+            s.t = p.t += static_cast<double>(pace * kPicture);
+            s.tracks[0].x -= 50 * pace * kPicture;
+            driven += 28 * pace * kPicture;
+            p.scene.update(&s, kPicture);
+            const Actor& a = p.only();
+            worst = std::max(worst, std::fabs(a.pos.x - 0.5f * a.length - kLensToBumper - s.tracks[0].x));
+            steady = steady && (i < 5 || a.alpha == 1);
+        }
+        CHECK(worst < 1 && steady);
+        NEAR(p.scene.travelled - begin, driven, 1);
+    }
+}
+
 void nothingKnown() {
     Scene s;
     for (int i = 0; i < 60; ++i) s.update(nullptr, kPicture);
@@ -319,6 +343,7 @@ int main() {
     lines();
     ownMovement();
     jumpInTime();
+    replayPace();
     nothingKnown();
     brokenInput();
     return REPORT();

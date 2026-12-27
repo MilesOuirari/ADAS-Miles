@@ -13,6 +13,7 @@ constexpr float kAbove = 0.345f, kSearched = 0.413f;       // of the focal lengt
 constexpr float kSlowest = 0.3f;                           // [m/s] below, the car stands
 constexpr float kSpeedKnown = 3.0f;                        // [m/s] accepted uncertainty
 constexpr double kLongestGap = 3.0;                        // [s] between pictures
+constexpr double kMissedSign = 5.0;                        // [s] without pictures: the limit may have changed
 
 /// Usable as one frame of a drive? Pictures come from outside and may be anything.
 bool sound(const Image& i) {
@@ -95,6 +96,7 @@ SpeedLimit SignReader::update(const Image& image, const EgoMotion& ego, const Ca
     // Without a trustworthy speed nobody can tell a sign from a sticker on the car ahead.
     const bool moving_known = ego.speed_sigma < kSpeedKnown && std::isfinite(ego.speed) && std::isfinite(ego.yaw_rate);
     if (!moving_known || dt > kLongestGap) m.tracker.reset();
+    if (dt > kMissedSign) m.keeper.reset();
     if (moving_known) m.car.speed = ego.speed;
     if (moving_known && ego.speed > kSlowest) {
         const double way = static_cast<double>(ego.speed) * dt;

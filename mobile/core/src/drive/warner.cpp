@@ -15,7 +15,10 @@ constexpr float kFirmSteady      = 3.6f;      ///< CAUTION, when it stays the sa
 constexpr float kLeastClosing    = 1.5f;      ///< Slower approaches are parking and queueing [m/s]
 constexpr float kLeastSpeed      = 3.5f;      ///< [m/s]
 constexpr float kAccelNoise      = 0.6f;      ///< Measured acceleration of others below this counts as none
-constexpr float kPersonSpeed     = 70 / 3.6f;
+constexpr float kPersonSpeed     = 110 / 3.6f;   ///< Faster only on motorways, where a "person" is a mistake
+constexpr float kPersonQuick     = 70 / 3.6f;    ///< Below, a short look at a person is enough
+constexpr float kHidden          = 0.3f;         ///< Missing in the pictures for longer than this: hidden [s]
+constexpr float kTooOld          = 0.6f;         ///< This long after the exposure the engine calls nothing reliable [s]
 
 // Too close: German rule of thumb is 1.8 s, fines begin below 0.9 s.
 constexpr float kGapBegin = 0.9f, kGapEnd = 1.1f;                    ///< [s]
@@ -56,6 +59,7 @@ struct Active {
     AlertLevel top   = AlertLevel::NONE;      ///< Highest level of this alert, kept after its end
     uint32_t   track = 0;
     Time       since = 0, ended = -1e9;
+    Time       full = -1e9;                   ///< Last moment at the level CRITICAL
     float      quiet = 0;                     ///< Without a reason since [s]
     bool       announced = false;             ///< Has its serial number
     bool on() const { return level != AlertLevel::NONE; }
@@ -152,6 +156,10 @@ void Warner::Impl::raise(AlertKind k, AlertLevel level, uint32_t track) {
         a.since = now;
     }
     if (level > a.top) { a.top = level; a.announced = false; }
+    if (level == AlertLevel::CRITICAL) {
+        if (now - a.full > 1) a.announced = false;       // it had eased: the same danger once more has to be heard
+        a.full = now;
+    }
     a.level = level;
     a.track = track;
     a.quiet = 0;
@@ -189,6 +197,7 @@ void Warner::Impl::follow(const LiveState& s) {
 void Warner::Impl::judge(Known& k, const Track& o, const LiveState& s) {
     const bool  look = o.unseen < k.last.unseen + 0.5f * dt;       // measured again since the last call
     const bool  person = o.cls == ObjClass::PERSON;
+    const float hidden = o.unseen - s.perf.age;                    // a slow phone does not hide anybody
     const bool  own_known = speedKnown(s.ego);
     const float closing = -o.vx;
     const float speed = own_known ? s.ego.speed : std::max(0.0f, closing);
@@ -204,7 +213,7 @@ void Warner::Impl::judge(Known& k, const Track& o, const LiveState& s) {
     // Size and place on the road contradict each other on hills, but also when a box jumps to
     // another vehicle. That one seems to come closer all of a sudden, a real one does so for a while.
     k.usual = std::isfinite(k.last.unseen) ? k.usual + (o.vx - k.usual) * std::min(1.0f, dt / 0.4f) : o.vx;
-    k.steady = o.unseen < 0.35f && std::fabs(o.vx - k.usual) < std::max(3.0f, 0.3f * closing) ? k.steady + dt : 0;
+    k.steady = hidden < 0.35f && std::fabs(o.vx - k.usual) < std::max(3.0f, 0.3f * closing) ? k.steady + dt : 0;
     const bool sure = o.reliable || (o.ttc_reliable && k.steady >= 0.7f);
 
     const float other = speed + o.vx, contact = closing > 0.1f ? o.x / closing : kInf;
@@ -213,7 +222,7 @@ void Warner::Impl::judge(Known& k, const Track& o, const LiveState& s) {
     const bool  leaves = off * k.off_rate > 0 && std::fabs(later) > reach;
     // Oncoming traffic and parked cars often stand in front of us in a bend.
     const float sideways = std::fabs(curvature) * speed * speed;
-    float settle = o.id == s.lead_id || person ? 0.2f : 0.5f;
+    float settle = o.id == s.lead_id || (person && speed < kPersonQuick) ? 0.2f : 0.5f;
     if (own_known && other < 1.5f && sideways > 1.0f) settle = 0.8f;
     bool ahead = o.in_path && sure && s.pose.valid && !leaves && k.in_path >= settle && k.credible(speed);
     if (own_known && other < 1.5f) ahead = ahead && std::fabs(off) < reach;
@@ -236,7 +245,7 @@ void Warner::Impl::judge(Known& k, const Track& o, const LiveState& s) {
         hard = std::max(hard + 1.0f, 1.4f * braking);
         firm = std::max(firm + 1.0f, 1.4f * braking);
     }
-    if (o.unseen > 0.3f && s.pose.valid) return;          // hidden for a moment: neither better nor worse
+    if ((hidden > kHidden || o.unseen > kTooOld) && s.pose.valid) return;     // neither better nor worse
     auto count = [&](bool yes, float& time, int& looks) {
         if (yes) { time += dt; looks += look; }
         else { time = std::max(0.0f, time - 2 * dt); if (time <= 0) looks = 0; }
@@ -267,8 +276,9 @@ void Warner::Impl::closingIn(const LiveState& s, bool person) {
         if (l > level || (l == level && worst && k.needed > worst->needed)) { level = l; worst = &k; }
     }
     if (worst && level != AlertLevel::NONE) {
-        // Just over, and it begins again for the same reason: no second alert, unless it is more serious.
-        const bool again = !a.on() && now - a.ended < 5 && level <= a.top && (worst->id == a.track || worst->needed < kHardBraking);
+        // Just over, and it begins again: no second alert, unless it is more serious, or hard braking is needed once more.
+        const bool renewed = worst->needed >= kHardBraking && (worst->id != a.track || level == AlertLevel::CRITICAL);
+        const bool again = !a.on() && now - a.ended < 5 && level <= a.top && !renewed;
         if (!again) return raise(kind, level, worst->id);
     }
     if (a.on() && tension > 0.6f * kFirmBraking) { a.quiet = 0; a.level = std::min(a.level, AlertLevel::CAUTION); }
@@ -307,6 +317,8 @@ void Warner::Impl::speeding(const LiveState& s) {
         if (!fast || now - a.since > static_cast<double>(kShowInfo)) end(AlertKind::SPEEDING);
         return;
     }
+    // Beneath a more urgent alert nobody would hear it, but it would count as told.
+    for (const Active& other : alerts) if (other.level > AlertLevel::INFO) return;
     if (speeding_time.time() < 2) return;
     auto told = std::find_if(speeding_told.begin(), speeding_told.end(), [&](const Told& t) { return t.limit == kmh; });
     if (told == speeding_told.end()) told = speeding_told.insert(told, {kmh, -1e9});
@@ -424,8 +436,8 @@ void Warner::update(LiveState& state) {
     w.closingIn(state, false);
     w.closingIn(state, true);
     w.tooClose(state);
-    w.speeding(state);
     w.laneDrift(state);
+    w.speeding(state);
     w.leadMoved(state);
     w.limitedView(state);
     w.choose(state);

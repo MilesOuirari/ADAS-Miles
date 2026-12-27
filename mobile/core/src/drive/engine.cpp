@@ -45,6 +45,7 @@ bool speedKnown(const EgoMotion& e) { return std::isfinite(e.speed_sigma) && std
 /// Everything learned from one picture. Never changed once it is published.
 struct Seen {
     Time       t = 0;
+    EgoMotion  ego;
     CameraPose pose;
     LaneState  lanes;
     std::vector<Track> tracks;            ///< Boxes in pixels of the original picture
@@ -209,6 +210,7 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
         forgetScene();
     }
     cam = image.cam;
+    if (has_picture && p.t > last_picture + static_cast<double>(kLimitStale)) limit = SpeedLimit();
     last_picture = p.t;
     if (!rests) last_look = p.t;
     has_picture = true;
@@ -217,6 +219,7 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     const EgoMotion ego = own.at(p.t);
     auto s = std::make_shared<Seen>();
     s->t = p.t;
+    s->ego = ego;
     sight.setPose(calibrator.pose());
     s->view = sight.update(image, ego);
     s->lanes = finder.update(image, calibrator.pose(), ego);
@@ -237,8 +240,6 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     if (signs_ok && !rests && analysed % effort.signs_every == 0) limit = signs.update(image, ego, s->pose);
     if (!rests) ++analysed;
     s->limit = limit;
-    // Without the detector we are blind for road users, however clear the picture is.
-    if (!detector_ok) s->view = {Sight::BLIND, SightReason::NONE};
 
     const float k = p.cam.fx / image.cam.fx;
     for (Track& o : s->tracks)
@@ -252,6 +253,9 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     const double end = clockNow(), delay = entered - p.t;
     const float  ms = static_cast<float>(1000 * (delay >= 0 && delay < 1 ? end - p.t : end - begin));
     if (!rests) latency = latency <= 0 ? ms : latency + 0.2f * (ms - latency);
+    // Without the detector we are blind for road users, however clear the picture is. The same if
+    // the phone is so slow that no distance is reliable by the time it is known.
+    if (!detector_ok || latency > 1000 * kReliableTo) s->view = {Sight::BLIND, SightReason::NONE};
     s->perf.latency_ms = latency;
     s->perf.tier = tier;
     publish(std::move(s));
@@ -310,6 +314,7 @@ void Engine::Impl::compose(Time t, LiveState& out) {
     out.pose = s ? s->pose : CameraPose();
     out.perf = s ? s->perf : Performance();
     out.perf.tier = tier;
+    out.perf.age = age;
     out.limit = age < kLimitStale ? s->limit : SpeedLimit();
     if (out.limit.kmh != 0) out.limit.distance += speed * age;
     if (!(age < kStale)) {                // no picture for a while: say so, show nothing old
@@ -323,8 +328,10 @@ void Engine::Impl::compose(Time t, LiveState& out) {
     out.lanes = s->lanes;
     advance(out.lanes, speed, std::isfinite(out.ego.yaw_rate) ? out.ego.yaw_rate : 0, age);
     out.tracks = s->tracks;
+    // Our driver may have braked since the picture was taken. The camera does not know it yet.
+    const bool felt = speedKnown(out.ego) && speedKnown(s->ego) && std::isfinite(out.ego.accel + s->ego.accel);
     for (Track& o : out.tracks) {
-        advance(o, age);
+        if (felt) advance(o, age, s->ego, out.ego); else advance(o, age);
         o.reliable = o.reliable && o.unseen < kReliableTo;
         o.ttc_reliable = o.ttc_reliable && o.unseen < kReliableTo;
         if (o.id == s->lead_id) out.lead_id = o.id;

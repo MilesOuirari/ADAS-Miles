@@ -18,7 +18,8 @@ struct WarningSettings {
  * may cause CLOSING_IN, TOO_CLOSE or PERSON_AHEAD, where `ttc_reliable` is enough
  * for CLOSING_IN and PERSON_AHEAD; never from a single picture;
  * an alert ends with hysteresis and does not repeat for the same cause within
- * a few seconds; the driver braking already lowers urgency.
+ * a few seconds, unless hard braking is needed once more; the driver braking
+ * already lowers urgency.
  */
 class Warner {
 public:

@@ -45,6 +45,7 @@ struct Bench {
     Camera camera;
     Time   t = 1000;
     float  speed = 20;
+    double late = 0;                                      ///< From the exposure of a picture to its result [s]
     bool   sensors = true, pictures = true, display = true;
     LiveState s;
     void run(double seconds, double picture_step = 0.1) {
@@ -53,11 +54,18 @@ struct Bench {
             t += 0.01;
             if (sensors) engine.imu(t, {0, 0, -9.8f}, {});
             if (sensors && i % 100 == 0) engine.gps(fix(t, speed));
-            if (pictures && i % every == 0) engine.picture(camera.at(t));
+            if (pictures && i % every == 0) engine.picture(camera.at(t - late));
             if (display && i % 3 == 0) engine.stateAt(t, s);
         }
     }
 };
+
+/// Clock of the phone, as the engine reads it.
+double now() {
+    timespec t{};
+    clock_gettime(CLOCK_BOOTTIME, &t);
+    return static_cast<double>(t.tv_sec) + 1e-9 * static_cast<double>(t.tv_nsec);
+}
 
 void joinsEverything() {
     fake::clear();
@@ -219,6 +227,32 @@ void learnsQuicklyOnSlowPhones() {
     }
 }
 
+/// Results that come late still warn. If they come too late for that, the driver is told.
+void slowPhones() {
+    fake::clear();
+    fake::gap = 25; fake::closing = 14;
+    for (const double late : {0.1, 0.3, 0.4, 0.5}) {
+        Bench b;
+        b.late = late;
+        b.engine.start(config());
+        b.run(2, 0.2);
+        CHECK(b.s.alert.kind == AlertKind::CLOSING_IN && b.s.alert.level == AlertLevel::CRITICAL);
+        CHECK(b.s.view.sight == Sight::GOOD);
+    }
+    fake::clear();
+    const Camera camera;
+    Engine engine;
+    LiveState s;
+    engine.start(config());
+    for (const int ms : {750, 30}) {
+        fake::detector_ms = ms;
+        for (int i = 0; i < 3 || (ms < 100 && i < 20); ++i) { engine.picture(camera.at(now())); std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
+        engine.stateAt(now(), s);
+        CHECK(s.tracks.size() == 2);
+        CHECK((s.view.sight == Sight::BLIND) == (ms > 600));
+    }
+}
+
 void worksWithMissingParts() {
     LiveState s;
     {   // No detector: speed, lanes and signs go on, and the driver is told that nobody watches the traffic.
@@ -268,6 +302,21 @@ void worksWithMissingParts() {
         b.run(5);
         CHECK(b.s.limit.kmh == 0);                        // a sign may have been missed
         CHECK(b.s.pose.valid);
+    }
+    for (const double before : {2.0, 2.1}) {              // The limit does not return with the first picture, whether signs are read in it or not.
+        fake::clear();
+        fake::limit = 80;
+        Bench b;
+        b.engine.start(config("good", "signs"));
+        b.run(before);
+        CHECK(b.s.limit.kmh == 80);
+        fake::limit = 0;
+        b.pictures = false;
+        b.run(6);
+        b.pictures = true;
+        bool back = false;
+        for (int i = 0; i < 10; ++i) { b.run(0.1); back = back || b.s.limit.kmh != 0; }
+        CHECK(!back);
     }
     {   // All sensors stop: the last speed is not shown for ever.
         fake::clear();
@@ -439,7 +488,6 @@ void manyThreads() {
     fake::detector_ms = 25;
     fake::gap = 60;
     const std::string path = (std::filesystem::temp_directory_path() / ("miles_threads_" + std::to_string(::getpid()))).string();
-    auto now = [] { timespec t{}; clock_gettime(CLOCK_BOOTTIME, &t); return static_cast<double>(t.tv_sec) + 1e-9 * static_cast<double>(t.tv_nsec); };
     Engine engine;
     CHECK(engine.start(config("good", "signs")));
     CHECK(engine.startTrip(path, "{}"));
@@ -518,6 +566,7 @@ int main() {
     widthCountsInTheLane();
     effortFollowsTier();
     learnsQuicklyOnSlowPhones();
+    slowPhones();
     worksWithMissingParts();
     calibrationIsKept();
     warnsOnce();

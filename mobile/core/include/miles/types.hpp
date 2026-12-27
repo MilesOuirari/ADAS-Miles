@@ -174,6 +174,7 @@ struct Performance {
     float vision_fps = 0;          ///< Pictures analysed per second
     float latency_ms = 0;          ///< Exposure to finished result
     int   tier       = 1;          ///< 0 = saving power, 1 = normal, 2 = full
+    float age        = 0;          ///< Of the newest analysed picture right now, from its exposure [s]
 };
 
 /// Everything the display, the recorder and the user interface need at one moment.

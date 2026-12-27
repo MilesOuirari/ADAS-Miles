@@ -58,7 +58,7 @@ struct ShownLine {
 
 class Scene {
 public:
-    /// `state` may be null. Values that are not finite are ignored.
+    /// `state` may be null. Values that are not finite are ignored. `dt`: real time since the last picture.
     void update(const LiveState* state, float dt);
     void clear();
 
@@ -88,9 +88,9 @@ public:
     float roadHeading(float x) const;
 
 private:
-    void updateOwn(const LiveState* s, float dt, bool snap);
+    void updateOwn(const LiveState* s, float dt, float moved, bool snap);        ///< `moved`: time that passed in the scene
     void updateLines(const LiveState* s, float dt, bool snap);
-    void updateActors(const LiveState* s, float dt, bool snap);
+    void updateActors(const LiveState* s, float dt, float moved, bool snap);
     void updatePath(const LiveState* s, float dt, bool snap);
 
     std::vector<Actor>     actors_;

@@ -27,7 +27,14 @@ A limit is shown only after
 - the sign was passed, at most 10 m to the right or 8.5 m to the left of the camera, or above the own lane, and the car
   drove 15 m more. By then a second sign at the same place has been passed, too.
 
-It ends with the next sign, an end sign, a turn of 60 degrees or more within 100 m, or 5 km without a new sign.
+It ends with
+
+- the next sign or an end sign,
+- a turn of 60 degrees or more within 100 m, or 5 km without a new sign,
+- 5 seconds without pictures, because a sign may have stood there,
+- a bend of 80 degrees or more within 400 m, as on the ramp of a motorway, if the car then drives more than 1.3 times the
+  limit and more than 75 km/h,
+- 300 m at more than twice the limit: then an end sign was missed or the town has ended.
 
 | Case | Behaviour |
 |---|---|

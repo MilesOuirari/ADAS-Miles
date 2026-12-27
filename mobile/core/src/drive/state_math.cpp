@@ -83,6 +83,20 @@ void advance(Track& o, float dt) {
     o.unseen = std::max(0.0f, o.unseen + dt);
 }
 
+void advance(Track& o, float dt, const EgoMotion& then, const EgoMotion& now) {
+    const float speed = then.speed + o.vx, accel = then.accel + o.ax;          // over the ground
+    // Below 1 m/s the sign of the speed is noise: a standing car does not start backwards.
+    const bool  brakes = accel < 0 ? speed > -1 : accel > 0 && speed < -1;
+    const float moving = brakes ? std::min(dt, std::max(0.0f, -speed / accel)) : dt;       // for how long
+    const float x = o.x + (speed + 0.5f * accel * moving) * moving - 0.5f * (then.speed + now.speed) * dt;
+    const bool  ahead = o.x >= 0;
+    advance(o, dt);
+    o.x = ahead ? std::max(0.0f, x) : x;
+    o.vx = speed + accel * moving - now.speed;
+    o.ax = (moving < dt ? 0 : accel) - now.accel;
+    if (std::isfinite(o.ttc)) o.ttc = o.vx < -0.1f ? o.x / -o.vx : kInf;
+}
+
 void advance(LaneState& lanes, float speed, float yaw_rate, float dt) {
     const float ahead = speed * dt, turn = yaw_rate * dt, aside = 0.5f * ahead * turn;
     for (LaneLine* l : {&lanes.left, &lanes.right, &lanes.left2, &lanes.right2}) {

@@ -232,6 +232,62 @@ void closingIn() {
     CHECK(at[0] + 0.3f < at[1] && at[1] + 0.3f < at[2]);
 }
 
+/// Traffic brakes in waves: the same car once more, while or shortly after the driver was warned of it.
+void brakesAgain() {
+    for (const float again : {8.0f, 8.5f, 9.0f, 10.0f, 11.0f, 13.0f}) {
+        Scene s;
+        s.speed = kmh(90);
+        s.actors = {car(30, kmh(90), [=](float t) { return t >= 5 && t < 6.5f ? -7.0f : t >= again ? -8.0f : 0.0f; })};
+        float alert = -1;
+        s.driver = [=](const Scene& r) mutable {             // brakes when warned the first time, then believes that it is over
+            if (alert < 0 && r.alerted(CLOSING) && r.now.alert.level == CRITICAL) alert = r.t;
+            return alert >= 0 && r.t > alert + 0.8f && r.t < again && r.own > r.actors[0].now_speed - 0.5f ? -7.0f : 0.0f;
+        };
+        std::vector<float> before;                           // the contact, a new sound was heard [s]
+        situation("the same car brakes again", s, again + 8, [&](const Scene& r) {
+            CHECK(r.first(CLOSING, CRITICAL) < again && r.count(CLOSING, CRITICAL) <= 2);
+            float sound = 1e9f;
+            for (const Shown& a : r.begins) if (a.t > again && a.level == CRITICAL) sound = std::min(sound, a.t);
+            before.push_back(r.contact - sound);
+        });
+        // One danger that hardly eased needs one sound, and a car can be hidden just then. Both are rare.
+        std::sort(before.begin(), before.end());
+        CHECK(before.size() == kSeeds && before[2] > 0.6f && before[kSeeds / 2] > 1.4f);
+    }
+}
+
+/// The phone needs its time for every picture: the warning comes from what was seen before.
+void lateResults() {
+    for (const float latency : {0.15f, 0.3f, 0.45f}) {
+        Scene s;
+        s.latency = latency;
+        s.speed = kmh(100);
+        s.actors = {car(300, 0)};
+        s.actors[0].appears = 6;
+        Times jam;
+        situation("standing traffic, late results", s, 12, [&](const Scene& r) { jam.add(r, CLOSING); CHECK(only(r, CLOSING, 1, 2)); });
+        jam.check("standing, late results", 3.2f, 2.2f);
+        s.edit = [](LiveState& q, float) { for (Track& o : q.tracks) { o.ttc_reliable = o.reliable; o.reliable = false; } };
+        Times hill;
+        situation("standing traffic behind a hill, late results", s, 12, [&](const Scene& r) { hill.add(r, CLOSING); });
+        hill.check("behind a hill, late", 2.8f, 1.2f);
+        s.edit = [](LiveState&, float) {};
+        s.speed = kmh(50);
+        s.actors = {car(110, 0)};
+        s.actors[0].cls = ObjClass::PERSON;
+        Times person;
+        situation("person, late results", s, 9, [&](const Scene& r) { person.add(r, PERSON); CHECK(only(r, PERSON, 1, 2)); });
+        person.check("person, late results", 2.1f, 1.2f);
+    }
+    // Hidden behind others is something else: nothing gets worse while nobody sees it.
+    Scene s;
+    s.speed = kmh(50);
+    s.actors = {car(75, 0)};
+    s.noise = 0;
+    s.edit = [](LiveState& q, float t) { if (t > 1.2f) for (Track& o : q.tracks) o.unseen = t - 1.2f; };
+    silent("hidden since far away", s, 5);
+}
+
 void closingInStaysSilent() {
     Scene s;
     // 13 Following with a normal gap while the speed of the traffic changes.
@@ -379,11 +435,30 @@ void persons() {
     s.actors[0].gap = 110;
     s.actors[0].y = glide(2, 8, 5, -5);
     silent("person crosses far ahead", s, 11);
-    // 27 At motorway speed a "person" is a mistake.
-    s.speed = kmh(100);
-    s.actors[0].gap = 150;
+    // 27 On a country road, seen from 60 m; beside it nobody has to be warned.
+    for (const float v : {72.0f, 80.0f, 100.0f}) {
+        s.speed = kmh(v);
+        s.actors[0].gap = 6 * kmh(v);
+        s.actors[0].appears = 6 - 60 / kmh(v);
+        s.actors[0].y = always(0);
+        Times fast;
+        situation("person on a country road", s, 9, [&](const Scene& r) { fast.add(r, PERSON); CHECK(only(r, PERSON, 1, 2)); });
+        fast.check("person seen from 60 m", 1.2f, 0.9f);
+        s.actors[0].appears = 0;
+        s.actors[0].y = always(2.4f);
+        silent("person beside a country road", s, 9);
+        s.curvature = always(1 / 500.0f);
+        s.actors[0].y = always(s.curvature(0) * 0.5f * 40 * 40);              // stands in front of us for a moment
+        s.actors[0].path = [](float, float gap) { return gap > 30 && gap < 50; };
+        silent("person beside a bend", s, 9);
+        s.actors[0].path = nullptr;
+        s.curvature = always(0);
+    }
+    // At motorway speed a "person" is a mistake.
+    s.speed = kmh(130);
+    s.actors[0].gap = 200;
     s.actors[0].y = always(0);
-    silent("person at 100 km/h", s, 5);
+    silent("person at 130 km/h", s, 5);
     s.speed = kmh(50);
     s.actors[0].gap = 110;
     s.settings.person = false;
@@ -435,6 +510,17 @@ void speeding() {
     s.speed = kmh(112);
     s.edit = [](LiveState& q, float t) { q.limit.kmh = t < 20 ? 100 : t < 40 ? 80 : 100; q.limit.confidence = 0.9f; };
     situation("limit changes", s, 60, [](const Scene& r) { CHECK(only(r, SPEEDING, 2, 2)); });
+    // Tailgating is more urgent. The speed is said when the other car has gone, not a minute later.
+    s.edit = [](LiveState& q, float t) { q.limit.kmh = t > 5 ? 100 : 0; q.limit.confidence = 0.9f; };
+    s.speed = kmh(130);
+    s.actors = {car(0.7f * kmh(130), kmh(130))};
+    s.actors[0].leaves = 16;
+    situation("too fast behind another car", s, 40, [](const Scene& r) {
+        CHECK(r.count(CLOSE) == 1 && r.count(SPEEDING) == 1 && r.begins.size() == 2);
+        CHECK(r.first(SPEEDING) > 16 && r.first(SPEEDING) < 19);
+        CHECK(r.last(SPEEDING) - r.first(SPEEDING) > 3.5f);
+    });
+    s.actors.clear();
     // 32 Slowing down behind the sign is the right answer.
     s.speed = kmh(100);
     s.edit = [](LiveState& q, float t) { q.limit.kmh = t < 5 ? 100 : 70; q.limit.confidence = 0.9f; };
@@ -677,6 +763,7 @@ void ordinaryTraffic() {
         s.driver = follows(gap);
         s.settings.lead_moved = false;
         s.settings.lane_drift = true;
+        s.latency = n % 3 ? 0.05f : 0.4f;                    // every third phone is slow
         s.run(seconds);
         for (const Shown& b : s.begins) { ++false_alarms; std::printf("  ordinary traffic %d: %.1f s kind %d level %d\n", n, b.t, static_cast<int>(b.kind), static_cast<int>(b.level)); }
         contacts += s.contact < 1e8f;
@@ -692,6 +779,8 @@ void ordinaryTraffic() {
 int main() {
     brakingFormula();
     closingIn();
+    brakesAgain();
+    lateResults();
     closingInStaysSilent();
     onlyTimeToContact();
     persons();

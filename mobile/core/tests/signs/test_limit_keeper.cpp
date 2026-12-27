@@ -80,6 +80,69 @@ void turns() {
     CHECK(w.now.kmh == 0);
 }
 
+/// The ramp to the next motorway: its limit ends where the driver speeds up behind it.
+void wideRamps() {
+    for (const float radius : {100.0f, 150.0f, 200.0f, 270.0f}) {
+        for (const float turn : {1.57f, 4.7f}) {
+            Way w;
+            w.car.speed = 60 / 3.6f;
+            w.pass({sign(60)});
+            w.drive(static_cast<double>(radius * turn), turn);
+            CHECK(w.now.kmh == 60);                    // it may as well be a bend of a country road
+            w.drive(200);
+            w.car.speed = 74 / 3.6f;
+            w.drive(4);
+            CHECK(w.now.kmh == 60);                    // somebody in a hurry
+            w.car.speed = 80 / 3.6f;
+            w.drive(4);
+            CHECK(w.now.kmh == 0);
+            w.pass({sign(100)});
+            w.car.speed = 130 / 3.6f;
+            w.drive(200);
+            CHECK(w.now.kmh == 100);                   // the turn belongs to the past
+        }
+    }
+    Way w;                                             // first the bend, then the sign
+    w.drive(200, 1.6f);
+    w.pass({sign(60)});
+    w.car.speed = 90 / 3.6f;
+    w.drive(500);
+    CHECK(w.now.kmh == 60);
+    w.drive(400, 0.9f);                                // turns less than a ramp
+    CHECK(w.now.kmh == 60);
+    w.car.speed = 65 / 3.6f;
+    w.pass({sign(50)});
+    w.drive(300, 1.5f);                                // a winding road through a town
+    w.drive(1000);
+    CHECK(w.now.kmh == 50);
+}
+
+/// Behind a town whose end sign we cannot read, everybody drives far more than the last limit.
+void outlived() {
+    Way w;
+    w.pass({sign(30)});
+    w.car.speed = 55 / 3.6f;                           // too fast, but that happens
+    w.drive(2000);
+    CHECK(w.now.kmh == 30);
+    w.car.speed = 95 / 3.6f;
+    w.drive(200);
+    CHECK(w.now.kmh == 30);
+    w.car.speed = 40 / 3.6f;
+    w.drive(20);
+    w.car.speed = 95 / 3.6f;
+    w.drive(200);
+    CHECK(w.now.kmh == 30);
+    w.drive(120);
+    CHECK(w.now.kmh == 0);
+    w.pass({sign(-1)});
+    w.drive(1000);
+    CHECK(w.now.kmh == -1);
+    w.pass({sign(120)});
+    w.car.speed = 180 / 3.6f;
+    w.drive(4000);
+    CHECK(w.now.kmh == 120);
+}
+
 void plates() {
     Way w;
     w.pass({sign(120)});
@@ -166,6 +229,8 @@ int main() {
     beginsAndEnds();
     confirmation();
     turns();
+    wideRamps();
+    outlived();
     plates();
     places();
     gantries();

@@ -172,6 +172,20 @@ void lookAlikes() {
     CHECK(w.limit.kmh == 0);
 }
 
+/// The camera rests, for example because the phone is hot: a sign may stand on the way.
+void pause() {
+    World w;
+    w.drive(75, {Sign{"limit_50", 55}});
+    w.t += 4;
+    w.drive(4, {});
+    CHECK(w.limit.kmh == 50);
+    w.t += 10;
+    w.drive(4, {});
+    CHECK(w.limit.kmh == 0 && w.limit.source == SignSource::NONE);
+    w.drive(75, {Sign{"limit_80", 55}});
+    CHECK(w.limit.kmh == 80);
+}
+
 void unknownMovement() {
     World w;
     w.speed_sigma = kInf;
@@ -252,6 +266,7 @@ void noModel() {
 int main() {
     aDrive();
     lookAlikes();
+    pause();
     unknownMovement();
     brokenInput();
     noModel();

@@ -10,6 +10,7 @@
 #include "../../src/drive/state_math.hpp"
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <functional>
 #include <random>
 #include <vector>
@@ -58,6 +59,7 @@ public:
     std::function<void(LiveState&, float t)> edit = [](LiveState&, float) {};         ///< Last word on every picture
     WarningSettings settings;
     float  display_rate = 30, noise = 1, dropouts = 0.1f, slope_noise = 0.15f;
+    float  latency = 0;                       ///< From the exposure of a picture to its result [s]
     uint32_t seed = 1;
 
     // While and after running.
@@ -84,6 +86,7 @@ public:
         const float dt = 0.1f;
         uint32_t serial = 0;
         double shown_until = 0;
+        std::deque<LiveState> results;            // the last one that is finished, and those being worked on
         for (int n = 0; n < static_cast<int>(seconds / dt); ++n) {
             t = static_cast<float>(n) * dt;
             const float a = std::max(driver(*this), own > 0 ? -9.0f : 0.0f);
@@ -137,13 +140,22 @@ public:
                 if (k.in_path && k.cls != ObjClass::PERSON && own + k.vx > -1.5f && !s.lead_id) { s.lead_id = k.id; s.headway = own > 1 ? k.x / own : kInf; }
             edit(s, t);
             picture = s;
+            results.push_back(s);
 
             // The display runs on its own clock.
             for (; shown_until < s.t + 0.1 - 1e-6; shown_until += 1.0 / static_cast<double>(display_rate)) {
                 if (shown_until < s.t) shown_until = s.t;
-                now = s;
+                while (results.size() > 1 && results[1].t + static_cast<double>(latency) <= shown_until + 1e-6) results.pop_front();
+                now = results.front();
                 now.t = shown_until;
-                for (Track& k : now.tracks) advance(k, static_cast<float>(now.t - s.t));
+                now.ego = s.ego;                 // the motion sensors do not wait for the camera
+                const bool known = std::isfinite(s.ego.speed_sigma);
+                if (known && own > 0) now.ego.speed = std::max(0.0f, own + a * static_cast<float>(now.t - s.t));
+                now.perf.age = static_cast<float>(now.t - results.front().t);
+                for (Track& k : now.tracks) {
+                    if (known) advance(k, now.perf.age, results.front().ego, now.ego); else advance(k, now.perf.age);
+                    if (k.unseen >= 0.6f) k.reliable = k.ttc_reliable = false;       // as the engine does
+                }
                 warner.update(now);
                 const Alert& q = now.alert;
                 const float at = static_cast<float>(now.t - 1000);
