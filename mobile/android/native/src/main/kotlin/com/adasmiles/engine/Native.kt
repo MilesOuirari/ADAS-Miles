@@ -1,0 +1,50 @@
+package com.adasmiles.engine
+
+import java.nio.ByteBuffer
+
+/** Entry points of libmiles.so. Handles are pointers: use the classes in Engine.kt. */
+internal object Native {
+    init { System.loadLibrary("miles") }
+
+    // Live drive
+    external fun engineCreate(): Long
+    external fun engineStart(h: Long, detector: String, signs: String, threads: Int): Boolean
+    /** car: width, lens to bumper, lens offset. warn: sensitivity, speed margin, six switches (0/1). */
+    external fun engineConfigure(h: Long, car: FloatArray, warn: FloatArray)
+    external fun engineTier(h: Long, tier: Int)
+    external fun engineImu(h: Long, nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float)
+    /** NaN = value missing. */
+    external fun engineGps(h: Long, nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float,
+                           heading: Float, accuracy: Float, speedAccuracy: Float)
+    external fun enginePressure(h: Long, nanos: Long, hpa: Float)
+    external fun enginePicture(h: Long, nanos: Long, y: ByteBuffer, u: ByteBuffer, v: ByteBuffer,
+                               yStride: Int, uvStride: Int, uvStep: Int, width: Int, height: Int, rotation: Int,
+                               fx: Float, fy: Float, cx: Float, cy: Float): Boolean
+    external fun enginePose(h: Long): FloatArray
+    external fun engineRestorePose(h: Long, pose: FloatArray)
+    external fun engineRecalibrate(h: Long)
+    external fun engineStartTrip(h: Long, path: String, info: String): Boolean
+    external fun engineStopTrip(h: Long): Boolean
+
+    // Demo and recorded trips
+    external fun demoCreate(seed: Int): Long
+    external fun tripOpen(path: String): Long
+    external fun tripDuration(h: Long): Float
+    external fun tripInfo(h: Long): String
+    /** Pairs of time and alert kind. */
+    external fun tripMoments(h: Long): FloatArray
+    external fun tripExport(from: String, to: String, keepPlaces: Boolean, begin: Float, end: Float): Boolean
+
+    // Any of the three above
+    external fun sourceState(h: Long, seconds: Double, packet: DoubleArray): Boolean
+    external fun sourceDestroy(h: Long)
+
+    // 3D view; all calls on the GL thread except viewCreate and paintCount
+    external fun viewCreate(assets: android.content.res.AssetManager): Long
+    external fun viewInit(h: Long): Boolean
+    external fun viewContextLost(h: Long)
+    external fun viewDraw(h: Long, source: Long, seconds: Double, angle: Int, night: Boolean, paint: Int, detail: Int,
+                          left: Float, top: Float, right: Float, bottom: Float, width: Int, height: Int, dt: Float)
+    external fun viewDestroy(h: Long)
+    external fun paintCount(): Int
+}

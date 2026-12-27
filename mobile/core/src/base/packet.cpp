@@ -1,0 +1,80 @@
+#include "miles/packet.hpp"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace miles {
+namespace {
+double known(double v) { return std::isfinite(v) ? v : std::numeric_limits<double>::quiet_NaN(); }
+} // namespace
+
+void pack(const LiveState& s, int picture_width, int picture_height, double* out) {
+    const double none = std::numeric_limits<double>::quiet_NaN();
+    std::fill(out, out + kPacketSize, 0.0);
+    out[PK_VERSION] = kPacketVersion;
+    out[PK_TIME] = s.t;
+    out[PK_DEMO] = s.demo;
+    const EgoMotion& e = s.ego;
+    out[PK_SPEED] = std::isfinite(e.speed_sigma) ? known(e.speed) : none;
+    out[PK_SPEED_SIGMA] = known(e.speed_sigma);
+    out[PK_ACCEL] = known(e.accel);
+    out[PK_LATERAL] = known(e.lateral);
+    out[PK_YAW_RATE] = known(e.yaw_rate);
+    out[PK_SLOPE] = e.slope_valid ? known(e.slope) : none;
+    out[PK_SLOPE_VALID] = e.slope_valid;
+    out[PK_GPS_OK] = e.gps_ok;
+    out[PK_LAT] = e.gps_ok ? known(e.lat) : none;
+    out[PK_LON] = e.gps_ok ? known(e.lon) : none;
+    out[PK_ALTITUDE] = known(e.altitude);
+    out[PK_HEADING] = known(e.heading);
+    out[PK_GPS_ACCURACY] = known(e.gps_accuracy);
+    out[PK_POSE_PITCH] = s.pose.pitch;
+    out[PK_POSE_YAW] = s.pose.yaw;
+    out[PK_POSE_ROLL] = s.pose.roll;
+    out[PK_POSE_HEIGHT] = s.pose.height;
+    out[PK_POSE_PROGRESS] = s.pose.progress;
+    out[PK_POSE_VALID] = s.pose.valid;
+    out[PK_LANE_VALID] = s.lanes.valid;
+    out[PK_LANE_OFFSET] = s.lanes.valid ? -0.5 * (s.lanes.left.c0 + s.lanes.right.c0) : none;
+    out[PK_LANE_WIDTH] = s.lanes.width > 0 ? s.lanes.width : none;
+    out[PK_CURVATURE] = known(s.lanes.curvature);
+    out[PK_LIMIT] = s.limit.kmh;
+    out[PK_LIMIT_CONFIDENCE] = s.limit.confidence;
+    out[PK_LIMIT_WET] = s.limit.wet_only;
+    out[PK_SIGHT] = static_cast<double>(s.view.sight);
+    out[PK_SIGHT_REASON] = static_cast<double>(s.view.reason);
+    out[PK_ALERT_KIND] = static_cast<double>(s.alert.kind);
+    out[PK_ALERT_LEVEL] = static_cast<double>(s.alert.level);
+    out[PK_ALERT_SERIAL] = s.alert.serial;
+    out[PK_ALERT_TRACK] = s.alert.track;
+    const Track* lead = s.lead();
+    out[PK_LEAD_ID] = lead ? lead->id : 0;
+    out[PK_LEAD_DISTANCE] = lead ? known(lead->x) : none;
+    out[PK_LEAD_SPEED] = lead ? known(lead->vx) : none;
+    out[PK_LEAD_TTC] = lead ? known(lead->ttc) : none;
+    out[PK_LEAD_RELIABLE] = lead && lead->reliable;
+    out[PK_HEADWAY] = known(s.headway);
+    out[PK_FPS] = s.perf.vision_fps;
+    out[PK_LATENCY] = s.perf.latency_ms;
+    out[PK_TIER] = s.perf.tier;
+    const int n = std::min<int>(kPacketTracks, static_cast<int>(s.tracks.size()));
+    out[PK_TRACK_COUNT] = n;
+    const double w = std::max(1, picture_width), h = std::max(1, picture_height);
+    for (int i = 0; i < n; ++i) {
+        const Track& o = s.tracks[static_cast<size_t>(i)];
+        double* f = out + PK_HEAD_SIZE + i * TF_SIZE;
+        f[TF_ID] = o.id;
+        f[TF_CLASS] = static_cast<double>(o.cls);
+        f[TF_X] = o.x;
+        f[TF_Y] = o.y;
+        f[TF_VX] = o.vx;
+        f[TF_RELIABLE] = o.reliable;
+        f[TF_IN_PATH] = o.in_path;
+        f[TF_X0] = o.box.x0 / w;
+        f[TF_Y0] = o.box.y0 / h;
+        f[TF_X1] = o.box.x1 / w;
+        f[TF_Y1] = o.box.y1 / h;
+    }
+}
+
+} // namespace miles
