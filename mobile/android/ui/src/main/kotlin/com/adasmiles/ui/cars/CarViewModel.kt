@@ -6,9 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.adasmiles.contracts.CarProfile
 import com.adasmiles.contracts.FillUp
 import com.adasmiles.trip.CarCatalogue
+import com.adasmiles.trip.Costs
 import com.adasmiles.trip.FuelLearning
 import com.adasmiles.ui.Format
 import com.adasmiles.ui.UiDeps
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -26,6 +28,7 @@ data class CarUi(
     val car: CarProfile, val cars: List<CarProfile> = emptyList(), val fillUps: List<FillUp> = emptyList(),
     /** Fill-up that ends an interval, by its time. */
     val intervals: Map<Long, FuelLearning.Interval> = emptyMap(),
+    val months: List<Costs.Month> = emptyList(),
 )
 
 /** The car in use and its fill-ups. */
@@ -33,7 +36,10 @@ class CarViewModel(private val deps: UiDeps) : ViewModel() {
     @OptIn(ExperimentalCoroutinesApi::class)
     val ui: StateFlow<CarUi> = deps.cars.active.flatMapLatest { car ->
         combine(deps.cars.cars, deps.cars.fillUps(car.id), deps.trips.trips) { cars, fills, trips ->
-            CarUi(car, cars, fills.sortedByDescending { it.timeMillis }, FuelLearning.intervals(car, fills, trips).associateBy { it.toMillis })
+            CarUi(
+                car, cars, fills.sortedByDescending { it.timeMillis }, FuelLearning.intervals(car, fills, trips).associateBy { it.toMillis },
+                Costs.perMonth(car, trips, fills, ZoneId.systemDefault()).take(12),
+            )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CarUi(deps.cars.active.value))
 

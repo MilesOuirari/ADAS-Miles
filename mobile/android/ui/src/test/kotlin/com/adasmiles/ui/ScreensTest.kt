@@ -164,6 +164,7 @@ class ScreensTest(private val shot: Shot) {
                 add(Shot("logbook", l, { app() }) { tap(trips); tap(l.t("Fahrtenbuch", "Logbook")) })
                 add(Shot("practice", l, { app() }) { tap(trips); tap(l.t("Übungsfahrten", "Practice drives")) })
                 add(Shot("car", l, { app() }) { tap(car) })
+                add(Shot("carcosts", l, { app() }) { tap(car); down(3) })
                 add(Shot("caredit", l, { app() }) { tap(car); tap(l.t("Auto bearbeiten", "Edit car")) })
                 add(Shot("fillup", l, { app() }) { tap(car); tap(l.t("Tankfüllung eintragen", "Add fill-up")) })
                 add(Shot("settings", l, { app() }) { tap(settings) })

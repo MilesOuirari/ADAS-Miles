@@ -20,6 +20,7 @@ import com.adasmiles.contracts.CarProfile
 import com.adasmiles.contracts.FillUp
 import com.adasmiles.contracts.ProFeature
 import com.adasmiles.contracts.isElectric
+import com.adasmiles.trip.Costs
 import com.adasmiles.trip.FuelLearning
 import com.adasmiles.ui.Format
 import com.adasmiles.ui.R
@@ -75,6 +76,12 @@ fun CarScreen(deps: UiDeps, go: (String) -> Unit) {
         if (ui.fillUps.isEmpty()) Hint(stringResource(R.string.fill_ups_none), Modifier.padding(top = Space.s))
         for (x in ui.fillUps) FillUpRow(car, x, ui.intervals[x.timeMillis], { deleting = x.id }, last = x === ui.fillUps.last())
 
+        if (ui.months.isNotEmpty() && pro.has(ProFeature.TRIP_COST)) {
+            Section(stringResource(R.string.car_months))
+            Hint(stringResource(R.string.car_months_text))
+            for (m in ui.months) MonthRow(car, m, last = m === ui.months.last())
+        }
+
         Section(stringResource(R.string.cars_more))
         Button(stringResource(R.string.car_add), { go(Routes.carEdit(0)) }, Modifier.fillMaxWidth(), ButtonKind.PLAIN, Icons.plus)
     }
@@ -94,6 +101,20 @@ private fun LearnedText(car: CarProfile) {
     }
     Text(text, Modifier.padding(top = Space.s))
     if (learned != Learned.NOTHING) Hint(stringResource(R.string.learned_how), Modifier.padding(top = Space.s))
+}
+
+/** What the month has cost by the trips, and what was paid at the pump in it. */
+@Composable
+private fun MonthRow(car: CarProfile, m: Costs.Month, last: Boolean) {
+    val f = format
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = Space.s), Arrangement.spacedBy(Space.m), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Text(f.month(m.month))
+            Facts(f.distanceKm(m.distanceKm).toString(), if (m.paid > 0) stringResource(if (car.energy.isElectric) R.string.car_month_charged else R.string.car_month_filled, f.money(m.paid)) else null)
+        }
+        Text(f.money(m.cost), style = Type.strong)
+    }
+    if (!last) Hairline()
 }
 
 @Composable

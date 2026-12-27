@@ -358,6 +358,10 @@
     <string name="car_mass">%1$s\u00A0kg</string>
     <string name="car_delete">Delete car</string>
     <string name="car_delete_text">Its fill-ups go too. The trips stay.</string>
+    <string name="car_months">Costs per month</string>
+    <string name="car_months_text">What your recorded trips have cost</string>
+    <string name="car_month_filled">Paid at the pump: %1$s</string>
+    <string name="car_month_charged">Paid for charging: %1$s</string>
     <string name="cars_more">More cars</string>
     <string name="energy_petrol">Petrol</string>
     <string name="energy_diesel">Diesel</string>

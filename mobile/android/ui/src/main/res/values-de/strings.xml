@@ -357,6 +357,10 @@
     <string name="car_mass">%1$s\u00A0kg</string>
     <string name="car_delete">Auto löschen</string>
     <string name="car_delete_text">Auch die Tankfüllungen sind dann weg. Die Fahrten bleiben.</string>
+    <string name="car_months">Kosten pro Monat</string>
+    <string name="car_months_text">Was deine aufgezeichneten Fahrten gekostet haben</string>
+    <string name="car_month_filled">Getankt für %1$s</string>
+    <string name="car_month_charged">Geladen für %1$s</string>
     <string name="cars_more">Weitere Autos</string>
     <string name="energy_petrol">Benzin</string>
     <string name="energy_diesel">Diesel</string>

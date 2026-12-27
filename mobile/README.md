@@ -39,7 +39,7 @@ the store; put your key into `android/keystore.properties` first (see [launch.md
 
 `core/tools` holds programs that run recorded drives through the same code as the phone and compare the result with radar.
 
-**App with the real core, without a phone.** Build the core with `-DMILES_JNI=ON` as well, then
+**App with the real core, without a phone.** Build the core once more in a second folder with `-DMILES_JNI=ON`, then
 
     ./gradlew testDebugUnitTest -Pmiles.desktop=<build folder with libmiles.so>
 
