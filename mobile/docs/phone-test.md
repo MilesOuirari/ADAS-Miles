@@ -28,8 +28,13 @@ at home, the rest with **somebody else watching the phone** while you drive.
 | Look at people and cars around you | Boxes on them, with sensible kinds |
 | Enter a destination | Google Maps opens and guides; ours goes on in the small window |
 | Switch the screen off for a minute | The notification stays, the drive goes on |
-| Open the camera app, close it, come back | "Camera is off" appears, then disappears by itself |
+| Open the camera app, close it, come back | "Camera is off" appears, then disappears by itself. Meanwhile the notification says that there are no warnings |
+| Cover the lens for ten seconds | The notification says that the camera sees nothing |
 | Let another phone play music over the car's Bluetooth | Warnings can still be heard |
+| Connect the phone to the car and let the car play its **radio**; start the demo. Once with Bluetooth, once with USB or AUX, once with Android Auto if the car has it | Every warning is heard, because it also comes from the phone itself. Note whether it is loud enough, and how often it is heard twice |
+| Turn the phone's volume down to nothing, start a drive | "Sound is too low" appears. The volume keys change the volume of the warnings |
+| The same with the demo | "Brake!" is heard all the same, as loud as the alarm clock is set; the other warnings are not |
+| Leave the drive running with the engine off and the charger unplugged | After five minutes a tone and a notification "Drive ended". A tap on it starts the next one |
 
 ## 3. First drive, 20 minutes, dry and by day
 
@@ -47,6 +52,8 @@ at home, the rest with **somebody else watching the phone** while you drive.
 * **Battery:** does the phone still charge in the holder?
 * **Night, rain, low sun:** does the app say that it sees less?
 * **Motorway and country road,** a traffic jam, a roundabout, a tunnel.
+* **Traffic jam:** does the drive go on while the cars only creep, with and without a charger? If it ends, was the tone heard?
+* **Incident video** switched on: is one saved after very hard braking (empty road, nobody behind you), and none after potholes?
 * **Head-up display** at night: is it readable, or do you see it twice?
 * **Consumption:** compare a few trips with the display of the car; then fill up twice and enter both.
 * **Purchases:** only work after the products exist in the Play Console and the app comes from a test track.

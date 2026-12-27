@@ -62,8 +62,9 @@ fun CarEditScreen(deps: UiDeps, id: Long, night: Boolean, go: (String) -> Unit, 
     val f = format
     val title = stringResource(if (id == 0L) R.string.car_add else R.string.car_edit)
     if (!ready) { Page(title, back) {}; return }
+    val leave = guarded(form::changed, back)
     if (searching) {
-        Page(title, back) {
+        Page(title, leave) {
             CarSearch({ e, german -> model.choose(e, german); searching = false })
             Gap(Space.l)
             Button(stringResource(R.string.car_by_hand), { searching = false }, Modifier.fillMaxWidth(), ButtonKind.PLAIN, Icons.pencil)
@@ -76,7 +77,7 @@ fun CarEditScreen(deps: UiDeps, id: Long, night: Boolean, go: (String) -> Unit, 
     val energy = Energy.valueOf(form.energy.collectAsStateWithLifecycle().value)
     val paint by form.paint.collectAsStateWithLifecycle()
     val paints = pro.has(ProFeature.PAINTS)
-    Page(title, back, bottom = { Button(stringResource(R.string.save), { model.save(back) }, Modifier.fillMaxWidth(), icon = Icons.check, enabled = valid) }) {
+    Page(title, leave, bottom = { Button(stringResource(R.string.save), { model.save(back) }, Modifier.fillMaxWidth(), icon = Icons.check, enabled = valid) }) {
         deps.views.Scene(Scene.Parked, SceneLook(night = night, paint = paint), Modifier.fillMaxWidth().height(200.dp).clip(Shapes.panel))
         Gap(Space.l)
         if (paints) PaintChoice(paint, { form.set("paint", it) }) else Locked(ProFeature.PAINTS) { go(Routes.PRO) }
@@ -133,7 +134,7 @@ fun FillUpScreen(deps: UiDeps, carId: Long, back: () -> Unit) {
     val electric = model.car.energy.isElectric
     val range = @Composable { from: Double, to: Double -> stringResource(R.string.field_range, f.plain(from), f.plain(to)) }
     Page(
-        stringResource(if (electric) R.string.charge_add else R.string.fill_up_add), back,
+        stringResource(if (electric) R.string.charge_add else R.string.fill_up_add), guarded(model::changed, back),
         bottom = { Button(stringResource(R.string.save), { model.save(back) }, Modifier.fillMaxWidth(), icon = Icons.check, enabled = valid) },
     ) {
         Hint(carName(model.car))

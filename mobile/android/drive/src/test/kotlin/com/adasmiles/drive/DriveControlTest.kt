@@ -16,10 +16,14 @@ import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.Problem
 import com.adasmiles.contracts.Reading
 import com.adasmiles.contracts.Settings
+import com.adasmiles.contracts.Sight
 import com.adasmiles.contracts.TripRecord
 import com.adasmiles.contracts.TripTotals
+import com.adasmiles.drive.alerts.Tone
 import com.adasmiles.drive.camera.CameraPicture
 import com.adasmiles.drive.camera.testFrame
+import com.adasmiles.drive.car.CarBluetooth
+import com.adasmiles.drive.car.CarEvent
 import com.adasmiles.drive.incident.Incidents
 import com.adasmiles.drive.models.ModelPaths
 import com.adasmiles.drive.storage.CarStore
@@ -117,6 +121,16 @@ class DriveControlTest {
     private fun trip() = runBlocking { trips.trips.first() }
     private fun shownText() = shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(Notifications.DRIVE_ID)
         ?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+    /** Title of the notification that starts a drive with a tap. */
+    private fun offered() = shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(Notifications.OFFER_ID)
+        ?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+
+    private fun standStill(seconds: Int) {
+        engine.now = Reading(0.0, speed = 0f, gpsOk = true, latitude = 48.2, longitude = 11.5)
+        var made = 0
+        while (state.phase == DrivePhase.DRIVING && made < seconds * 20) { steps.run(1); made++ }
+        ended()
+    }
 
     @Test fun `a drive from start to saved trip`() {
         drive()
@@ -207,6 +221,69 @@ class DriveControlTest {
         val t = trip().single()
         assertEquals(stopped.toDouble(), t.endMillis.toDouble(), 2000.0)
         assertTrue("standing time is cut off: ${t.totals.standingS}", t.totals.standingS < 5)
+    }
+
+    @Test fun `a drive that ends by itself says so and can go on with a tap`() {
+        settings.value = Settings(vibration = false)
+        drive()
+        move(20f, 10)
+        standStill(400)
+        assertEquals("heard while the phone is still in its holder", listOf(Tone.NOTE), speakers.last().played.map { it.tone })
+        assertEquals(app.getString(R.string.drive_ended), offered())
+        drive()
+        assertNull("no longer true", offered())
+        move(20f, 10)
+        control.stop()
+        ended()
+        assertNull("who pressed the button knows it", offered())
+        assertEquals(0, speakers.last().played.size)
+    }
+
+    @Test fun `who switches the car off needs no such message`() {
+        settings.value = Settings(autoStartDevice = "00:11:22:33:AA:BB")
+        drive()
+        move(20f, 10)
+        steps.until("listening") { CarBluetooth.changes.subscriptionCount.value > 0 }
+        CarBluetooth.changes.tryEmit(CarEvent("00:11:22:33:aa:bb", null, connected = false))
+        standStill(60)
+        assertEquals(0, speakers.last().played.size)
+        assertNull(offered())
+    }
+
+    @Test fun `the notification promises no warnings while there are none`() {
+        fun shows(why: String, text: Int) = assertEquals(why, app.getString(text), shownText())
+        drive()
+        move(20f, 2)
+        steps.until("camera") { camera.isOpen }
+        camera.problem = Problem.CAMERA_BUSY
+        move(20f, 2)
+        shows("another app has the camera", R.string.drive_no_warnings_text)
+        camera.problem = null
+        move(20f, 2)
+        shows("it is back", R.string.drive_running_text)
+        move(20f, 3) { copy(sight = Sight.BLIND) }
+        shows("only for a moment", R.string.drive_running_text)
+        move(20f, 3) { copy(sight = Sight.BLIND) }
+        shows("covered or lying flat", R.string.drive_blind_text)
+        move(20f, 1)
+        shows("sees again", R.string.drive_running_text)
+        control.stop(); ended()
+        found = ModelPaths(emptyList(), "")
+        drive()
+        move(20f, 2)
+        shows("nothing that could recognise a car", R.string.drive_no_warnings_text)
+    }
+
+    @Test fun `a phone turned down to silence is a problem, unless the driver wants no sound`() {
+        drive()
+        move(20f, 2)
+        assertFalse(Problem.SOUND_OFF in state.problems)
+        speakers.last().muted = true
+        move(20f, 2)
+        assertTrue(Problem.SOUND_OFF in state.problems)
+        settings.value = Settings(sound = false)
+        move(20f, 2)
+        assertFalse(Problem.SOUND_OFF in state.problems)
     }
 
     @Test fun `heat rests the camera, trip and speed go on`() {

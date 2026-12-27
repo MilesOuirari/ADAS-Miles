@@ -20,6 +20,7 @@ import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.DriveState
 import com.adasmiles.contracts.ExportFormat
 import com.adasmiles.contracts.FillUp
+import com.adasmiles.contracts.LogbookTrip
 import com.adasmiles.contracts.Navigation
 import com.adasmiles.contracts.ProAccess
 import com.adasmiles.contracts.ProKind
@@ -50,6 +51,7 @@ import com.adasmiles.ui.UiDeps
 import com.adasmiles.ui.ViewSlots
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -87,6 +89,11 @@ class FakeDrive(start: DriveState) : DriveController {
 
 class FakeTrips(start: List<TripRecord>) : TripRepository {
     override val trips = MutableStateFlow(start)
+    /** Their lines stay in the logbook. */
+    private val gone = MutableStateFlow(emptyList<TripRecord>())
+    override val logbook: Flow<List<LogbookTrip>> = combine(trips, gone) { now, then ->
+        (now + then).filter { !it.demo }.map { t -> LogbookTrip(t, listOf(Samples.golf, Samples.zoe).find { it.id == t.carId } ?: CarProfile(t.carId)) }
+    }
     val calls = mutableListOf<String>()
     override fun trip(id: Long): Flow<TripRecord?> = trips.map { l -> l.find { it.id == id } }
     override suspend fun points(id: Long): List<TripPoint> = Samples.points
@@ -94,15 +101,16 @@ class FakeTrips(start: List<TripRecord>) : TripRepository {
         calls += "edit"
         trips.update { l -> l.map { if (it.id == id) it.copy(purpose = purpose, business = business, note = note) else it } }
     }
-    override suspend fun delete(id: Long) { calls += "delete"; trips.update { l -> l.filter { it.id != id } } }
-    override suspend fun deleteAll() { calls += "deleteAll"; trips.value = emptyList() }
-    override suspend fun exportLogbook(carId: Long, fromMillis: Long, toMillis: Long, format: ExportFormat): String? { calls += "export $format"; return "content://logbook" }
+    override suspend fun delete(id: Long) { calls += "delete"; gone.update { l -> l + trips.value.filter { it.id == id } }; trips.update { l -> l.filter { it.id != id } } }
+    override suspend fun deleteAll() { calls += "deleteAll"; trips.value = emptyList(); gone.value = emptyList() }
+    override suspend fun exportLogbook(carId: Long, fromMillis: Long, toMillis: Long, format: ExportFormat): String? { calls += "export $format of $carId"; return "content://logbook" }
     override suspend fun shareReplay(id: Long, keepPlaces: Boolean): String? { calls += "share places=$keepPlaces"; return "content://replay" }
 }
 
 class FakeCars(start: List<CarProfile>) : CarRepository {
     override val cars = MutableStateFlow(start)
     override val active = MutableStateFlow(start.firstOrNull() ?: CarProfile())
+    override val removed = MutableStateFlow(emptyList<CarProfile>())
     val fills = MutableStateFlow(Samples.fillUps)
     override fun fillUps(carId: Long): Flow<List<FillUp>> = fills.map { l -> l.filter { it.carId == carId } }
     override suspend fun save(car: CarProfile): Long {
@@ -112,7 +120,7 @@ class FakeCars(start: List<CarProfile>) : CarRepository {
         if (active.value.id == id) active.value = saved
         return id
     }
-    override suspend fun delete(id: Long) { cars.update { l -> l.filter { it.id != id } }; if (active.value.id == id) active.value = cars.value.firstOrNull() ?: CarProfile() }
+    override suspend fun delete(id: Long) { removed.update { l -> l + cars.value.filter { it.id == id } }; cars.update { l -> l.filter { it.id != id } }; if (active.value.id == id) active.value = cars.value.firstOrNull() ?: CarProfile() }
     override suspend fun choose(id: Long) { cars.value.find { it.id == id }?.let { active.value = it } }
     override suspend fun addFillUp(fillUp: FillUp) { fills.update { it + fillUp.copy(id = (it.maxOfOrNull(FillUp::id) ?: 0) + 1) } }
     override suspend fun deleteFillUp(id: Long) { fills.update { l -> l.filter { it.id != id } } }

@@ -60,6 +60,7 @@ class ProRulesTest {
 
     @Test fun `a clock that was absurdly wrong for a moment does not take away a paid pass`() {
         val now = first + 100 * day
+        assertEquals("by weeks", ProStatus(ProKind.PASS, 30), ProRules.status(first, now + 40 * day, now, false, now + 30 * day))
         assertEquals(ProStatus(ProKind.PASS, 30), ProRules.status(first, now + 4000 * day, now, false, now + 30 * day))
     }
 }

@@ -267,7 +267,7 @@ class LinkTest {
         until("it is dropped and the place is free", 4.0) { air.listening() }
         mute.close()
         dashboard()
-        until("the next one gets in") { names.isNotEmpty() }
+        until("the next one gets in") { names.isNotEmpty() && last != null }
         assertEquals("what was measured long ago is not shown", Receiving.Connecting, last)
         sender!!.offer(SharedMoment(speed = 5f), 3000.0)
         until("new") { speed == 5f }

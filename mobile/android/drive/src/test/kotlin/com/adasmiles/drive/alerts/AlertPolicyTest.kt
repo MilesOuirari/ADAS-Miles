@@ -75,6 +75,7 @@ class AlertPolicyTest {
             override fun open() = Unit
             override fun play(cue: Cue) { times += System.nanoTime() - asked }
             override fun inCall() = false
+            override fun muted() = false
             override fun close() = Unit
         })
         alerts.open()

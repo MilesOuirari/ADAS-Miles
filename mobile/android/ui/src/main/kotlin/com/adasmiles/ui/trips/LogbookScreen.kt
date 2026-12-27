@@ -18,6 +18,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.adasmiles.contracts.CarProfile
 import com.adasmiles.contracts.ExportFormat
 import com.adasmiles.contracts.ProFeature
 import com.adasmiles.contracts.TripPurpose
@@ -83,10 +84,20 @@ data class LogbookPreview(val trips: Int, val businessM: Double, val commuteM: D
     }
 }
 
+/** A car with lines in the logbook. What was driven with a [deleted] one may still have to be shown. */
+data class LogbookCar(val car: CarProfile, val deleted: Boolean)
+
 class LogbookViewModel(private val deps: UiDeps, private val saved: SavedStateHandle) : ViewModel() {
     val period: StateFlow<String> = saved.getStateFlow("period", Period.THIS_MONTH.name)
     val format: StateFlow<String> = saved.getStateFlow("format", ExportFormat.PDF.name)
-    val car: StateFlow<Long> = saved.getStateFlow("car", deps.cars.active.value.id)
+    val cars: StateFlow<List<LogbookCar>> = combine(deps.cars.cars, deps.trips.logbook) { own, lines ->
+        // Deleted ones with the name and plate they had last.
+        val old = lines.sortedByDescending { it.trip.startMillis }.map { it.car }.distinctBy { it.id }.filter { c -> own.none { it.id == c.id } }
+        own.map { LogbookCar(it, deleted = false) } + old.map { LogbookCar(it, deleted = true) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val car: StateFlow<Long> = combine(saved.getStateFlow("car", deps.cars.active.value.id), cars) { id, all ->
+        id.takeIf { all.any { it.car.id == id } } ?: all.firstOrNull()?.car?.id ?: id
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, deps.cars.active.value.id)
     private val own: StateFlow<LongArray?> = saved.getStateFlow("own", null)
     private val zone = ZoneId.systemDefault()
 
@@ -98,8 +109,8 @@ class LogbookViewModel(private val deps: UiDeps, private val saved: SavedStateHa
         daysOf(Period.valueOf(period), Instant.ofEpochMilli(deps.now()).atZone(zone).toLocalDate(), own?.let { Days(LocalDate.ofEpochDay(it[0]), LocalDate.ofEpochDay(it[1])) })
 
     val days: StateFlow<Days> = combine(period, own, ::days).stateIn(viewModelScope, SharingStarted.Eagerly, days(period.value, own.value))
-    val preview: StateFlow<LogbookPreview> = combine(deps.trips.trips, days, car) { trips, d, c ->
-        LogbookPreview.of(trips.filter { !it.demo && it.carId == c && it.startMillis in d.fromMillis(zone)..d.toMillis(zone) })
+    val preview: StateFlow<LogbookPreview> = combine(deps.trips.logbook, days, car) { lines, d, c ->
+        LogbookPreview.of(lines.map { it.trip }.filter { it.carId == c && it.startMillis in d.fromMillis(zone)..d.toMillis(zone) })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LogbookPreview.of(emptyList()))
 
     fun choose(p: Period) { saved["period"] = p.name }
@@ -125,7 +136,7 @@ class LogbookViewModel(private val deps: UiDeps, private val saved: SavedStateHa
 fun LogbookScreen(deps: UiDeps, go: (String) -> Unit, back: () -> Unit) {
     val model = milesModel { LogbookViewModel(deps, it) }
     val pro by deps.pro.status.collectAsStateWithLifecycle()
-    val cars by deps.cars.cars.collectAsStateWithLifecycle(emptyList())
+    val cars by model.cars.collectAsStateWithLifecycle()
     val period by model.period.collectAsStateWithLifecycle()
     val kind by model.format.collectAsStateWithLifecycle()
     val car by model.car.collectAsStateWithLifecycle()
@@ -147,7 +158,8 @@ fun LogbookScreen(deps: UiDeps, go: (String) -> Unit, back: () -> Unit) {
 
         if (cars.size > 1) {
             Section(stringResource(R.string.tab_car))
-            Choice(cars.map { it.id }, car, { id -> cars.find { it.id == id }?.let { carName(it) } ?: "" }, model::chooseCar)
+            val names = cars.associate { (c, deleted) -> c.id to carName(c).let { if (deleted) stringResource(R.string.logbook_car_deleted, it) else it } }
+            Choice(cars.map { it.car.id }, car, { names[it] ?: "" }, model::chooseCar)
         }
         Section(stringResource(R.string.period))
         Choice(Period.entries, Period.valueOf(period), { stringResource(it.label) }, { if (it == Period.OWN) picking = true else model.choose(it) })

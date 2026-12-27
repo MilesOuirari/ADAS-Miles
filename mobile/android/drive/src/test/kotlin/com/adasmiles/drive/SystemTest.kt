@@ -69,6 +69,13 @@ class SystemTest {
         assertNull("nothing to end any more", Notifications(app).drive(Notifications.Drive.SAVING).actions)
     }
 
+    @Test fun `a tap goes on with a drive that ended by itself`() {
+        Notifications(app).showEnded()
+        val n = manager.getNotification(Notifications.OFFER_ID)
+        assertEquals("Drive ended", n.text(Notification.EXTRA_TITLE))
+        assertTrue(Notifications.takeStart(Intent(shadowOf(n.contentIntent).savedIntent)))
+    }
+
     @Config(qualifiers = "de")
     @Test fun `texts are German on a German phone`() {
         assertEquals("Fahrt läuft", Notifications(app).drive(Notifications.Drive.RUNNING).text(Notification.EXTRA_TITLE))

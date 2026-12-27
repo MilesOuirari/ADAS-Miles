@@ -29,6 +29,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -184,6 +185,19 @@ class AccidentStoreTest {
         assertEquals(listOf(kept), store.reports.first().map { it.id })
         assertNull(store.newPhoto(id))
         assertNull(store.export(id))
+    }
+
+    @Test fun `the sheet made for others and a photo on its way are deleted with the report`() = test {
+        val id = store.begin()
+        now += 60_000
+        val kept = store.begin()
+        // Without a phone nothing is drawn into it, but the file is there.
+        for (r in listOf(id, kept)) store.export(r)
+        put(store.newPhoto(id)!!, picture())
+        fun copies() = SharedFiles.folder(context).walk().filter { it.isFile }.map { it.name.substringAfterLast('.') }.toList()
+        assertEquals(listOf("jpg", "pdf", "pdf"), copies().sorted())
+        store.delete(id)
+        assertEquals("the other report was not meant", listOf("pdf"), copies())
     }
 
     // Photos

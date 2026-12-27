@@ -64,6 +64,11 @@ class DriveUiTest {
         assertEquals(Message.Caution(AlertKind.TOO_CLOSE), rest(good.copy(alert = alert(AlertKind.TOO_CLOSE, AlertLevel.CAUTION))))
     }
 
+    @Test fun aWarningThatNobodyHearsIsATrouble() {
+        assertEquals(Message.Trouble(Problem.SOUND_OFF), message(good, setOf(Problem.SOUND_OFF, Problem.LOCATION_OFF)))
+        assertEquals("without the camera there is nothing to hear", Message.Trouble(Problem.CAMERA_BUSY), message(good, setOf(Problem.SOUND_OFF, Problem.CAMERA_BUSY)))
+    }
+
     @Test fun troubleIsSaidBeforeTheFirstReading() = assertEquals(Message.Trouble(Problem.NO_CAMERA_PERMISSION), message(null, setOf(Problem.NO_CAMERA_PERMISSION)))
     @Test fun theDemoNeedsNoCamera() = assertNull(message(good, setOf(Problem.NO_CAMERA_PERMISSION), DrivePhase.DEMO))
     @Test fun whatCanWaitIsNotSaidWhileDriving() = assertNull(message(good, setOf(Problem.NOTIFICATIONS_OFF)))

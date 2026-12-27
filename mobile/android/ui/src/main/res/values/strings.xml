@@ -8,6 +8,9 @@
     <string name="ok">OK</string>
     <string name="save">Save</string>
     <string name="delete">Delete</string>
+    <string name="discard">Discard</string>
+    <string name="discard_title">Discard changes?</string>
+    <string name="discard_text">What you entered is not saved yet.</string>
     <string name="share">Share</string>
     <string name="chosen">Chosen</string>
     <string name="play">Play</string>
@@ -135,6 +138,8 @@
     <string name="trouble_less_exact">Distances are less exact</string>
     <string name="trouble_storage">Phone is full</string>
     <string name="trouble_not_recorded">No recording</string>
+    <string name="trouble_sound">Sound is too low</string>
+    <string name="trouble_sound_text">Turn the phone up</string>
     <string name="trouble_notifications">Notifications are off</string>
     <string name="speed_unknown">Speed unknown</string>
     <string name="speed_spoken">%1$d %2$s</string>
@@ -243,7 +248,8 @@
     <string name="trip_share">Share trip</string>
     <string name="trip_delete">Delete trip</string>
     <string name="trip_delete_title">Delete this trip?</string>
-    <string name="trip_delete_text">Recording, diagrams and logbook entry are removed for good.</string>
+    <string name="trip_delete_text">Recording and diagrams are removed for good.</string>
+    <string name="trip_delete_logbook">Its line in the logbook stays until you delete all trips.</string>
     <string name="share_failed">That did not work</string>
     <string name="share_failed_text">The file could not be written. Free some space and try again.</string>
     <string name="share_places">Include places</string>
@@ -325,6 +331,7 @@
     <string name="logbook_working">Writing file</string>
     <string name="logbook_export">Create and share</string>
     <string name="logbook_content">Contents</string>
+    <string name="logbook_car_deleted">%1$s (deleted)</string>
     <string name="logbook_empty">There are no trips in this period.</string>
     <string name="logbook_private">Private and other</string>
     <plurals name="logbook_trips">
@@ -453,7 +460,7 @@
     <string name="accident_no_place">Place still open</string>
     <string name="accident_delete">Delete report</string>
     <string name="accident_delete_ask">Delete the report?</string>
-    <string name="accident_delete_text">Its photos are deleted too. There is no copy anywhere.</string>
+    <string name="accident_delete_text">Its photos are deleted too. Copies you have shared stay with the receiver.</string>
     <string name="accident_unsaved">The report cannot be saved at the moment. Free some storage. The app keeps trying.</string>
     <string name="accident_skip">Skip</string>
     <string name="accident_to_report">To the report</string>
@@ -556,6 +563,14 @@
         <item quantity="one">It disappears by itself after %d day. You can change this in the settings.</item>
         <item quantity="other">It disappears by itself after %d days. You can change this in the settings.</item>
     </plurals>
+    <plurals name="accident_videos">
+        <item quantity="one">There is %d incident video from this time. It is deleted after 14 days unless you keep it.</item>
+        <item quantity="other">There are %d incident videos from this time. They are deleted after 14 days unless you keep them.</item>
+    </plurals>
+    <plurals name="accident_videos_kept">
+        <item quantity="one">There is %d incident video from this time. It is kept until you delete it.</item>
+        <item quantity="other">There are %d incident videos from this time. They are kept until you delete them.</item>
+    </plurals>
     <string name="accident_tell">Tell your insurer about the accident, usually within a week. Also if it was not your fault.</string>
     <string name="accident_by_hand">What stays empty is a line in the PDF. You can print it and fill it in by hand.</string>
     <string name="accident_export">Create and share PDF</string>
@@ -649,7 +664,7 @@
     <string name="privacy_camera">Camera</string>
     <string name="privacy_camera_text">Every picture is analysed in memory and overwritten at once. Faces and number plates are not recognised.</string>
     <string name="privacy_trips">Trips</string>
-    <string name="privacy_trips_text">Speed, route and what was seen as simple shapes, no pictures. Only on this phone, not in its backup. When you set up a new phone, Android can move trips and logbook there directly.</string>
+    <string name="privacy_trips_text">Speed, route and what was seen as simple shapes, no pictures. Only on this phone, not in its backup. When you set up a new phone, Android can move trips and logbook there directly. If you delete a single trip, its line in the logbook stays, with start and destination.</string>
     <string name="privacy_places">Places</string>
     <string name="privacy_places_text">To turn start and destination into an address, Android asks its address service, usually from Google. It gets these two points. You can switch that off.</string>
     <string name="privacy_store">Buying</string>

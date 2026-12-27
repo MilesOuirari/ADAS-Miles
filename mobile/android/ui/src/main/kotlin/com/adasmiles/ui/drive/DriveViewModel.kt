@@ -1,6 +1,5 @@
 package com.adasmiles.ui.drive
 
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.adasmiles.contracts.DrivePhase
@@ -18,14 +17,19 @@ import kotlinx.coroutines.launch
 /** What lies over the road picture. */
 enum class DrivePanel { NONE, DESTINATION, HEAD_UP_HELP, SECOND_PHONE, HEAD_UP }
 
-class DriveViewModel(private val deps: UiDeps, private val saved: SavedStateHandle) : ViewModel() {
-    val panel: StateFlow<DrivePanel> = saved.getStateFlow("panel", DrivePanel.NONE)
+class DriveViewModel(private val deps: UiDeps) : ViewModel() {
+    /** Belongs to one drive, and that ends with the process. So it is not in the saved state. */
+    val panel: StateFlow<DrivePanel> get() = panelFlow
+    private val panelFlow = MutableStateFlow(DrivePanel.NONE)
 
     /** The last answer to a wish, for example that no map app is installed. */
     val refused: StateFlow<Refusal?> get() = refusedFlow
     private val refusedFlow = MutableStateFlow<Refusal?>(null)
 
     enum class Refusal { NOT_WHILE_DRIVING, NO_MAP_APP }
+
+    // A drive can also end by itself.
+    init { viewModelScope.launch { deps.drive.state.collect { if (it.phase == DrivePhase.IDLE) close() } } }
 
     /** Places where trips ended, the most frequent first: one touch instead of typing. */
     val destinations: StateFlow<List<String>> = deps.trips.trips.map(::frequentPlaces).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -40,10 +44,10 @@ class DriveViewModel(private val deps: UiDeps, private val saved: SavedStateHand
             }
             else -> Unit
         }
-        saved["panel"] = p
+        panelFlow.value = p
     }
 
-    fun close() { saved["panel"] = DrivePanel.NONE; refusedFlow.value = null }
+    fun close() { panelFlow.value = DrivePanel.NONE; refusedFlow.value = null }
     fun refusalSeen() { refusedFlow.value = null }
 
     fun nextView() {
@@ -53,15 +57,15 @@ class DriveViewModel(private val deps: UiDeps, private val saved: SavedStateHand
     fun navigateTo(place: String) {
         if (place.isBlank()) return
         if (deps.navigation.navigateTo(place.trim())) {
-            saved["panel"] = DrivePanel.NONE
+            panelFlow.value = DrivePanel.NONE
             deps.system.enterPictureInPicture()
         } else {
             refusedFlow.value = Refusal.NO_MAP_APP
-            saved["panel"] = DrivePanel.DESTINATION
+            panelFlow.value = DrivePanel.DESTINATION
         }
     }
 
-    fun end() { saved["panel"] = DrivePanel.NONE; deps.drive.stop() }
+    fun end() { panelFlow.value = DrivePanel.NONE; deps.drive.stop() }
     fun saveIncident() = deps.drive.saveIncident()
     fun recalibrate() = deps.drive.recalibrate()
 

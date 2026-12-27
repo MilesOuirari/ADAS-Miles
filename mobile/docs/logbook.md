@@ -69,6 +69,9 @@ note=
 `from` on stays empty. A trip that was first entered as business and then changed to private keeps its older version
 in the chain, because nothing may be removed; reports and exports no longer show those places and names.
 
+Deleting a single trip removes its recording and diagrams, not its entries: a logbook with holes is none. The app says
+so before. The same holds for a deleted car, whose logbook can still be exported. Only "Delete all trips" removes everything.
+
 ## What the chain proves
 
 | Change | Noticed? |

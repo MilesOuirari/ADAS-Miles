@@ -95,8 +95,10 @@ internal class FakeCamera(val turn: MountTurn, val onFrame: (Frame) -> Unit) : R
 internal class FakeSpeaker : Speaker {
     val played = CopyOnWriteArrayList<Cue>()
     @Volatile var isOpen = false
+    @Volatile var muted = false
     override fun open() { isOpen = true }
     override fun play(cue: Cue) { played += cue }
     override fun inCall() = false
+    override fun muted() = muted
     override fun close() { isOpen = false }
 }

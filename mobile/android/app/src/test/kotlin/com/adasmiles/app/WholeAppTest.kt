@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.location.Location
 import android.location.LocationManager
+import android.media.AudioManager
 import android.os.Looper
 import android.provider.Settings.Global
 import androidx.compose.ui.semantics.SemanticsActions
@@ -77,6 +78,7 @@ class WholeAppTest {
         assumeTrue("libmiles.so for the desktop was not given", System.getProperty("miles.desktop") != null)
         Global.putFloat(phone.contentResolver, Global.ANIMATOR_DURATION_SCALE, 0f)
         activity = Robolectric.buildActivity(MainActivity::class.java).setup()
+        assertEquals("the volume keys turn the warnings", AudioManager.STREAM_MUSIC, activity!!.get().volumeControlStream)
         pass(500)
     }
 

@@ -1,6 +1,7 @@
 package com.adasmiles.ui
 
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -28,8 +29,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -215,15 +218,20 @@ private fun Pages(deps: UiDeps, night: Boolean, onDestination: (String?) -> Unit
         deps.drive.finishedTripSeen()
     }
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
+    val dark by rememberUpdatedState(night)
+    val choose by rememberUpdatedState(onDestination)
+    // The same graph beside or above the tabs. Built at each place anew, it would forget open dialogs and what is chosen in
+    // a list as soon as the phone is turned or the tabs disappear.
+    val graph = remember(deps, nav) { movableContentOf { Graph(deps, nav, dark) { choose(it) } } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // These need the whole window.
         val rail = maxWidth >= 600.dp && route != Routes.REPLAY && route != Routes.HEAD_UP
         val tab = Tab.entries.find { it.route == route }
         if (rail) Row(Modifier.fillMaxSize()) {
             Tabs(tabOf(route), nav, rail = true)
-            Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))) { Graph(deps, nav, night, onDestination) }
+            Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))) { graph() }
         } else Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).then(if (tab != null) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) else Modifier)) { Graph(deps, nav, night, onDestination) }
+            Box(Modifier.weight(1f).then(if (tab != null) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) else Modifier)) { graph() }
             if (tab != null) Tabs(tab, nav, rail = false)
         }
     }
@@ -232,6 +240,7 @@ private fun Pages(deps: UiDeps, night: Boolean, onDestination: (String?) -> Unit
 @Composable
 private fun Tabs(chosen: Tab?, nav: NavHostController, rail: Boolean) {
     val p = Miles.colors
+    val keys = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     // The names grow with the font setting as far as the longest one fits, and all by the same amount.
     val measurer = rememberTextMeasurer()
     val names = Tab.entries.map { stringResource(it.label) }
@@ -241,8 +250,9 @@ private fun Tabs(chosen: Tab?, nav: NavHostController, rail: Boolean) {
         val size = Type.tiny.fontSize * minOf(1f, with(LocalDensity.current) { room.toPx() } / widest)
         Column(
             m.heightIn(min = 60.dp).selectable(on, role = Role.Tab) {
-                // From a page below a tab back to the tab itself.
-                if (!on || !nav.popBackStack(t.route, false)) nav.navigate(t.route) { popUpTo(Routes.HOME) { saveState = true }; launchSingleTop = true; restoreState = true }
+                // From a page below a tab back to the tab itself. If it is one step, it goes like the back key: the page may ask first.
+                if (on && keys != null && nav.previousBackStackEntry?.destination?.route == t.route) keys.onBackPressed()
+                else if (!on || !nav.popBackStack(t.route, false)) nav.navigate(t.route) { popUpTo(Routes.HOME) { saveState = true }; launchSingleTop = true; restoreState = true }
             }.padding(vertical = Space.s),
             Arrangement.spacedBy(Space.xs, Alignment.CenterVertically), Alignment.CenterHorizontally,
         ) {

@@ -28,6 +28,7 @@ import com.adasmiles.contracts.AccidentReport
 import com.adasmiles.contracts.AccidentStep
 import com.adasmiles.contracts.AlertKind
 import com.adasmiles.contracts.AlertLevel
+import com.adasmiles.contracts.CarProfile
 import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.DriveState
 import com.adasmiles.contracts.Look
@@ -37,12 +38,15 @@ import com.adasmiles.contracts.ProOffer
 import com.adasmiles.contracts.ProStatus
 import com.adasmiles.contracts.Problem
 import com.adasmiles.contracts.Settings
+import com.adasmiles.contracts.Sight
+import com.adasmiles.contracts.SightReason
 import com.adasmiles.contracts.TripPurpose
 import com.adasmiles.ui.accident.TakePhoto
 import com.adasmiles.ui.sample.FakeApp
 import com.adasmiles.ui.sample.Samples
 import com.adasmiles.ui.welcome.TERMS_VERSION
 import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -133,6 +137,19 @@ class AppTest {
         shows("Bevor du fährst")
     }
 
+    @Test fun theWayBackLeadsPastWhatIsAllowedAlready() = use(newcomer()) {
+        repeat(3) { act.tap("Weiter") }
+        act.tap(accept)
+        act.tap("Zustimmen und weiter")
+        for (p in listOf(AppPermission.CAMERA, AppPermission.LOCATION)) { app.system.grants.value += p to Grant.GRANTED; rule.waitForIdle() }
+        act.tap("Jetzt nicht")
+        shows("Welches Auto fährst du?")
+        back()
+        shows("Jetzt nicht")
+        back()
+        shows("Bevor du fährst")
+    }
+
     // Pages
 
     @Test fun everyTabOpensItsPageAndBackLeadsHome() = use(FakeApp()) {
@@ -170,6 +187,148 @@ class AppTest {
         stage.endProcess()
         rule.waitForIdle()
         filtered()
+    }
+
+    /** The pages are built beside the tabs instead of above them: for them nothing may change. */
+    @Test fun anOpenQuestionStaysWhenThePhoneIsTurned() = use(FakeApp(DriveState(finishedTrip = 12))) {
+        act.tap("Fahrt löschen")
+        for (way in listOf(Device.Wide, Device.Tall)) {
+            stage.turn(way.qualifiers)
+            rule.waitForIdle()
+            shows("Diese Fahrt löschen?")
+        }
+    }
+
+    @Test fun theTripBesideTheListIsStillThereAfterItsReplay() = use(FakeApp(), Device.Tablet) {
+        act.tap("Fahrten")
+        act.tap("Bonn – Königswinter")
+        fun beside() = assertEquals("in the list and as a title", 2, count("Bonn – Königswinter"))
+        beside()
+        act.tap("In 3D ansehen")
+        hides("Bonn – Königswinter")
+        back()
+        beside()
+    }
+
+    @Test fun whatWasEnteredAboutATripIsSavedOnTheWayBack() = use(FakeApp(DriveState(finishedTrip = 10))) {
+        act.tap("Dienstlich")
+        act.type("Messe Köln")
+        back()
+        shows("Fahrt starten")
+        fun saved() = app.trips.trips.value.first { it.id == 10L }
+        assertEquals(TripPurpose.BUSINESS, saved().purpose)
+        assertEquals("Messe Köln", saved().business.destination)
+        assertEquals(listOf("edit"), app.trips.calls)
+        // Only looking changes nothing.
+        act.tap("Fahrten")
+        act.tap("Bonn – Königswinter")
+        back()
+        assertEquals(listOf("edit"), app.trips.calls)
+    }
+
+    @Test fun whatWasTypedAboutACarIsNotThrownAwayUnasked() = use(FakeApp()) {
+        val ask = "Änderungen verwerfen?"
+        act.tap("Auto")
+        act.tap("Auto bearbeiten")
+        back()
+        hides(ask)
+        act.tap("Auto bearbeiten")
+        rule.onNode(hasText(Samples.golf.name) and hasSetTextAction()).performTextReplacement("Der Rote")
+        back()
+        shows(ask)
+        act.tap("Abbrechen")
+        shows("Der Rote")
+        // The tab leads back like the arrow does.
+        act.tap("Zurück")
+        shows(ask)
+        act.tap("Verwerfen")
+        shows(Samples.golf.name)
+
+        act.tap("Tankfüllung eintragen")
+        act.type("41,3")
+        back()
+        shows(ask)
+        act.tap("Abbrechen")
+        shows("41,3")
+        act.tap("Speichern")
+        hides(ask)
+        assertEquals(41.3, app.cars.fills.value.maxBy { it.id }.amount, 1e-9)
+    }
+
+    @Test fun onAWidePhoneTheTabAsksToo() = use(FakeApp(), Device.Wide) {
+        act.tap("Auto")
+        act.tap("Tankfüllung eintragen")
+        act.type("41,3")
+        act.tap("Auto")
+        shows("Änderungen verwerfen?")
+        act.tap("Abbrechen")
+        // Another tab keeps the page for later.
+        act.tap("Fahren")
+        act.tap("Auto")
+        shows("41,3")
+    }
+
+    /** Before the first car is set up, a drive makes one by itself. Nothing is known about it. */
+    @Test fun theOwnCarIsAskedForUntilSomethingIsKnownAboutIt() = use(FakeApp(cars = listOf(CarProfile(id = 1, name = "Mein Auto")))) {
+        shows("Ohne dein Auto sind Verbrauch und Abstände nur grob.")
+        act.tap("Auto einrichten")
+        act.tap("Aus der Liste wählen")
+        act.type("golf")
+        act.tap("VW Golf VII 1.4 TSI")
+        act.tap("Speichern")
+        assertEquals("the trips stay with it", 1L, app.cars.cars.value.single().id)
+        hides("Ohne dein Auto", part = true)
+    }
+
+    // More than one car
+
+    @Test fun litresAndKilowattHoursAreNotAdded() {
+        val electric = Samples.commute.copy(id = 13, carId = 2)
+        val two = listOf(Samples.golf, Samples.zoe)
+        use(FakeApp(cars = two)) {
+            shows("l/100\u00A0km", part = true)
+            // The unit is that of the trips, not that of the car in use.
+            runBlocking { app.cars.choose(2) }
+            rule.waitForIdle()
+            shows("l/100\u00A0km", part = true)
+            hides("kWh/100\u00A0km", part = true)
+        }
+        val november = Samples.trips.first { it.id == 3L }
+        use(FakeApp(cars = two, trips = listOf(Samples.commute, electric, november))) {
+            hides("/100\u00A0km", part = true)
+            act.tap("Fahrten")
+            assertEquals("only November", 1, count("/100\u00A0km", part = true))
+            runBlocking { app.cars.delete(2) }
+            rule.waitForIdle()
+            assertEquals("also when one of them was deleted", 1, count("/100\u00A0km", part = true))
+        }
+    }
+
+    @Test fun aDeletedCarStaysWithItsTripsAndInTheLogbook() = use(FakeApp(cars = listOf(Samples.golf, Samples.zoe))) {
+        runBlocking { app.cars.delete(1) }
+        rule.waitForIdle()
+        act.tap("Fahrten")
+        act.tap("Bonn – Königswinter")
+        shows("l/100\u00A0km", part = true)
+        hides("kWh/100\u00A0km", part = true)
+        back()
+        act.tap("Fahrtenbuch")
+        act.tap("${Samples.golf.name} (gelöscht)")
+        shows("6")
+        act.tap("Erstellen und teilen")
+        assertEquals(listOf("export PDF of 1"), app.trips.calls)
+    }
+
+    @Test fun aDeletedTripStaysInTheLogbookUntilAllAreDeleted() = use(FakeApp(DriveState(finishedTrip = 12))) {
+        act.tap("Fahrt löschen")
+        shows("Der Eintrag im Fahrtenbuch bleibt", part = true)
+        act.tap("Löschen")
+        act.tap("Fahrten")
+        act.tap("Fahrtenbuch")
+        shows("6")
+        runBlocking { app.trips.deleteAll() }
+        rule.waitForIdle()
+        shows("In diesem Zeitraum gibt es keine Fahrten.")
     }
 
     @Test fun anUnsavedPurposeIsNotLost() = use(FakeApp(DriveState(finishedTrip = 10))) {
@@ -305,6 +464,34 @@ class AppTest {
         assertNull(app.system.light)
     }
 
+    /** Lying flat, the camera sees the ceiling. Whatever else is said: a limit from before is an old one. */
+    @Test fun whileTheCameraIsBlindTheWindscreenShowsNoLimit() = use(FakeApp(standing)) {
+        act.tap("Head-up")
+        act.tap("Anzeigen")
+        set(Samples.driving)
+        shows("Tempolimit 120")
+        val blind = Samples.driving.copy(reading = Samples.following.copy(sight = Sight.BLIND, sightReason = SightReason.COVERED))
+        for (state in Problem.entries.map { blind.copy(problems = setOf(it)) } + blind + blind.copy(restAfterS = 7200.0)) {
+            set(state)
+            assertEquals("${state.problems} ${state.restAfterS}", 0, count("Tempolimit 120"))
+        }
+    }
+
+    @Test fun theNextDriveDoesNotBeginAsHeadUpDisplay() = use(FakeApp(standing)) {
+        fun open() { act.tap("Head-up"); act.tap("Anzeigen"); hides("Ansicht") }
+        open()
+        // It ended by itself.
+        set(DriveState())
+        shows("Fahrt starten")
+        set(standing)
+        shows("Ansicht")
+        open()
+        app.drive.state.value = DriveState()
+        stage.endProcess()
+        set(Samples.driving)
+        shows("Ansicht")
+    }
+
     /** What the windscreen turns round again. */
     @Test fun theHeadUpDisplayIsMirroredUpsideDown() {
         fun picture(flipped: Boolean): Bitmap {
@@ -337,6 +524,20 @@ class AppTest {
         hides("Kosten")
         set(crash)
         shows("BREMSEN!")
+    }
+
+    @Test fun theSmallWindowSaysWhyNoWarningsCome() = use(FakeApp(Samples.driving), Device.Pip, pip = true) {
+        val r = Samples.following
+        for ((why, reading) in listOf(
+            "Kamera sieht nichts" to r.copy(sight = Sight.BLIND, sightReason = SightReason.COVERED),
+            "Schlechte Sicht" to r.copy(sight = Sight.REDUCED, sightReason = SightReason.DARK),
+            "Kamera lernt noch" to r.copy(calibrated = false, calibration = 0.4f),
+        )) {
+            set(Samples.driving.copy(reading = reading))
+            shows(why)
+            set(Samples.driving)
+            hides(why)
+        }
     }
 
     // Pro
@@ -395,7 +596,7 @@ class AppTest {
             act.tap("Fahrten")
             act.tap("Fahrtenbuch")
             act.tap("Erstellen und teilen")
-            assertEquals(listOf("export PDF"), app.trips.calls)
+            assertEquals(listOf("export PDF of 1"), app.trips.calls)
             assertEquals(listOf("share content://logbook application/pdf"), app.system.calls)
         }
     }
@@ -671,6 +872,7 @@ class AppTest {
     @Test fun aReportIsDeletedOnlyAfterAQuestion() = use(reported()) {
         act.tap("Unfallhilfe")
         act.tap("Bericht löschen")
+        shows("Kopien, die du geteilt hast, bleiben beim Empfänger.", part = true)
         act.tap("Abbrechen")
         assertEquals(1, app.accidents.list.value.size)
         act.tap("Bericht löschen")
@@ -678,6 +880,27 @@ class AppTest {
         assertEquals(listOf("delete"), app.accidents.calls)
         hides("Deine Berichte")
         shows("Unfallhilfe starten")
+    }
+
+    /** The report says how long the trip is kept, but the video goes much earlier. */
+    @Test fun theVideoOfTheAccidentCanBeKept() {
+        val then = Samples.accident.timeMillis
+        val day = 86_400_000L
+        val clips = listOf(IncidentClip(1, then - 3 * day, 20.0, kept = false), IncidentClip(2, then - 60_000, 20.0, kept = false))
+        use(FakeApp(accidents = listOf(Samples.accident), clips = clips)) {
+            act.tap("Unfallhilfe")
+            act.tap(here)
+            shows("nach 14 Tagen gelöscht", part = true)
+            act.tap("Behalten")
+            assertEquals(listOf(false, true), app.incidents.clips.value.map { it.kept })
+            hides("nach 14 Tagen gelöscht", part = true)
+            shows("Es wird behalten", part = true)
+        }
+        use(FakeApp(accidents = listOf(Samples.accident), clips = clips.take(1))) {
+            act.tap("Unfallhilfe")
+            act.tap(here)
+            hides("Behalten")
+        }
     }
 
     @Test fun aReportThatIsGoneClosesItsPage() = use(reported()) {

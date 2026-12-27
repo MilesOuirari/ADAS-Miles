@@ -177,9 +177,19 @@ class ProStoreTest {
         assertEquals(ProKind.FREE, start().kind())
         shop.online = true
         val after = start()
-        assertEquals("the store gives it free for sale", listOf("tHOLIDAY_PASS"), shop.usedUp)
         assertEquals(PurchaseResult.DONE, after.buy(activity, ProOffer.HOLIDAY_PASS))
+        assertEquals("the store gives it free for sale", listOf("tHOLIDAY_PASS"), shop.usedUp)
         assertEquals(ProKind.PASS, after.kind())
+    }
+
+    @Test fun `a clock that was wrong for a while costs no paid pass`() = runBlocking {
+        val p = start()
+        now += 20 * day
+        p.buy(activity, ProOffer.HOLIDAY_PASS)
+        now += 40 * day
+        assertEquals(ProKind.FREE, start().kind())
+        now -= 39 * day
+        assertEquals(ProKind.PASS to 29, start().status.value.let { it.kind to it.daysLeft })
     }
 
     @Test fun `a broken memory unlocks nothing`() {

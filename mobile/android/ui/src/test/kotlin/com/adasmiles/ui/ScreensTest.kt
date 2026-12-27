@@ -133,6 +133,8 @@ class ScreensTest(private val shot: Shot) {
                 add(Shot("drive", l, { app(Samples.driving) }, pip = true))
                 add(Shot("critical", l, { app(Samples.with(AlertKind.CLOSING_IN, AlertLevel.CRITICAL, near)) }, pip = true, moment = if (l.name == "pip") "critical" else "drive"))
                 add(Shot("caution", l, { app(Samples.with(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, Samples.following.copy(speed = 142 / 3.6f))) }, pip = true))
+                add(Shot("learning", l, { app(Samples.driving.copy(reading = Samples.following.copy(calibration = 0.4f, calibrated = false, limit = Limit.Unknown))) }, pip = true))
+                add(Shot("blind", l, { app(Samples.driving.copy(reading = Samples.following.copy(sight = Sight.BLIND, sightReason = SightReason.COVERED))) }, pip = true))
             }
             for (l in listOf(Device.Tall, Device.Wide, Device.DayEnglish, Device.Large)) {
                 add(Shot("headuphelp", l, { app(standing) }) { tap("Head-up") })

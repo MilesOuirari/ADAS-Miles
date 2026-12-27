@@ -1,8 +1,11 @@
 package com.adasmiles.ui.trips
 
 import androidx.compose.runtime.Immutable
+import com.adasmiles.contracts.CarProfile
+import com.adasmiles.contracts.Energy
 import com.adasmiles.contracts.TripPurpose
 import com.adasmiles.contracts.TripRecord
+import com.adasmiles.contracts.isElectric
 import com.adasmiles.ui.Format
 import java.time.YearMonth
 
@@ -21,6 +24,13 @@ data class TripSum(val trips: Int, val metres: Double, val seconds: Double, val 
 
 @Immutable
 data class TripMonth(val month: YearMonth, val sum: TripSum, val trips: List<TripRecord>)
+
+/**
+ * What [trips] have used, litres or kilowatt hours. Null if both, or if a car is not known: then there is no common
+ * consumption. The [cars] should be all, the deleted ones too.
+ */
+fun energyOf(trips: List<TripRecord>, cars: List<CarProfile>): Energy? =
+    trips.filter { !it.demo }.map { t -> cars.find { it.id == t.carId }?.energy }.distinctBy { it?.isElectric }.singleOrNull()
 
 /** Which trips the list shows. */
 @Immutable

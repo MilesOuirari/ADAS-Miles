@@ -35,7 +35,7 @@ import java.time.format.DateTimeFormatter
  */
 internal class AccidentStore(
     private val context: Context, folder: File, private val scope: CoroutineScope,
-    private val car: () -> CarProfile, private val position: PositionFinder, private val places: Places,
+    private val car: suspend () -> CarProfile, private val position: PositionFinder, private val places: Places,
     /** The driver wants addresses to be looked up. */
     private val savePlaces: () -> Boolean,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -123,10 +123,12 @@ internal class AccidentStore(
         update(id) { if (it.place.isBlank()) it.copy(place = name) else it }
     }
 
-    override suspend fun delete(id: Long) = onDisk {
+    override suspend fun delete(id: Long): Unit = onDisk {
         state.update { list -> list?.filter { it.id != id } }
         written -= id
         files.delete(id)
+        photoFile(id).delete()
+        copies(id).deleteRecursively()
     }
 
     // Photos
@@ -155,11 +157,14 @@ internal class AccidentStore(
 
     // For other apps
 
+    /** Every sheet made of this report, so that they can be deleted with it. */
+    private fun copies(id: Long) = File(SharedFiles.folder(context), "accident-$id")
+
     override suspend fun export(id: Long): String? = onDisk {
         val r = find(id) ?: return@onDisk null
         try {
             val sheet = AccidentText(context).sheet(r, r.photos.map { files.photo(id, it) }, clock())
-            val file = File(SharedFiles.folder(context), "${context.getString(R.string.report_file)}_${FILE_TIME.format(r.start())}.pdf")
+            val file = File(copies(id).apply { mkdirs() }, "${context.getString(R.string.report_file)}_${FILE_TIME.format(r.start())}.pdf")
             file.outputStream().use { AccidentPdf().write(sheet, it) }
             SharedFiles.address(context, file)
         } catch (e: Exception) {

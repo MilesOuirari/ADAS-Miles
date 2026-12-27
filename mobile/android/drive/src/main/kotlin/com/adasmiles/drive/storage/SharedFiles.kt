@@ -12,8 +12,11 @@ class SharedFiles : FileProvider() {
 
         /** The receiving app had a day to read them. */
         fun sweep(context: Context, nowMillis: Long) {
-            folder(context).listFiles()?.forEach { if (nowMillis - it.lastModified() > DAY_MS) it.delete() }
+            // A folder goes only when it is empty.
+            folder(context).walkBottomUp().forEach { if (nowMillis - it.lastModified() > DAY_MS) it.delete() }
         }
+
+        fun clear(context: Context) { folder(context).listFiles()?.forEach { it.deleteRecursively() } }
 
         private const val DAY_MS = 24 * 3600_000L
     }

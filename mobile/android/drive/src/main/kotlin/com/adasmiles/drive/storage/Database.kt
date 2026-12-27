@@ -26,9 +26,11 @@ internal data class CarRow(
     val officialPer100Km: Double?, val learnedFactor: Double, val pricePerUnit: Double,
     val widthM: Double, val lensToBumperM: Double, val lensOffsetM: Double,
     val plate: String, val odometerKm: Double?, val paint: Int,
-    /** When the driver chose this car; the latest one is active. */
+    /** When the driver chose this car; the latest one is active. [REMOVED] = he deleted it, but it still has trips. */
     @ColumnInfo(defaultValue = "0") val chosenMillis: Long,
-)
+) {
+    companion object { const val REMOVED = -1L }
+}
 
 @Entity(tableName = "fill_ups", indices = [Index("carId")])
 internal data class FillUpRow(
@@ -77,11 +79,15 @@ internal data class IncidentRow(
 
 @Dao
 internal interface CarDao {
-    @Query("SELECT * FROM cars ORDER BY id") fun all(): Flow<List<CarRow>>
-    @Query("SELECT * FROM cars ORDER BY chosenMillis DESC, id LIMIT 1") fun active(): Flow<CarRow?>
+    @Query("SELECT * FROM cars WHERE chosenMillis != ${CarRow.REMOVED} ORDER BY id") fun all(): Flow<List<CarRow>>
+    @Query("SELECT * FROM cars WHERE chosenMillis = ${CarRow.REMOVED} ORDER BY id") fun removed(): Flow<List<CarRow>>
+    @Query("SELECT * FROM cars WHERE chosenMillis != ${CarRow.REMOVED} ORDER BY chosenMillis DESC, id LIMIT 1") fun active(): Flow<CarRow?>
     @Query("SELECT * FROM cars WHERE id = :id") suspend fun get(id: Long): CarRow?
     @Upsert suspend fun put(car: CarRow): Long
     @Query("DELETE FROM cars WHERE id = :id") suspend fun delete(id: Long)
+    @Query("UPDATE cars SET chosenMillis = ${CarRow.REMOVED} WHERE id = :id") suspend fun remove(id: Long)
+    /** Deleted cars whose last trip is gone too. */
+    @Query("DELETE FROM cars WHERE chosenMillis = ${CarRow.REMOVED} AND id NOT IN (SELECT carId FROM trips)") suspend fun forgetRemoved()
     @Query("UPDATE cars SET chosenMillis = 1 + MAX(:now, (SELECT MAX(chosenMillis) FROM cars)) WHERE id = :id")
     suspend fun choose(id: Long, now: Long)
     @Query("UPDATE cars SET odometerKm = :km WHERE id = :id") suspend fun setOdometer(id: Long, km: Double)
@@ -104,6 +110,7 @@ internal interface TripDao {
     @Query("SELECT * FROM trips WHERE open = 1") suspend fun unfinished(): List<TripRow>
     @Query("SELECT * FROM trips WHERE open = 0 AND demo = 1") suspend fun demos(): List<TripRow>
     @Query("SELECT * FROM trips WHERE open = 0 AND demo = 0 AND carId = :carId ORDER BY startMillis") suspend fun ofCar(carId: Long): List<TripRow>
+    @Query("SELECT EXISTS(SELECT 1 FROM trips WHERE demo = 0 AND carId = :carId)") suspend fun hasTrips(carId: Long): Boolean
     @Query("SELECT MAX(endMillis) FROM trips WHERE open = 0 AND demo = 0 AND carId = :carId AND endMillis <= :before")
     suspend fun lastEnd(carId: Long, before: Long): Long?
     @Query("SELECT * FROM trips WHERE file IS NOT NULL AND endMillis < :before AND open = 0") suspend fun withFileBefore(before: Long): List<TripRow>
@@ -131,6 +138,7 @@ internal interface LogbookDao {
     @Query("SELECT * FROM logbook ORDER BY sequence DESC LIMIT 1") suspend fun last(): LogbookRow?
     @Query("SELECT * FROM logbook ORDER BY sequence") suspend fun all(): List<LogbookRow>
     @Query("SELECT * FROM logbook WHERE tripId = :tripId ORDER BY sequence DESC LIMIT 1") suspend fun latest(tripId: Long): LogbookRow?
+    @Query("SELECT * FROM logbook WHERE sequence IN (SELECT MAX(sequence) FROM logbook GROUP BY tripId) ORDER BY startMillis") fun latest(): Flow<List<LogbookRow>>
 }
 
 @Dao

@@ -1,5 +1,6 @@
 package com.adasmiles.ui.cars
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,6 +49,7 @@ import com.adasmiles.contracts.Energy
 import com.adasmiles.trip.CarCatalogue
 import com.adasmiles.ui.R
 import com.adasmiles.ui.design.Choice
+import com.adasmiles.ui.design.Confirm
 import com.adasmiles.ui.design.Field
 import com.adasmiles.ui.design.Gap
 import com.adasmiles.ui.design.Hint
@@ -194,4 +196,14 @@ fun PaintChoice(chosen: Int, onChoose: (Int) -> Unit, modifier: Modifier = Modif
             ) { if (i == chosen) Icon(Icons.check, null, Modifier.size(20.dp), tint = if (c.luminance() > 0.35f) Color.Black else Color.White) }
         }
     }
+}
+
+/** The way [back] from a page with entries. What is not saved yet is not thrown away without a question. */
+@Composable
+internal fun guarded(changed: () -> Boolean, back: () -> Unit): () -> Unit {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val leave = { if (changed()) asking = true else back() }
+    BackHandler(onBack = leave)
+    if (asking) Confirm(stringResource(R.string.discard_title), stringResource(R.string.discard_text), stringResource(R.string.discard), { asking = false; back() }, { asking = false })
+    return leave
 }

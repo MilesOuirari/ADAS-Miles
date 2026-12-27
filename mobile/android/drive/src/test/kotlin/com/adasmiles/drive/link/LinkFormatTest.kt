@@ -60,7 +60,7 @@ class LinkFormatTest {
         assertEquals(listOf("GOOD", "REDUCED", "BLIND"), Sight.entries.map { it.name })
         assertEquals(listOf("NONE", "DARK", "GLARE", "LOW_CONTRAST", "COVERED", "SHAKING"), SightReason.entries.map { it.name })
         assertEquals(
-            listOf("NO_CAMERA_PERMISSION", "NO_LOCATION_PERMISSION", "LOCATION_OFF", "CAMERA_BUSY", "CAMERA_FAILED", "TOO_HOT", "STORAGE_FULL", "NO_GYROSCOPE", "MODEL_FAILED", "NOTIFICATIONS_OFF"),
+            listOf("NO_CAMERA_PERMISSION", "NO_LOCATION_PERMISSION", "LOCATION_OFF", "CAMERA_BUSY", "CAMERA_FAILED", "TOO_HOT", "STORAGE_FULL", "NO_GYROSCOPE", "MODEL_FAILED", "NOTIFICATIONS_OFF", "SOUND_OFF"),
             Problem.entries.map { it.name },
         )
     }

@@ -119,15 +119,6 @@ object Costs {
         val paid: Double, val filled: Double,
     )
 
-    /** Price per unit at [millis]: of the last fill-up before, else the first one after, else the one of the car. */
-    fun priceAt(millis: Long, car: CarProfile, fillUps: List<FillUp>): Double {
-        val priced = fillUps.filter { it.carId == car.id && it.pricePerUnit.isFinite() && it.pricePerUnit > 0 }
-        return (priced.filter { it.timeMillis <= millis }.maxByOrNull { it.timeMillis } ?: priced.minByOrNull { it.timeMillis })?.pricePerUnit ?: car.pricePerUnit
-    }
-
-    /** Cost of the fuel or electricity of a trip with the price that was paid at that time. */
-    fun ofTrip(trip: TripRecord, car: CarProfile, fillUps: List<FillUp>) = trip.totals.energy * priceAt(trip.startMillis, car, fillUps)
-
     /** Newest month first. A trip belongs to the month in which it began, where it began. */
     fun perMonth(car: CarProfile, trips: List<TripRecord>, fillUps: List<FillUp>, zone: ZoneId): List<Month> {
         fun month(millis: Long, z: ZoneId) = YearMonth.from(Instant.ofEpochMilli(millis).atZone(z))
@@ -137,7 +128,7 @@ object Costs {
             val t = byTrip[m].orEmpty()
             val f = byFill[m].orEmpty()
             Month(
-                m, t.size, t.sumOf { it.totals.distanceM } / 1000, t.sumOf { it.totals.energy }, t.sumOf { ofTrip(it, car, fillUps) }, t.sumOf { it.totals.co2Kg },
+                m, t.size, t.sumOf { it.totals.distanceM } / 1000, t.sumOf { it.totals.energy }, t.sumOf { it.totals.cost }, t.sumOf { it.totals.co2Kg },
                 paid = f.sumOf { it.amount * it.pricePerUnit }, filled = f.sumOf { it.amount },
             )
         }

@@ -108,7 +108,7 @@ fun HomeScreen(deps: UiDeps, night: Boolean, onDestination: (String?) -> Unit, g
         }
         if (largeText()) Column(verticalArrangement = Arrangement.spacedBy(Space.m)) { others(Modifier.fillMaxWidth()) }
         else Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) { others(Modifier.weight(1f)) }
-        for (h in ui.hints) { Gap(Space.m); HintNote(h, ui, model, go) }
+        for (h in ui.hints) { Gap(Space.m); HintNote(h, ui, car.id, model, go) }
 
         val last = ui.lastTrip
         val costs = pro.has(ProFeature.TRIP_COST)
@@ -120,10 +120,11 @@ fun HomeScreen(deps: UiDeps, night: Boolean, onDestination: (String?) -> Unit, g
             Section(f.month(ui.month))
             Gap(Space.s)
             val per100 = ui.sum.per100Km
+            val energy = ui.energy
             Figures(
                 *listOfNotNull(
                     if (costs) Measure(f.money(ui.sum.cost), "") to stringResource(R.string.home_cost) else null,
-                    if (costs && per100 != null) f.use(per100, car.energy) to stringResource(R.string.home_use) else null,
+                    if (costs && per100 != null && energy != null) f.use(per100, energy) to stringResource(R.string.home_use) else null,
                     f.distance(ui.sum.metres) to pluralStringResource(R.plurals.home_distance, ui.sum.trips, ui.sum.trips),
                     Measure(f.duration(ui.sum.seconds), "") to stringResource(R.string.home_time),
                 ).toTypedArray(),
@@ -160,7 +161,7 @@ private fun AccidentHelp(onClick: () -> Unit) = Row(
 }
 
 @Composable
-private fun HintNote(h: HomeHint, ui: HomeUi, model: HomeViewModel, go: (String) -> Unit) {
+private fun HintNote(h: HomeHint, ui: HomeUi, car: Long, model: HomeViewModel, go: (String) -> Unit) {
     val allow = stringResource(R.string.ask_allow)
     when (h) {
         HomeHint.ALLOW_CAMERA -> Note(stringResource(R.string.ask_camera_without), kind = NoteKind.CAUTION, icon = Icons.camera, action = allow, onAction = { model.allow(AppPermission.CAMERA) })
@@ -171,7 +172,7 @@ private fun HintNote(h: HomeHint, ui: HomeUi, model: HomeViewModel, go: (String)
         HomeHint.TOO_HOT -> Note(stringResource(R.string.hint_hot), kind = NoteKind.CAUTION, icon = Icons.heat)
         HomeHint.NO_GYROSCOPE -> Note(stringResource(R.string.hint_gyroscope), icon = Icons.phone)
         HomeHint.CAMERA_BROKEN -> Note(stringResource(R.string.hint_camera), kind = NoteKind.CAUTION, icon = Icons.camera)
-        HomeHint.SET_UP_CAR -> Note(stringResource(R.string.hint_car), icon = Icons.car, action = stringResource(R.string.hint_car_action), onAction = { go(Routes.carEdit(0)) })
+        HomeHint.SET_UP_CAR -> Note(stringResource(R.string.hint_car), icon = Icons.car, action = stringResource(R.string.hint_car_action), onAction = { go(Routes.carEdit(car)) })
         HomeHint.TRIAL_ENDS -> Note(pluralStringResource(R.plurals.hint_trial, ui.trialDays, ui.trialDays), icon = Icons.info, action = stringResource(R.string.pro_compare), onAction = { go(Routes.PRO) })
         HomeHint.OPEN_TRIPS -> Note(pluralStringResource(R.plurals.hint_open, ui.openTrips, ui.openTrips), icon = Icons.book, action = stringResource(R.string.hint_open_action), onAction = { go(Routes.TRIPS) })
     }

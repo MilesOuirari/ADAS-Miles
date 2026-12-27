@@ -1,6 +1,7 @@
 package com.adasmiles.app
 
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -35,6 +36,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         app.system.attach(this)
+        // The volume keys turn what the warnings use, also while nothing sounds.
+        volumeControlStream = AudioManager.STREAM_MUSIC
         small = isInPictureInPictureMode
         addOnPictureInPictureModeChangedListener { small = it.isInPictureInPictureMode }
         startWanted = app.services.startedByCar(intent)

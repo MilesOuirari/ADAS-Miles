@@ -78,6 +78,9 @@ data class TripRecord(
     val demo: Boolean = false,
 )
 
+/** A trip with the car it was driven with, both as written in the logbook. What the logbook does not hold is empty. */
+data class LogbookTrip(val trip: TripRecord, val car: CarProfile)
+
 /** Coloured sections of the trip and its diagrams. */
 data class TripPoint(val t: Float, val distanceM: Float, val speed: Float, val energyPer100Km: Float?, val limitKmh: Int, val altitude: Float?)
 

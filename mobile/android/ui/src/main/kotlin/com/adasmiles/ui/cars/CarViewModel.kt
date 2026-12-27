@@ -47,6 +47,10 @@ class CarViewModel(private val deps: UiDeps) : ViewModel() {
     fun deleteFillUp(id: Long) { viewModelScope.launch { deps.cars.deleteFillUp(id) } }
 }
 
+/** Nobody has said what it is: a drive makes such a car by itself. It may have been refuelled and renamed since. */
+val CarProfile.isUnknown: Boolean
+    get() = this == CarProfile(id = id, name = name, learnedFactor = learnedFactor, pricePerUnit = pricePerUnit, odometerKm = odometerKm, paint = paint)
+
 /** How the learned factor is put into words. */
 enum class Learned { NOTHING, SAME, MORE, LESS }
 
@@ -93,11 +97,13 @@ class FillUpViewModel(private val deps: UiDeps, private val saved: SavedStateHan
     private val format = Format(Locale.getDefault(), deps.settings.settings.value.miles)
     val car: CarProfile = deps.cars.active.value
     val amount: StateFlow<String> = saved.getStateFlow("amount", "")
-    val price: StateFlow<String> = saved.getStateFlow("price", format.plain(car.pricePerUnit, 3))
+    private val usual = format.plain(car.pricePerUnit, 3)
+    val price: StateFlow<String> = saved.getStateFlow("price", usual)
     val odometer: StateFlow<String> = saved.getStateFlow("odometer", "")
     val full: StateFlow<Boolean> = saved.getStateFlow("full", true)
     private val time: Long = saved.get<Long>("time") ?: deps.now().also { saved["time"] = it }
     val day: StateFlow<Long> = saved.getStateFlow("day", time)
+    val changed: Boolean get() = amount.value.isNotEmpty() || odometer.value.isNotEmpty() || price.value != usual || !full.value || day.value != time
 
     private val last: StateFlow<FillUp?> = deps.cars.fillUps(carId).map { l -> l.filter { it.odometerKm != null }.maxByOrNull { it.timeMillis } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)

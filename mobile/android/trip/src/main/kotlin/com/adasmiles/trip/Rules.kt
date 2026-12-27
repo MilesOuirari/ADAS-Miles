@@ -12,8 +12,11 @@ object ProRules {
     /** So long a subscription counts after the store last confirmed it. */
     const val GRACE_DAYS = 14
     private const val DAY_MS = 86_400_000L
-    /** A clock further ahead than this was wrong for a moment, for example after an empty battery. */
-    private const val ABSURD_MS = 365 * DAY_MS
+    /**
+     * If the latest time ever seen is further than this after the end of a pass, the clock was wrong for a while, for
+     * example after an empty battery. In doubt for the driver: he has paid.
+     */
+    private const val WRONG_MS = 2 * DAY_MS
 
     /**
      * All times are milliseconds of the wall clock.
@@ -27,8 +30,8 @@ object ProRules {
         if (subscribed && (confirmedAt == null || withinGrace(confirmedAt, now))) return ProStatus(ProKind.SUBSCRIBED)
 
         if (passUntil != null) {
-            val absurd = latestSeen - passUntil > ABSURD_MS
-            val left = daysLeft(passUntil, if (absurd) now else maxOf(now, latestSeen))
+            val wrong = latestSeen - passUntil > WRONG_MS
+            val left = daysLeft(passUntil, if (wrong) now else maxOf(now, latestSeen))
             if (left > 0) return ProStatus(ProKind.PASS, left)
         }
 

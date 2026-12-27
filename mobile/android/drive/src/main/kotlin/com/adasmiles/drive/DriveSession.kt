@@ -17,6 +17,8 @@ import com.adasmiles.contracts.TripTotals
 import com.adasmiles.drive.alerts.Alerts
 import com.adasmiles.drive.alerts.PhoneSpeaker
 import com.adasmiles.drive.alerts.Speaker
+import com.adasmiles.drive.alerts.Tone
+import com.adasmiles.drive.alerts.ToneMaker
 import com.adasmiles.drive.camera.CameraFeed
 import com.adasmiles.drive.camera.CameraPicture
 import com.adasmiles.drive.camera.Frame
@@ -94,7 +96,8 @@ internal class DriveSession(
     private val owner: LifecycleOwner,
     private val picture: CameraPicture,
     private val onMoment: (Moment) -> Unit,
-    private val onParked: () -> Unit,
+    /** The drive is over although nobody pressed the button. */
+    private val onParked: (carOff: Boolean) -> Unit,
     /** Called with every reading that holds a critical warning, on the thread that found it. Must not wait. */
     private val onCritical: (Reading) -> Unit = {},
 ) {
@@ -266,8 +269,11 @@ internal class DriveSession(
         steerCamera(plan.camera)
 
         val speed = r?.speed
-        if (parked.update(now, speed, sensors.shaking, phone.charging, carGone)) onParked()
-        else if (parked.lastMoved == now) recorder.moved()
+        if (parked.update(now, speed, sensors.shaking, phone.charging, carGone)) {
+            // In a long traffic jam this is the last sign of the app. Who switched the car off needs none.
+            if (!carGone) alerts.hint(settings, now)
+            onParked(carGone)
+        } else if (parked.lastMoved == now) recorder.moved()
 
         remindOfRest(now, speed)
         if (count % (20 * STORAGE_S) == 0L) checkStorage()
@@ -309,6 +315,7 @@ internal class DriveSession(
         if (storageFull) add(Problem.STORAGE_FULL)
         if (!plan.camera) add(Problem.TOO_HOT)
         if (cameraOpen) camera.problem?.let(::add)
+        if (settings.sound && settings.volume > 0f && alerts.muted) add(Problem.SOUND_OFF)
     }
 
     private fun saveSoon(r: Reading?) {
@@ -348,6 +355,8 @@ internal class DriveSession(
         gps.stop()
         phone.stop()
         video.close()
+        // The hint that the drive ends is still playing.
+        if (parked) delay(ToneMaker.millis(Tone.NOTE).toLong())
         alerts.close()
         return withContext(Dispatchers.IO) {
             engine.stopTrip()

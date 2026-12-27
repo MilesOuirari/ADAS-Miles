@@ -31,7 +31,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.adasmiles.contracts.CarProfile
-import com.adasmiles.contracts.Energy
 import com.adasmiles.contracts.ProFeature
 import com.adasmiles.contracts.TripPurpose
 import com.adasmiles.ui.R
@@ -59,14 +58,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
-data class TripsUi(val loaded: Boolean = false, val any: Boolean = false, val months: List<TripMonth> = emptyList(), val cars: List<CarProfile> = emptyList(), val filter: TripFilter = TripFilter(), val practice: Boolean = false)
+data class TripsUi(val loaded: Boolean = false, val any: Boolean = false, val months: List<TripMonth> = emptyList(), val cars: List<CarProfile> = emptyList(), val removed: List<CarProfile> = emptyList(), val filter: TripFilter = TripFilter(), val practice: Boolean = false)
 
 class TripsViewModel(deps: UiDeps, private val saved: SavedStateHandle) : ViewModel() {
     val ui: StateFlow<TripsUi> = combine(
-        deps.trips.trips, deps.cars.cars, saved.getStateFlow("purpose", ""), saved.getStateFlow("car", 0L),
-    ) { trips, cars, purpose, car ->
+        deps.trips.trips, deps.cars.cars, deps.cars.removed, saved.getStateFlow("purpose", ""), saved.getStateFlow("car", 0L),
+    ) { trips, cars, removed, purpose, car ->
         val filter = TripFilter(TripPurpose.entries.find { it.name == purpose }, car.takeIf { id -> cars.any { it.id == id } })
-        TripsUi(true, trips.isNotEmpty(), monthsOf(trips, filter), cars, filter, trips.any { it.purpose == TripPurpose.PRACTICE })
+        TripsUi(true, trips.isNotEmpty(), monthsOf(trips, filter), cars, removed, filter, trips.any { it.purpose == TripPurpose.PRACTICE })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TripsUi())
 
     fun show(purpose: TripPurpose?) { saved["purpose"] = purpose?.name ?: "" }
@@ -125,8 +124,7 @@ private fun TripList(ui: TripsUi, model: TripsViewModel, costs: Boolean, chosen:
                     Text(f.month(m.month), Modifier.semantics { heading() }, style = Type.heading)
                     if (m.sum.trips > 0) {
                         val count = pluralStringResource(R.plurals.trips_count, m.sum.trips, m.sum.trips)
-                        // Cars with different units have no common consumption.
-                        val energy = m.trips.mapNotNull { byId[it.carId]?.energy }.distinct().singleOrNull() ?: Energy.PETROL.takeIf { ui.cars.size == 1 }
+                        val energy = energyOf(m.trips, ui.cars + ui.removed)
                         val use = m.sum.per100Km?.takeIf { costs && energy != null }?.let { f.use(it, energy!!).toString() }
                         Facts(count, f.distance(m.sum.metres).toString(), if (costs) f.money(m.sum.cost) else null, use)
                     }

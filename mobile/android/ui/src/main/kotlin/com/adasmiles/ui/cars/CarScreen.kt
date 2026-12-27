@@ -62,8 +62,8 @@ fun CarScreen(deps: UiDeps, go: (String) -> Unit) {
     var deleting by rememberSaveable { mutableLongStateOf(0) }
     Page(carName(car), actions = { IconButton(Icons.pencil, stringResource(R.string.car_edit), { go(Routes.carEdit(car.id)) }) }) {
         if (ui.cars.size > 1) { Choice(ui.cars.map { it.id }, car.id, { id -> ui.cars.find { it.id == id }?.let { carName(it) } ?: "" }, model::choose, scrolls = true); Gap(Space.l) }
-        if (car.id == 0L) {
-            Note(stringResource(R.string.hint_car), icon = Icons.car, action = stringResource(R.string.hint_car_action), onAction = { go(Routes.carEdit(0)) })
+        if (car.isUnknown) {
+            Note(stringResource(R.string.hint_car), icon = Icons.car, action = stringResource(R.string.hint_car_action), onAction = { go(Routes.carEdit(car.id)) })
             Gap(Space.l)
         }
         Hint(listOf(stringResource(car.energy.label), stringResource(R.string.car_power, f.number(car.powerKw)), stringResource(R.string.car_mass, f.number(car.massKg)), car.plate).filter { it.isNotBlank() }.joinToString(", "))

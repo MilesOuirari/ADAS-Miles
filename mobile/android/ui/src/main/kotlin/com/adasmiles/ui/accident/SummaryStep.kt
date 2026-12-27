@@ -14,6 +14,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -43,6 +44,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
+import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ExportButton(model: AccidentViewModel) {
@@ -84,6 +87,7 @@ internal fun Summary(deps: UiDeps, model: AccidentViewModel, report: AccidentRep
     Gap(Space.xl)
     val days = settings.keepReplayDays
     Note(stringResource(R.string.accident_recording) + if (days > 0) " " + pluralStringResource(R.plurals.accident_recording_days, days, days) else "", icon = Icons.route)
+    Videos(deps, report.timeMillis)
     Gap(Space.m)
     Note(stringResource(R.string.accident_tell), icon = Icons.clock)
     Gap(Space.m)
@@ -91,6 +95,26 @@ internal fun Summary(deps: UiDeps, model: AccidentViewModel, report: AccidentRep
 
     if (picking) TimeDialog(report, deps.now(), { millis -> model.edit { copy(timeMillis = millis) }; picking = false }) { picking = false }
 }
+
+/** Videos of incidents around the [time] of the report. They are deleted much earlier than the trip. */
+@Composable
+private fun Videos(deps: UiDeps, time: Long) {
+    val shelf = deps.incidents ?: return
+    val clips by shelf.clips.collectAsStateWithLifecycle(emptyList())
+    val scope = rememberCoroutineScope()
+    val near = clips.filter { abs(it.timeMillis - time) < NEAR_MS }
+    if (near.isEmpty()) return
+    val going = near.filter { !it.kept }
+    Gap(Space.m)
+    if (going.isEmpty()) Note(pluralStringResource(R.plurals.accident_videos_kept, near.size, near.size), icon = Icons.record)
+    else Note(
+        pluralStringResource(R.plurals.accident_videos, going.size, going.size), icon = Icons.record, action = stringResource(R.string.incident_keep_clip),
+        onAction = { scope.launch { for (c in going) shelf.keep(c.id, true) } },
+    )
+}
+
+/** The report may be begun hours later, at home. */
+private const val NEAR_MS = 24 * 3_600_000L
 
 /** First the day, then the time, both as the clocks at the place of the accident show it. */
 @OptIn(ExperimentalMaterial3Api::class)

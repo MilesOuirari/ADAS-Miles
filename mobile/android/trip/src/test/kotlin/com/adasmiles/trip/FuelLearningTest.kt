@@ -107,20 +107,18 @@ class FuelLearningTest {
 
     // Costs
 
-    @Test fun `price of the time`() {
-        val f = listOf(fill(1, 30.0).copy(pricePerUnit = 1.60), fill(2, 30.0).copy(pricePerUnit = 1.90), fill(3, 30.0).copy(pricePerUnit = Double.NaN), fill(3, 30.0).copy(carId = 9, pricePerUnit = 5.0))
-        assertEquals(1.60, Costs.priceAt(start, car, f), 0.0)
-        assertEquals(1.60, Costs.priceAt(start + 15 * day, car, f), 0.0)
-        assertEquals(1.90, Costs.priceAt(start + 90 * day, car, f), 0.0)
-        assertEquals(1.70, Costs.priceAt(start, car, emptyList()), 0.0)
-        assertEquals(30 * 1.90, Costs.ofTrip(trip(3), car, f), 1e-9)
+    /** Else the same month would cost one amount on the page of the car and another one everywhere else. */
+    @Test fun `a month costs what its trips have cost`() {
+        val trips = listOf(20.0, 25.0).mapIndexed { i, cost -> trip(0).let { it.copy(id = i.toLong(), totals = it.totals.copy(cost = cost)) } }
+        val month = Costs.perMonth(car, trips, listOf(fill(1, 40.0)), ZoneId.of("Europe/Berlin")).single { it.trips > 0 }
+        assertEquals(45.0, month.cost, 1e-9)
     }
 
     @Test fun `months by local time`() {
         val berlin = ZoneId.of("Europe/Berlin")
         val lateJanuary = Instant.parse("2026-01-31T22:30:00Z").toEpochMilli()   // 23:30 in Berlin
         val february = Instant.parse("2026-01-31T23:30:00Z").toEpochMilli()      // 00:30 in Berlin
-        val trips = listOf(lateJanuary, february, february).map { trip(0).copy(startMillis = it, endMillis = it + 1000) } + trip(0).copy(demo = true)
+        val trips = listOf(lateJanuary, february, february).map { trip(0).copy(startMillis = it, endMillis = it + 1000, totals = trip(0).totals.copy(cost = 30 * 1.50)) } + trip(0).copy(demo = true)
         val months = Costs.perMonth(car, trips, listOf(FillUp(1, 1, february, 40.0, 1.50, true, null)), berlin)
         assertEquals(listOf(YearMonth.of(2026, 2), YearMonth.of(2026, 1)), months.map { it.month })
         assertEquals(listOf(2, 1), months.map { it.trips })

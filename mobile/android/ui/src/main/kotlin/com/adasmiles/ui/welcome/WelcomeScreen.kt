@@ -106,14 +106,6 @@ fun WelcomeScreen(deps: UiDeps, night: Boolean) {
     }
 }
 
-private val Step.permission
-    get() = when (this) {
-        Step.CAMERA -> AppPermission.CAMERA
-        Step.LOCATION -> AppPermission.LOCATION
-        Step.NOTIFICATIONS -> AppPermission.NOTIFICATIONS
-        else -> null
-    }
-
 @Composable
 private fun StepBody(model: WelcomeViewModel, step: Step, modifier: Modifier) {
     val scroll = rememberScrollState()

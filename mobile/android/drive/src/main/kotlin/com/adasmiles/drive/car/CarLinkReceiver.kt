@@ -22,7 +22,7 @@ class CarLinkReceiver : BroadcastReceiver() {
         CarBluetooth.changes.tryEmit(event)
         val notifications = Notifications(context)
         if (event.connected && services.controller.state.value.phase == DrivePhase.IDLE) notifications.showCarConnected(event.name)
-        if (!event.connected) notifications.hideCarConnected()
+        if (!event.connected) notifications.hideOffer()
     }
 
     companion object {

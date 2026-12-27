@@ -11,7 +11,7 @@ import androidx.core.app.NotificationManagerCompat
 
 /** Every notification of the app. */
 internal class Notifications(private val context: Context) {
-    enum class Drive { RUNNING, NO_CAMERA, TOO_HOT, SAVING }
+    enum class Drive { RUNNING, NO_CAMERA, NO_WARNINGS, BLIND, TOO_HOT, SAVING }
 
     private val manager = NotificationManagerCompat.from(context)
     val allowed get() = manager.areNotificationsEnabled()
@@ -32,6 +32,8 @@ internal class Notifications(private val context: Context) {
         val (title, text) = when (what) {
             Drive.RUNNING -> R.string.drive_running to R.string.drive_running_text
             Drive.NO_CAMERA -> R.string.drive_running to R.string.drive_no_camera_text
+            Drive.NO_WARNINGS -> R.string.drive_running to R.string.drive_no_warnings_text
+            Drive.BLIND -> R.string.drive_running to R.string.drive_blind_text
             Drive.TOO_HOT -> R.string.drive_hot to R.string.drive_hot_text
             Drive.SAVING -> R.string.drive_saving to R.string.drive_saving_text
         }
@@ -46,16 +48,22 @@ internal class Notifications(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun update(what: Drive) { if (allowed) manager.notify(DRIVE_ID, drive(what)) }
 
+    fun showCarConnected(name: String?) = offer(
+        if (name.isNullOrBlank()) context.getString(R.string.car_connected) else context.getString(R.string.car_connected_name, name), R.string.car_connected_text, CAR_VISIBLE_MS,
+    )
+
+    /** Nobody ended the drive: in a long traffic jam the driver has to know that the warnings are off. */
+    fun showEnded() = offer(context.getString(R.string.drive_ended), R.string.drive_ended_text, ENDED_VISIBLE_MS)
+
+    /** Something that starts a drive with a tap. */
     @SuppressLint("MissingPermission")
-    fun showCarConnected(name: String?) {
-        if (!allowed) return
-        val title = if (name.isNullOrBlank()) context.getString(R.string.car_connected) else context.getString(R.string.car_connected_name, name)
-        manager.notify(CAR_ID, base(CAR, 0, context.getString(R.string.car_connected_text)).setContentTitle(title)
+    private fun offer(title: String, text: Int, visibleMs: Long) {
+        if (allowed) manager.notify(OFFER_ID, base(CAR, 0, context.getString(text)).setContentTitle(title)
             .setContentIntent(open(START_REQUEST, startDrive = true)).setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH).setTimeoutAfter(CAR_VISIBLE_MS).build())
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setTimeoutAfter(visibleMs).build())
     }
 
-    fun hideCarConnected() = manager.cancel(CAR_ID)
+    fun hideOffer() = manager.cancel(OFFER_ID)
 
     @SuppressLint("MissingPermission")
     fun showIncidentSaved() {
@@ -79,7 +87,7 @@ internal class Notifications(private val context: Context) {
 
     companion object {
         const val DRIVE_ID = 1
-        private const val CAR_ID = 2
+        const val OFFER_ID = 2
         private const val INCIDENT_ID = 3
         private const val DRIVE = "drive"
         private const val CAR = "car"
@@ -87,6 +95,7 @@ internal class Notifications(private val context: Context) {
         private const val START_REQUEST = 2
         private const val STOP_REQUEST = 3
         private const val CAR_VISIBLE_MS = 10 * 60_000L
+        private const val ENDED_VISIBLE_MS = 2 * 3600_000L
         private const val EXTRA_START = "com.adasmiles.drive.START"
 
         /** True once if the driver tapped "start the drive"; a recreated screen must not start again. */

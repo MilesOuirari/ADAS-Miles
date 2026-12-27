@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.adasmiles.contracts.BusinessDetails
 import com.adasmiles.contracts.CarProfile
+import com.adasmiles.contracts.Energy
 import com.adasmiles.contracts.ExportFormat
 import com.adasmiles.contracts.FillUp
 import com.adasmiles.contracts.TripPoint
@@ -17,6 +18,7 @@ import com.adasmiles.trip.Logbook
 import com.adasmiles.trip.facts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -179,6 +181,22 @@ class TripStoreTest {
         assertEquals(setOf(id, other), db.logbook().all().map { it.tripId }.toSet())
     }
 
+    @Test fun `the logbook shows every line it will export, in its latest version`() = runBlocking {
+        val golf = db.cars().put(CarProfile(name = "Golf", plate = "M-AB 1").toRow(0))
+        val id = drive(trip(car = golf))
+        val other = drive(trip(km = 7.0, car = golf))
+        store.edit(id, TripPurpose.BUSINESS, BusinessDetails("Augsburg", "Beratung", "Firma Beispiel"), "")
+        store.delete(id)
+        db.cars().delete(golf)
+        val lines = store.logbook.first()
+        assertEquals(listOf(id, other), lines.map { it.trip.id })
+        assertEquals(listOf("Golf" to "M-AB 1"), lines.map { it.car.name to it.car.plate }.distinct())
+        val t = lines.first().trip
+        assertEquals(listOf(golf, TripPurpose.BUSINESS, "Augsburg", answer, 12_000.0), listOf(t.carId, t.purpose, t.business.destination, t.endPlace, t.totals.distanceM))
+        store.deleteAll()
+        assertEquals(0, store.logbook.first().size)
+    }
+
     @Test fun `delete all leaves nothing behind and the logbook stays protected`() = runBlocking {
         drive(); drive()
         store.exportLogbook(1, 0, now, ExportFormat.CSV)
@@ -309,6 +327,43 @@ class TripStoreTest {
         cars.active.first { it.id == a.id }
         assertEquals(a.id, cars.forTrip().id)
         assertEquals(1, cars.cars.first().size)
+    }
+
+    @Test fun `right after the start of the app the car of the driver is known already`() = runBlocking {
+        val golf = cars().save(CarProfile(name = "Golf", plate = "M-AB 1"))
+        // A scope that never runs anything: the database has not answered yet.
+        val early = CarStore(db.cars(), db.trips(), CoroutineScope(Job().apply { cancel() }), "My car") { now }
+        assertEquals(0L, early.active.value.id)
+        assertEquals("for the report of an accident", "M-AB 1", early.chosen().plate)
+        assertEquals(golf, early.forTrip().id)
+        assertEquals("no second car", 1, early.cars.first().size)
+    }
+
+    @Test fun `a deleted car is gone for the driver but still known to its trips`() = runBlocking {
+        val cars = cars()
+        val zoe = cars.save(CarProfile(name = "Zoe", energy = Energy.ELECTRIC))
+        val golf = cars.save(CarProfile(name = "Golf"))
+        val unused = cars.save(CarProfile(name = "Unused"))
+        cars.choose(zoe)
+        drive(trip(car = zoe))
+        cars.delete(zoe)
+        cars.delete(unused)
+        assertEquals(listOf("Golf"), cars.cars.first().map { it.name })
+        cars.active.first { it.id == golf }
+        assertEquals(golf, cars.forTrip().id)
+        assertEquals(listOf(Energy.ELECTRIC), cars.removed.first().map { it.energy })
+        store.deleteAll()
+        assertEquals("nobody needs it any more", 0, cars.removed.first().size)
+    }
+
+    @Test fun `without a car of his own the driver starts again with the unknown one`() = runBlocking {
+        val cars = cars()
+        val a = cars.save(CarProfile(name = "A"))
+        drive(trip(car = a))
+        cars.active.first { it.id == a }
+        cars.delete(a)
+        cars.active.first { it.id == 0L }
+        assertEquals("My car", cars.forTrip().name)
     }
 
     @Test fun `choosing works even if the clock was set back`() = runBlocking {

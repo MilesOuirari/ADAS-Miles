@@ -28,6 +28,11 @@ class DriveRulesTest {
         assertNull(ends(3600) { if (it % 240 < 5) 3f else 0.2f })
     }
 
+    @Test fun `rolling along at walking speed in a jam is driving`() {
+        assertNull(ends(3600, shaking = 0.4f) { 1.5f })
+        assertEquals("GPS wanders a little while the car stands", 300, ends(1000, shaking = 0.02f) { 0.7f })
+    }
+
     @Test fun `charging makes the wait longer but not endless`() {
         assertNull(ends(3500, charging = true) { 0f })
         assertEquals(3600, ends(4000, charging = true) { 0f })
@@ -73,6 +78,13 @@ class DriveRulesTest {
         assertEquals("too far apart", 0, incidents(Triple(10.0, 0f, critical), Triple(14.0, -6f, none)))
         assertEquals("again after half a minute", 2, incidents(Triple(10.0, -6f, critical), Triple(20.0, -6f, critical), Triple(41.0, -6f, critical)))
         assertEquals("caution is not enough", 0, incidents(Triple(10.0, -6f, AlertLevel.CAUTION)))
+    }
+
+    @Test fun `very hard braking is an incident without any warning`() {
+        fun braking(a: Float, seconds: Double) = incidents(*Array((seconds * 10).toInt()) { Triple(10 + it * 0.1, a, AlertLevel.NONE) })
+        assertEquals("once, however long it lasts", 1, braking(-7f, 2.0))
+        assertEquals("a pothole", 0, braking(-9f, 0.2))
+        assertEquals("firm, but not an emergency", 0, braking(-5.5f, 2.0))
     }
 
     @Test fun `service types follow the permissions and the Android version`() {

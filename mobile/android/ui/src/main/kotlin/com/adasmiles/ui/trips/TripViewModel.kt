@@ -13,6 +13,7 @@ import com.adasmiles.contracts.TripRecord
 import com.adasmiles.trip.Coach
 import com.adasmiles.ui.UiDeps
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,9 +37,10 @@ class TripViewModel(private val deps: UiDeps, private val saved: SavedStateHandl
 
     private val record = deps.trips.trip(id).distinctUntilChanged()
 
-    val state: StateFlow<State> = combine(record, deps.cars.cars, deps.trips.trips) { t, cars, all ->
+    val state: StateFlow<State> = combine(record, deps.cars.cars, deps.cars.removed, deps.trips.trips) { t, cars, removed, all ->
         if (t == null) return@combine State.Gone
-        val car = cars.find { it.id == t.carId } ?: deps.cars.active.value
+        // Its unit counts, also if the car was deleted since.
+        val car = (cars + removed).find { it.id == t.carId } ?: deps.cars.active.value
         State.Ready(TripUi(t, car, if (t.demo) null else Coach.score(t.totals), if (t.demo) emptyList() else Coach.tips(t, car, all)))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State.Loading)
 
@@ -83,10 +85,14 @@ class TripViewModel(private val deps: UiDeps, private val saved: SavedStateHandl
     fun save() {
         val d = draft.value ?: return
         viewModelScope.launch {
-            deps.trips.edit(id, d.purpose, d.business, d.note)
+            // The page may be closing.
+            withContext(NonCancellable) { deps.trips.edit(id, d.purpose, d.business, d.note) }
             saved["draft"] = null
         }
     }
+
+    /** On the way out of the page. */
+    fun saveChanges() { if (saved.get<ArrayList<String>>("draft") != null) save() }
 
     fun delete(then: () -> Unit) { viewModelScope.launch { deps.trips.delete(id); then() } }
 

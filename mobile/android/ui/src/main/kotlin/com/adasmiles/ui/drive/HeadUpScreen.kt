@@ -59,7 +59,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.adasmiles.contracts.AlertKind
-import com.adasmiles.contracts.Sight
 import com.adasmiles.ui.R
 import com.adasmiles.ui.design.Button
 import com.adasmiles.ui.design.Gap
@@ -87,8 +86,7 @@ import kotlinx.coroutines.delay
 fun HeadUpScreen(ui: DriveUi, flipped: Boolean, onExit: () -> Unit, watching: Boolean = false) = Glass(flipped, onExit) { wide, u ->
     val closing = (ui.message as? Message.Critical)?.kind ?: (ui.message as? Message.Caution)?.kind?.takeIf { it == AlertKind.CLOSING_IN || it == AlertKind.PERSON_AHEAD }
     if (closing != null) Closing(closing, u) else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy((22 * u).dp)) {
-        val blind = (ui.message as? Message.PoorSight)?.sight == Sight.BLIND
-        val sign = ui.sign?.takeUnless { blind && !watching }
+        val sign = ui.sign?.takeUnless { ui.blind && !watching }
         val spoken = if (ui.speed == null) stringResource(R.string.speed_unknown) else stringResource(R.string.speed_spoken, ui.speed, format.speedUnit)
         val size = ((if (wide) 270 else 180) * u).sp
         val digits = @Composable { Text(ui.speed?.toString() ?: "–", Modifier.semantics { contentDescription = spoken }.digitBox(size), style = Type.digits(size), color = Color.White, maxLines = 1, softWrap = false) }
@@ -143,10 +141,9 @@ private fun TimeGap(gap: GapUi, u: Float) {
     }
 }
 
-/** What only explains why warnings may be missing stays calm; what wants something from the driver is yellow. */
 @Composable
 private fun GlassHint(m: Message, wide: Boolean, u: Float) {
-    val calm = m is Message.Info || m is Message.Learning || (m is Message.PoorSight && m.sight != Sight.BLIND)
+    val calm = m.calm
     val color = if (calm) GLASS_LIGHT else Miles.colors.caution
     val icon = @Composable { Icon(m.words.icon, null, Modifier.size(((if (calm) 40 else 56) * u).dp), tint = color) }
     val text = @Composable { Text(stringResource(m.words.title), style = Type.drive(((if (calm) 28 else 38) * u).coerceAtLeast(if (calm) 22f else 26f).sp), color = color, textAlign = TextAlign.Center) }

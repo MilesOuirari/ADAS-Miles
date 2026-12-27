@@ -6,10 +6,12 @@ import androidx.room.withTransaction
 import com.adasmiles.contracts.BusinessDetails
 import com.adasmiles.contracts.CarProfile
 import com.adasmiles.contracts.ExportFormat
+import com.adasmiles.contracts.LogbookTrip
 import com.adasmiles.contracts.TripPoint
 import com.adasmiles.contracts.TripPurpose
 import com.adasmiles.contracts.TripRecord
 import com.adasmiles.contracts.TripRepository
+import com.adasmiles.contracts.TripTotals
 import com.adasmiles.drive.R
 import com.adasmiles.trip.Logbook
 import com.adasmiles.trip.facts
@@ -37,7 +39,7 @@ internal class TripStore(
     private val clock: () -> Long = System::currentTimeMillis,
 ) : TripRepository {
     private val dao = db.trips()
-    private val logbook = db.logbook()
+    private val book = db.logbook()
     /** One export at a time: two with the same name would write into one file. */
     private val exporting = Mutex()
     /** A drive may begin while the start of the app still tidies up. */
@@ -45,6 +47,7 @@ internal class TripStore(
     @Volatile private var current: Long? = null
 
     override val trips: Flow<List<TripRecord>> = dao.all().map { list -> list.map(::record) }.flowOn(Dispatchers.IO)
+    override val logbook: Flow<List<LogbookTrip>> = book.latest().map { rows -> rows.mapNotNull { it.trip() } }.flowOn(Dispatchers.IO)
     override fun trip(id: Long): Flow<TripRecord?> = dao.watch(id).map { it?.let(::record) }.flowOn(Dispatchers.IO)
     override suspend fun points(id: Long): List<TripPoint> = Points.read(dao.points(id))
 
@@ -114,12 +117,12 @@ internal class TripStore(
     private suspend fun writeLogbook(id: Long) = db.withTransaction {
         val row = dao.get(id) ?: return@withTransaction
         if (row.demo || row.open) return@withTransaction
-        val before = logbook.latest(id)
+        val before = book.latest(id)
         // Name and plate stay as they were: the car may have been renamed or deleted since.
         val car = before?.car() ?: db.cars().get(row.carId)?.toProfile() ?: CarProfile(id = row.carId)
-        val e = Logbook.append(logbook.last()?.toEntry(), row.toRecord(), car, clock())
+        val e = Logbook.append(book.last()?.toEntry(), row.toRecord(), car, clock())
         if (e.content == before?.content) return@withTransaction
-        logbook.add(LogbookRow(e.sequence, e.tripId, row.carId, row.startMillis, e.writtenMillis, e.content, e.previousHash, e.hash))
+        book.add(LogbookRow(e.sequence, e.tripId, row.carId, row.startMillis, e.writtenMillis, e.content, e.previousHash, e.hash))
     }
 
     /**
@@ -171,22 +174,23 @@ internal class TripStore(
             Guard.on(sql)
             dao.deleteAll()
             dao.deleteAllPoints()
+            db.cars().forgetRemoved()
         }
         withContext(Dispatchers.IO) {
             files.deleteAll()
-            SharedFiles.folder(context).listFiles()?.forEach { it.delete() }
+            SharedFiles.clear(context)
         }
     }
 
     private suspend fun remove(id: Long, file: String?) {
-        db.withTransaction { dao.delete(id); dao.deletePoints(id) }
+        db.withTransaction { dao.delete(id); dao.deletePoints(id); db.cars().forgetRemoved() }
         withContext(Dispatchers.IO) { files.delete(file) }
     }
 
     // Files for other apps
 
     override suspend fun exportLogbook(carId: Long, fromMillis: Long, toMillis: Long, format: ExportFormat): String? = export {
-        val all = logbook.all()
+        val all = book.all()
         val damaged = Logbook.firstDamaged(all.map { it.toEntry() })
         val rows = all.filter { it.carId == carId && it.startMillis in fromMillis..toMillis }
         val zone = ZoneId.systemDefault()
@@ -222,6 +226,17 @@ internal class TripStore(
     }
 
     private fun LogbookRow.car() = toEntry().facts?.let { CarProfile(id = carId, name = it.carName, plate = it.plate) }
+
+    /** Null if the entry is damaged. */
+    private fun LogbookRow.trip() = toEntry().facts?.let {
+        LogbookTrip(
+            TripRecord(
+                tripId, carId, startMillis, it.end.toInstant().toEpochMilli(), it.start.offset.id, TripTotals(distanceM = it.distanceKm * 1000), startPlace = it.startPlace, endPlace = it.endPlace,
+                odometerStartKm = it.odometerStartKm, odometerEndKm = it.odometerEndKm, purpose = it.purpose, business = it.business, note = it.note,
+            ),
+            CarProfile(id = carId, name = it.carName, plate = it.plate),
+        )
+    }
 
     companion object {
         /** Shorter ones are started by mistake or move the car within the yard. */

@@ -52,7 +52,7 @@ fun DriveHost(deps: UiDeps, night: Boolean, small: Boolean, destination: String?
     }
     if (small) { SmallScreen(ui, picture); return }
 
-    val model = milesModel { DriveViewModel(deps, it) }
+    val model = milesModel { DriveViewModel(deps) }
     val panel by model.panel.collectAsStateWithLifecycle()
     val refused by model.refused.collectAsStateWithLifecycle()
     LaunchedEffect(destination, state.phase) {

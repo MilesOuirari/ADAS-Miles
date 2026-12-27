@@ -17,7 +17,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
@@ -26,7 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.adasmiles.ui.Covered
 import com.adasmiles.ui.design.Miles
 
-/** The small window above another app, for example above the map: speed, limit, 3D view, and the colour of an alert. */
+/** The small window above another app, for example above the map: speed, limit, 3D view, and as a sign what else there is to say. */
 @Composable
 fun SmallScreen(ui: DriveUi, picture: @Composable (Covered, Modifier) -> Unit) =
     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
@@ -40,20 +39,15 @@ fun SmallScreen(ui: DriveUi, picture: @Composable (Covered, Modifier) -> Unit) =
                 Speed(ui, (58 * u).sp)
                 if (ui.sign != null) Sign(ui.sign, (46 * u).dp)
             }
-            val alert: Pair<Color, Color>? = when (ui.message) {
-                is Message.Critical -> p.alarmGlow to p.onAlarm
-                is Message.Caution -> p.caution to p.onCaution
-                is Message.Trouble -> Color.Transparent to p.onCaution
-                else -> null
-            }
-            if (alert != null) {
-                val strong = ui.message is Message.Critical
-                val w = ui.message!!.words
-                if (alert.first != Color.Transparent) Box(Modifier.fillMaxSize().border(((if (strong) 11 else 7) * u).dp, alert.first))
+            val m = ui.message
+            if (m != null) {
+                val strong = m is Message.Critical
+                val (ground, ink) = if (strong) p.alarm to p.onAlarm else if (m.calm) p.panel to p.ink else p.caution to p.onCaution
+                if (strong || m is Message.Caution) Box(Modifier.fillMaxSize().border(((if (strong) 11 else 7) * u).dp, if (strong) p.alarmGlow else p.caution))
                 Box(
-                    Modifier.align(Alignment.BottomStart).padding((14 * u).dp).size(((if (strong) 60 else 42) * u).dp)
-                        .background(if (strong) p.alarm else p.caution, CircleShape), contentAlignment = Alignment.Center,
-                ) { Icon(w.icon, stringResource(w.title), Modifier.size(((if (strong) 46 else 32) * u).dp), tint = alert.second) }
+                    Modifier.align(Alignment.BottomStart).padding((14 * u).dp).size(((if (strong) 60 else 42) * u).dp).background(ground, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(m.words.icon, stringResource(m.words.title), Modifier.size(((if (strong) 46 else 32) * u).dp), tint = ink) }
             }
         }
     }

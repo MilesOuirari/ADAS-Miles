@@ -135,6 +135,12 @@ class RulesTest {
         assertEquals(3, homeHints(Problem.entries.toSet(), CarProfile(), trial, 4, true).size)
         assertEquals(emptyList<HomeHint>(), homeHints(emptySet(), Samples.golf, ProStatus(ProKind.TRIAL, 11), openTrips = 4, usesLogbook = false))
         assertEquals(listOf(HomeHint.TRIAL_ENDS), homeHints(emptySet(), Samples.golf, trial, 0, false))
+        // The car that a drive has made by itself, also after it was used and refuelled.
+        val unknown = CarProfile(id = 3, name = "Mein Auto", odometerKm = 120.0, pricePerUnit = 1.69, learnedFactor = 1.1)
+        fun asked(car: CarProfile) = HomeHint.SET_UP_CAR in homeHints(emptySet(), car, ProStatus(ProKind.FREE), 0, false)
+        assertTrue(asked(unknown))
+        assertFalse(asked(unknown.copy(massKg = 1290.0)))
+        assertFalse(asked(unknown.copy(plate = "K-AM 1420")))
         assertEquals("the free version is not a problem", emptyList<HomeHint>(), homeHints(emptySet(), Samples.golf, ProStatus(ProKind.FREE), 0, false))
     }
 

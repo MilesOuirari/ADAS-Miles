@@ -91,7 +91,7 @@ class DriveServices private constructor(app: Application) {
     ) { SystemClock.elapsedRealtimeNanos() * 1e-9 }
 
     private val accidentStore = AccidentStore(
-        app, File(app.noBackupFilesDir, "accidents"), scope, { carStore.active.value }, PhonePosition(app) { control.state.value.reading },
+        app, File(app.noBackupFilesDir, "accidents"), scope, carStore::chosen, PhonePosition(app) { control.state.value.reading },
         places, { settingsStore.settings.value.savePlaces },
     )
 

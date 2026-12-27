@@ -1,5 +1,6 @@
 package com.adasmiles.ui.trips
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.adasmiles.contracts.DriveScore
 import com.adasmiles.contracts.ProFeature
@@ -69,6 +73,9 @@ fun TripScreen(deps: UiDeps, id: Long, go: (String) -> Unit, back: (() -> Unit)?
     var deleting by rememberSaveable { mutableStateOf(false) }
     var sharing by rememberSaveable { mutableStateOf(false) }
     val failed by model.failed.collectAsStateWithLifecycle()
+    // Whoever goes back has finished. If the app ends instead, what was typed waits in the saved state.
+    val app = LocalActivity.current as? LifecycleOwner
+    DisposableEffect(model) { onDispose { if (app?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true) model.saveChanges() } }
 
     val ui = when (val s = state) {
         TripViewModel.State.Loading -> { Page("", back) {}; return }
@@ -109,7 +116,7 @@ fun TripScreen(deps: UiDeps, id: Long, go: (String) -> Unit, back: (() -> Unit)?
         if (missing.isNotEmpty()) { Gap(Space.xl); Locked(*missing.toTypedArray()) { go(Routes.PRO) } }
     }
     if (deleting) Confirm(
-        stringResource(R.string.trip_delete_title), stringResource(R.string.trip_delete_text), stringResource(R.string.delete),
+        stringResource(R.string.trip_delete_title), listOfNotNull(R.string.trip_delete_text, R.string.trip_delete_logbook.takeIf { !trip.demo }).map { stringResource(it) }.joinToString(" "), stringResource(R.string.delete),
         { deleting = false; model.delete { back?.invoke() } }, { deleting = false },
     )
     if (sharing) ShareDialog({ sharing = false; model.share(it) }, { sharing = false })

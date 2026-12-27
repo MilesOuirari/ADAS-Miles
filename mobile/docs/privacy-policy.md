@@ -14,11 +14,11 @@ deines Verhaltens. Deine Fahrten bleiben auf deinem Telefon.
 | Kamerabilder | Fahrzeuge, Personen, Fahrspuren und Verkehrszeichen erkennen | Nur im Arbeitsspeicher; jedes Bild wird sofort überschrieben. Gesichter und Kennzeichen werden nicht erkannt |
 | Standort, Bewegungssensoren, Luftdruck | Geschwindigkeit, Strecke, Verbrauch, Warnungen | Auf dem Telefon, bis du die Fahrt löschst |
 | Aufzeichnung einer Fahrt | 3D-Wiedergabe: einfache Formen, Geschwindigkeit, Strecke; keine Bilder | Auf dem Telefon; du wählst, wie lange. Ohne „Orte speichern“ enthält sie keine Orte |
-| Adressen von Start und Ziel | Fahrtenbuch | Android fragt dafür seinen Adressdienst, meist von Google, und übermittelt diese zwei Punkte. Abschaltbar unter „Orte speichern“ |
+| Adressen von Start und Ziel | Fahrtenbuch | Android fragt dafür seinen Adressdienst, meist von Google, und übermittelt diese zwei Punkte. Abschaltbar unter „Orte speichern“. Die Zeile im Fahrtenbuch bleibt, wenn du eine einzelne Fahrt löschst; „Alle Fahrten löschen“ entfernt auch sie |
 | Namen gekoppelter Bluetooth-Geräte | Erinnerung im Auto und Verbindung mit einem zweiten Handy, nur wenn du sie nutzt | Gespeichert wird nur die Kennung des gewählten Geräts |
 | Geschwindigkeit, Limit, Warnungen, Abstand und Sicht der Kamera | Head-up-Display auf einem zweiten Handy, nur wenn du es einschaltest | Während der Fahrt per Bluetooth direkt an ein Handy, das du gekoppelt hast; dort nur angezeigt, nicht gespeichert. Standort und Strecke gehören nicht dazu |
 | Vorfallvideo | Beweis nach einem Vorfall, nur wenn du es einschaltest | Die letzten Sekunden im Arbeitsspeicher; gespeichert wird nur nach einem Vorfall, gelöscht nach 14 Tagen, wenn du es nicht behältst |
-| Unfallbericht: Zeit, Ort, deine Angaben, Namen und Daten anderer Beteiligter und Zeugen, Fotos | Hilfe nach einem Unfall, nur wenn du sie startest | Auf dem Telefon, bis du den Bericht löschst; weder in einer Sicherung noch beim Umzug auf ein neues Telefon. Mit „Orte speichern“ fragt Android seinen Adressdienst nach der Adresse der Unfallstelle. Fotos macht die Kamera-App deines Telefons |
+| Unfallbericht: Zeit, Ort, deine Angaben, Namen und Daten anderer Beteiligter und Zeugen, Fotos | Hilfe nach einem Unfall, nur wenn du sie startest | Auf dem Telefon, bis du den Bericht löschst, Kopien beim Empfänger, wenn du sie teilst; weder in einer Sicherung noch beim Umzug auf ein neues Telefon. Mit „Orte speichern“ fragt Android seinen Adressdienst nach der Adresse der Unfallstelle. Fotos macht die Kamera-App deines Telefons |
 
 **Käufe** laufen über Google Play. Wir erfahren weder Namen noch Zahlungsdaten. Es gilt die Datenschutzerklärung von Google.
 
@@ -42,11 +42,11 @@ Weil alle Daten nur auf deinem Telefon liegen, kannst du sie dort selbst ansehen
 | Camera pictures | To recognise vehicles, people, lanes and signs | Only in memory; every picture is overwritten at once. Faces and number plates are not recognised |
 | Location, motion sensors, air pressure | Speed, route, consumption, warnings | On the phone until you delete the trip |
 | Recording of a trip | 3D replay: simple shapes, speed, route; no pictures | On the phone; you choose how long. Without "Save places" it contains no places |
-| Addresses of start and destination | Logbook | Android asks its address service for them, usually from Google, and sends these two points. Can be switched off under "Save places" |
+| Addresses of start and destination | Logbook | Android asks its address service for them, usually from Google, and sends these two points. Can be switched off under "Save places". The line in the logbook stays when you delete a single trip; "Delete all trips" removes it too |
 | Names of paired Bluetooth devices | Reminder in the car and link to a second phone, only if you use them | Only the identifier of the chosen device is stored |
 | Speed, limit, warnings, distance and what the camera can see | Head-up display on a second phone, only if you switch it on | During the drive, by Bluetooth, directly to a phone you have paired; shown there and not stored. Location and route are not included |
 | Incident video | Evidence after an incident, only if you switch it on | The last seconds in memory; saved only after an incident, deleted after 14 days unless you keep it |
-| Accident report: time, place, your details, names and details of others involved and of witnesses, photos | Help after an accident, only if you start it | On the phone until you delete the report; neither in a backup nor moved to a new phone. With "Save places" Android asks its address service for the address of the accident. Photos are taken by the camera app of your phone |
+| Accident report: time, place, your details, names and details of others involved and of witnesses, photos | Help after an accident, only if you start it | On the phone until you delete the report, copies with the receiver if you share them; neither in a backup nor moved to a new phone. With "Save places" Android asks its address service for the address of the accident. Photos are taken by the camera app of your phone |
 
 **Purchases** run through Google Play. We learn neither your name nor your payment data. Google's privacy policy applies.
 

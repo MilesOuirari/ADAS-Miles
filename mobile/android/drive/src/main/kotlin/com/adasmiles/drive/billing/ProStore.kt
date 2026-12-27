@@ -54,6 +54,9 @@ internal class ProStore(
     override suspend fun buy(activity: Any, offer: ProOffer): PurchaseResult {
         val a = activity as? Activity ?: return PurchaseResult.FAILED
         val owned = store.owned() ?: return PurchaseResult.UNAVAILABLE
+        // Only now, because the store does not sell it twice. Doing it as soon as the clock says so would cost a paid
+        // pass whenever the clock is wrong for a moment.
+        if (offer == ProOffer.HOLIDAY_PASS) for (o in owned) if (o.product == Product.HOLIDAY_PASS && o.paid && o.end <= clock()) store.useUp(o.token)
         val running = if (offer == ProOffer.HOLIDAY_PASS) null else owned.firstOrNull { it.product == Product.PRO && it.paid }?.token
         val result = store.buy(a, offer, running)
         if (result == PurchaseResult.DONE || result == PurchaseResult.PENDING) {
@@ -63,6 +66,9 @@ internal class ProStore(
         }
         return result
     }
+
+    /** Of a holiday pass. */
+    private val Owned.end get() = boughtMillis + PASS_DAYS * DAY_MS
 
     private suspend fun has(offer: ProOffer) = memory.data.first().let {
         if (offer == ProOffer.HOLIDAY_PASS) (it[passUntil] ?: 0) > clock() else it[subscribed] == true
@@ -74,12 +80,8 @@ internal class ProStore(
         val now = clock()
         var until = 0L
         for (o in owned.filter { it.paid }) {
-            if (o.product == Product.HOLIDAY_PASS) {
-                val end = o.boughtMillis + PASS_DAYS * DAY_MS
-                if (end <= now) { store.useUp(o.token); continue }
-                until = maxOf(until, end)
-            }
             if (!o.confirmed) store.confirm(o.token)
+            if (o.product == Product.HOLIDAY_PASS && o.end > now) until = maxOf(until, o.end)
         }
         remember {
             it[subscribed] = owned.any { o -> o.product == Product.PRO && o.paid }

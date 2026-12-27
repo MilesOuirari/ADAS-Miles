@@ -18,6 +18,14 @@ const val TERMS_VERSION = 1
 
 enum class Step { SEES, LIMITS, PRIVATE, SAFETY, CAMERA, LOCATION, NOTIFICATIONS, CAR, MEASURE, READY }
 
+internal val Step.permission
+    get() = when (this) {
+        Step.CAMERA -> AppPermission.CAMERA
+        Step.LOCATION -> AppPermission.LOCATION
+        Step.NOTIFICATIONS -> AppPermission.NOTIFICATIONS
+        else -> null
+    }
+
 /** Steps of the first start. Those that are done already are left out, for example permissions that are granted. */
 fun stepsFor(newcomer: Boolean, accepted: Boolean, grants: Map<AppPermission, Grant>): List<Step> = Step.entries.filter {
     when (it) {
@@ -56,8 +64,8 @@ class WelcomeViewModel(private val deps: UiDeps, private val saved: SavedStateHa
 
     /** False on the first page: then the system may leave the app. */
     fun back(): Boolean {
-        if (index.value == 0) return false
-        saved["index"] = index.value - 1
+        // A permission that was allowed meanwhile has nothing to ask any more and would only lead forward again.
+        saved["index"] = (index.value - 1 downTo 0).firstOrNull { i -> steps[i].permission.let { it == null || deps.system.grants.value[it] != Grant.GRANTED } } ?: return false
         return true
     }
 

@@ -33,6 +33,9 @@ sealed interface Message {
     data class Learning(val progress: Float) : Message
 }
 
+/** What only explains why warnings may be missing stays calm; what wants something from the driver is yellow. */
+val Message.calm get() = this is Message.Info || this is Message.Learning || (this is Message.PoorSight && sight != Sight.BLIND)
+
 /** Limit as on the road sign. */
 @Immutable
 data class SignUi(/** null = end of a limit: the general rules apply. */ val kmh: Int?, val wetOnly: Boolean, val warn: Boolean)
@@ -50,6 +53,8 @@ data class DriveUi(
     /** Slow enough to look at the phone and to type. Unknown speed does not count as standing. */
     val standing: Boolean = false,
     val sign: SignUi? = null,
+    /** The camera sees nothing now, also while [message] says something else. */
+    val blind: Boolean = false,
     val gap: GapUi? = null,
     val message: Message? = null,
     val cost: String? = null,
@@ -78,6 +83,7 @@ class DriveUiMaker {
             speed = speed?.let(format::speedNumber),
             standing = standing,
             sign = sign,
+            blind = r?.sight == Sight.BLIND,
             gap = r?.let { gapOf(it, format) },
             message = messageOf(state, tooFastShown = sign?.warn == true),
             cost = if (costs) format.money(state.trip.cost) else null,
@@ -115,9 +121,9 @@ class DriveUiMaker {
             return GapUi(format.gap(metres.toDouble()), time?.let { format.seconds(it.toDouble()) }, close = time != null && time < CLOSE)
         }
 
-        /** Without these the camera sees nothing, or nothing is recorded. The rest can wait until after the drive. */
+        /** Without these the camera sees nothing, nobody hears its warnings, or nothing is recorded. The rest can wait until after the drive. */
         private val TROUBLE = listOf(
-            Problem.NO_CAMERA_PERMISSION, Problem.CAMERA_FAILED, Problem.CAMERA_BUSY, Problem.MODEL_FAILED, Problem.TOO_HOT,
+            Problem.NO_CAMERA_PERMISSION, Problem.CAMERA_FAILED, Problem.CAMERA_BUSY, Problem.MODEL_FAILED, Problem.TOO_HOT, Problem.SOUND_OFF,
             Problem.NO_LOCATION_PERMISSION, Problem.LOCATION_OFF, Problem.NO_GYROSCOPE, Problem.STORAGE_FULL,
         )
 

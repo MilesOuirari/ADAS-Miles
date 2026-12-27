@@ -58,6 +58,7 @@ object Icons {
     val camera = icon("camera", "M4,8.5A1.5,1.5 0 0,1 5.5,7h2.3l1.4,-2.2h5.6L16.2,7h2.3A1.5,1.5 0 0,1 20,8.5v9a1.5,1.5 0 0,1 -1.5,1.5h-13A1.5,1.5 0 0,1 4,17.5z" + dot(12.0, 12.8, 3.3))
     val satellite = icon("satellite", dot(12.0, 12.0, 6.5) + "M12,2.8v2.7M12,18.5v2.7M2.8,12h2.7M18.5,12h2.7", dot(12.0, 12.0, 2.2))
     val bell = icon("bell", "M6.5,16.5V11a5.5,5.5 0 0,1 11,0v5.5l1.5,1.5H5zM10,20.5h4M12,5.5V3.5")
+    val speakerLow = icon("speakerLow", "M4,9.5h3.5L12.5,5v14L7.5,14.5H4zM16.2,9.6l4.8,4.8M21,9.6l-4.8,4.8")
     val bluetooth = icon("bluetooth", "M7,8l10,8.2L12,20.5V3.5l5,4.3L7,16")
     val fuel = icon("fuel", "M5,20V5.5A1.5,1.5 0 0,1 6.5,4h6A1.5,1.5 0 0,1 14,5.5V20M3.5,20h12M7.5,7.5h4v3.5h-4zM14,12h1.5a1.5,1.5 0 0,1 1.5,1.5v3a1.6,1.6 0 0,0 3.2,0V9.5L17.5,6.5")
     val plug = icon("plug", "M13.2,3L6,13.2h5.2L10.2,21L18,10.4h-5.4z")

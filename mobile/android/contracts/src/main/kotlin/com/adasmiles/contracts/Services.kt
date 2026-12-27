@@ -2,6 +2,7 @@ package com.adasmiles.contracts
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 
 enum class DrivePhase { IDLE, STARTING, DRIVING, DEMO, STOPPING }
 
@@ -9,6 +10,8 @@ enum class DrivePhase { IDLE, STARTING, DRIVING, DEMO, STOPPING }
 enum class Problem {
     NO_CAMERA_PERMISSION, NO_LOCATION_PERMISSION, LOCATION_OFF, CAMERA_BUSY, CAMERA_FAILED,
     TOO_HOT, STORAGE_FULL, NO_GYROSCOPE, MODEL_FAILED, NOTIFICATIONS_OFF,
+    /** The phone's own volume is down, so warnings cannot be heard although the driver wants them. */
+    SOUND_OFF,
 }
 
 data class DriveState(
@@ -37,6 +40,8 @@ interface DriveController {
 
 interface TripRepository {
     val trips: Flow<List<TripRecord>>
+    /** Every trip as the logbook knows it now. Also those that were deleted, because their lines stay. */
+    val logbook: Flow<List<LogbookTrip>> get() = flowOf(emptyList())
     fun trip(id: Long): Flow<TripRecord?>
     suspend fun points(id: Long): List<TripPoint>
     /** Changes to purpose, details and note. Earlier versions stay in the logbook history. */
@@ -53,6 +58,8 @@ enum class ExportFormat { PDF, CSV }
 interface CarRepository {
     val cars: Flow<List<CarProfile>>
     val active: StateFlow<CarProfile>
+    /** Deleted cars that still have trips: only they know its fuel and price. */
+    val removed: Flow<List<CarProfile>> get() = flowOf(emptyList())
     fun fillUps(carId: Long): Flow<List<FillUp>>
     suspend fun save(car: CarProfile): Long
     suspend fun delete(id: Long)

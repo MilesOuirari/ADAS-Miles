@@ -7,7 +7,9 @@ import androidx.core.location.LocationManagerCompat
 import com.adasmiles.contracts.DriveController
 import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.DriveState
+import com.adasmiles.contracts.Problem
 import com.adasmiles.contracts.Reading
+import com.adasmiles.contracts.Sight
 import com.adasmiles.contracts.TripRecord
 import com.adasmiles.contracts.TripTotals
 import com.adasmiles.drive.alerts.Alerts
@@ -60,6 +62,8 @@ internal class DriveControl(
     /** What the notification says; guarded by [notice], so the older of two texts never comes last. */
     private var shown = Notifications.Drive.RUNNING
     private val notice = Any()
+    /** Readings in a row in which the camera saw nothing. */
+    private var blind = 0
 
     /** Written into [stateFlow] only through here, so nothing late from an old drive appears. */
     private inline fun phase(from: Set<DrivePhase>, to: DrivePhase, change: (DriveState) -> DriveState = { it }): Boolean {
@@ -78,7 +82,7 @@ internal class DriveControl(
         // Android allows camera and location in the background only if the drive began on the screen.
         if (!visible()) { Log.e("miles", "start refused: app is not visible"); return }
         if (!phase(setOf(DrivePhase.IDLE), DrivePhase.STARTING) { DriveState(problems = it.problems) }) return
-        stores.notifications.hideCarConnected()
+        stores.notifications.hideOffer()
         if (!DriveService.start(context)) serviceRefused()
     }
 
@@ -120,18 +124,21 @@ internal class DriveControl(
             if (it.phase != DrivePhase.DRIVING && it.phase != DrivePhase.STARTING) it
             else it.copy(reading = m.reading, trip = m.totals, energyNow = m.energyNow, problems = m.problems, restAfterS = m.restAfterS)
         }
+        blind = if (m.reading?.sight == Sight.BLIND) blind + 1 else 0
         val what = when {
             !m.plan.camera -> Notifications.Drive.TOO_HOT
             !permissions.granted(Permission.CAMERA) -> Notifications.Drive.NO_CAMERA
+            m.problems.any { it in NO_WARNINGS } -> Notifications.Drive.NO_WARNINGS
+            blind > BLIND_MOMENTS -> Notifications.Drive.BLIND
             else -> Notifications.Drive.RUNNING
         }
         synchronized(notice) { if (what != shown) { shown = what; stores.notifications.update(what) } }
     }
 
     override fun stop() { end(parked = false) }
-    private fun parked() { end(parked = true) }
+    private fun parked(carOff: Boolean) { end(parked = true, tell = !carOff) }
 
-    private fun end(parked: Boolean) {
+    private fun end(parked: Boolean, tell: Boolean = false) {
         if (stateFlow.value.phase == DrivePhase.DEMO) { scope.launch { endDemo() }; return }
         if (!phase(setOf(DrivePhase.STARTING, DrivePhase.DRIVING), DrivePhase.STOPPING) { it.copy(reading = null) }) return
         scope.launch {
@@ -146,6 +153,7 @@ internal class DriveControl(
                 }
                 session = null
                 synchronized(notice) { shown = Notifications.Drive.RUNNING }
+                if (tell) stores.notifications.showEnded()
                 phase(setOf(DrivePhase.STOPPING), DrivePhase.IDLE) { DriveState(finishedTrip = trip, problems = standing()) }
                 drive to trip
             }
@@ -232,6 +240,9 @@ internal class DriveControl(
 
     private companion object {
         const val DEMO_WORTH_M = 500.0
+        /** Five seconds: a tunnel mouth or a wiper is no news. */
+        const val BLIND_MOMENTS = 50
+        val NO_WARNINGS = setOf(Problem.CAMERA_BUSY, Problem.CAMERA_FAILED, Problem.MODEL_FAILED)
 
         fun appVisible(): Boolean = ActivityManager.RunningAppProcessInfo().let {
             ActivityManager.getMyMemoryState(it)

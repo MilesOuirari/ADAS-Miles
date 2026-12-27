@@ -39,6 +39,7 @@ class CarForm(private val saved: SavedStateHandle) {
     val filled get() = saved.get<Boolean>("f_filled") == true
 
     fun fill(car: CarProfile, format: Format) {
+        val first = !filled
         saved["f_filled"] = true
         saved["f_id"] = car.id
         saved["f_factor"] = car.learnedFactor
@@ -50,7 +51,12 @@ class CarForm(private val saved: SavedStateHandle) {
         put(Item.WIDTH, car.widthM * 100, 0); put(Item.BUMPER, car.lensToBumperM * 100, 0); put(Item.OFFSET, abs(car.lensOffsetM) * 100, 0)
         put(Item.ODOMETER, car.odometerKm?.let { if (format.miles) it * 1000 / Format.MILE else it }, 0)
         saved["f_miles"] = format.miles
+        if (first) saved["f_start"] = entries()
     }
+
+    private fun entries() = ArrayList((listOf(name, plate, energy, paint, offsetRight) + items.values).map { it.value.toString() })
+    /** Something is not as it was in the beginning. */
+    val changed: Boolean get() = saved.get<ArrayList<String>>("f_start") != entries()
 
     /** Takes over the technical facts; what belongs to this very car (plate, holder, colour) stays. */
     fun choose(entry: CarCatalogue.Entry, german: Boolean, format: Format) {

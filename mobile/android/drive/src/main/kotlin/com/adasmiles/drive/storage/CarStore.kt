@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -21,6 +22,8 @@ internal class CarStore(
     override val active: StateFlow<CarProfile> = dao.active().map { it?.toProfile() ?: CarProfile() }
         .stateIn(scope, SharingStarted.Eagerly, CarProfile())
 
+    override val removed: Flow<List<CarProfile>> = dao.removed().map { list -> list.map { it.toProfile() } }
+
     override fun fillUps(carId: Long): Flow<List<FillUp>> = dao.fillUps(carId).map { list -> list.map { it.toFillUp() } }
 
     override suspend fun save(car: CarProfile): Long {
@@ -29,20 +32,21 @@ internal class CarStore(
         return if (inserted > 0) inserted else car.id
     }
 
-    /** Trips and logbook of the car stay. */
+    /** Trips and logbook of the car stay. Its trips still need to know what it runs on. */
     override suspend fun delete(id: Long) {
         dao.deleteFillUps(id)
-        dao.delete(id)
+        if (trips.hasTrips(id)) dao.remove(id) else dao.delete(id)
     }
 
     override suspend fun choose(id: Long) = dao.choose(id, clock())
 
+    /** Like [active], but asks the database: right after the start of the app the flow does not know the car yet. */
+    suspend fun chosen(): CarProfile = dao.active().first()?.toProfile() ?: CarProfile()
+
     /** The car of a new trip: always one that exists, so every trip belongs to a car. */
     suspend fun forTrip(): CarProfile {
-        val a = active.value
-        if (a.id != 0L) dao.get(a.id)?.let { return it.toProfile() }
-        val car = CarProfile(name = defaultName)
-        return car.copy(id = save(car))
+        val car = chosen()
+        return if (car.id != 0L) car else car.copy(name = defaultName).let { it.copy(id = save(it)) }
     }
 
     override suspend fun addFillUp(fillUp: FillUp) {
