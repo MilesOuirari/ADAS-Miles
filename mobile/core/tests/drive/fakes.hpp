@@ -22,6 +22,7 @@ namespace fake {
 inline std::atomic<int>   detector_ms{0};           ///< How long one look takes
 inline std::atomic<float> gap{40}, closing{0};      ///< The one car ahead at the time of the picture
 inline std::atomic<bool>  car{true}, reliable{true};
+inline std::atomic<bool>  learning{false};           ///< The calibration never finishes
 inline std::atomic<int>   limit{0};
 inline std::atomic<int>   sight{0};
 
@@ -31,7 +32,7 @@ inline std::atomic<int>   picture_width{0};
 inline std::atomic<float> own_width{0};
 
 inline void clear() {
-    detector_ms = 0; gap = 40; closing = 0; car = true; reliable = true; limit = 0; sight = 0;
+    detector_ms = 0; gap = 40; closing = 0; car = true; reliable = true; learning = false; limit = 0; sight = 0;
     looks = crops = sign_looks = lane_looks = resets = restored = 0;
 }
 
@@ -120,6 +121,7 @@ Calibrator::~Calibrator() = default;
 void Calibrator::reset() { impl_->pose = CameraPose(); }
 void Calibrator::restore(const CameraPose& p) { impl_->pose = p; ++fake::restored; }
 void Calibrator::update(const Image&, const LaneFinder&, const LaneState&, const EgoMotion&, const MotionFilter&) {
+    if (fake::learning) return;
     impl_->pose.progress = std::min(1.0f, impl_->pose.progress + 0.25f);
     impl_->pose.valid = impl_->pose.progress >= 1;
 }

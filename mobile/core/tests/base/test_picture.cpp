@@ -51,6 +51,8 @@ int main() {
         CHECK(convert(b.p, side, o));
         const int k = side == 640 ? 1 : 2;
         CHECK(o.width() == 320 / k && o.height() == 180 / k);
+        Image plain;
+        CHECK(convert(b.p, side, plain, false) && plain.rgb.empty() && plain.gray == o.gray);
         auto g = [&](int x, int y) { return o.gray[static_cast<size_t>(y * o.width() + x)]; };
         auto c = [&](int x, int y, int n) { return o.rgb[static_cast<size_t>((y * o.width() + x) * 3 + n)]; };
         CHECK(g(5, 5) == 250);                               // corner is top left in every rotation

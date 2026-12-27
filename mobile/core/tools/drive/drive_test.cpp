@@ -8,6 +8,7 @@
  *                [--trip <file>] [--car width,lens_to_bumper,lens_offset]
  *
  * --every N analyses every Nth picture (2 = 10 per second for a 20 Hz video).
+ * --slower N imitates a phone that needs N times the computing time: pictures that come during the analysis are lost.
  */
 #include "miles/engine.hpp"
 #include "miles/log.hpp"
@@ -16,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -41,7 +43,7 @@ std::vector<std::vector<double>> table(const std::string& path) {
 } // namespace
 
 int main(int argc, char** argv) {
-    std::map<std::string, std::string> o{{"--size", "1164x874"}, {"--focal", "910"}, {"--every", "2"},
+    std::map<std::string, std::string> o{{"--size", "1164x874"}, {"--focal", "910"}, {"--every", "2"}, {"--slower", "0"},
                                          {"--threads", "2"}, {"--tier", "1"}, {"--car", "1.85,1.7,0"}};
     for (int i = 1; i + 1 < argc; i += 2) o[argv[i]] = argv[i + 1];
     if (!o.count("--drive") || !o.count("--detector") || !o.count("--out")) {
@@ -74,6 +76,8 @@ int main(int argc, char** argv) {
                       "headway,limit,sight,sight_reason,alert,level,serial,ms,tracks\n");
 
     std::vector<uint8_t> buffer(static_cast<size_t>(w) * h * 3 / 2);
+    const double slower = std::strtod(o["--slower"].c_str(), nullptr);
+    Time busy_until = -1e18;
     size_t i_imu = 0, i_gps = 0, i_baro = 0, n = 0;
     std::vector<double> times;
     auto f = [](const std::vector<double>& r, size_t i) { return static_cast<float>(r[i]); };
@@ -97,7 +101,7 @@ int main(int argc, char** argv) {
         for (; i_baro < baro.size() && baro[i_baro][0] <= t; ++i_baro) engine.pressure(baro[i_baro][0], f(baro[i_baro], 1));
 
         double ms = 0;
-        if (n % static_cast<size_t>(every) == 0) {
+        if (n % static_cast<size_t>(every) == 0 && t >= busy_until) {
             Picture p;
             p.t = t;
             p.cam = {w, h, focal, focal, w / 2.0f - 0.5f, h / 2.0f - 0.5f};
@@ -107,9 +111,11 @@ int main(int argc, char** argv) {
             p.v = p.u + (w / 2) * (h / 2);
             p.y_stride = w; p.uv_stride = w / 2; p.uv_step = 1;
             const auto a = std::chrono::steady_clock::now();
+            const std::clock_t work = std::clock();
             engine.picture(p);
             ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
             times.push_back(ms);
+            busy_until = t + slower * static_cast<double>(std::clock() - work) / CLOCKS_PER_SEC;
         }
         LiveState s;
         if (!engine.stateAt(t, s)) continue;

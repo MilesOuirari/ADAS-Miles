@@ -125,14 +125,51 @@ void effortFollowsTier() {
         b.speed = c.speed;
         b.engine.start(config("good", "signs"));
         b.engine.setTier(c.tier);
-        b.run(0.02);                                      // the first picture comes before the first speed is used
-        const int looks = fake::looks, crops = fake::crops, signs = fake::sign_looks;
+        b.run(1);                                         // until the camera is calibrated
+        const int looks = fake::looks, crops = fake::crops, signs = fake::sign_looks, lanes = fake::lane_looks;
         b.run(5, 0.05);
         CHECK(std::abs(fake::looks - looks - c.looks) <= 1);
         CHECK(std::abs(fake::crops - crops - c.crops) <= 1);
         CHECK(std::abs(fake::sign_looks - signs - c.signs) <= 1);
-        CHECK(fake::lane_looks == fake::looks);
+        CHECK(fake::lane_looks - lanes == fake::looks - looks);
         CHECK(b.s.perf.tier == std::clamp(c.tier, 0, 2));
+    }
+}
+
+/// On a slow phone the calibration gets more pictures than the detector, but only while it needs them.
+void learnsQuicklyOnSlowPhones() {
+    struct { bool learning; float speed; int tier; double after_look; int looks, lanes; } cases[] = {
+        {true, 30, 1, 0.20, 17, 149},     // a look takes 0.2 s, the next follows 0.6 s after it
+        {true, 30, 1, 0.05, 200, 200},    // fast phone: nobody waits
+        {true, 30, 0, 0.05, 50, 200},     // saving work: five looks per second, but all pictures for the calibration
+        {true, 2, 1, 0.20, 50, 50},       // nothing to learn at walking pace
+        {false, 30, 1, 0.20, 50, 50}};    // calibrated
+    for (const auto& c : cases) {
+        fake::clear();
+        fake::learning = c.learning;
+        Bench b;
+        b.speed = c.speed;
+        b.pictures = false;
+        b.engine.start(config());
+        b.engine.setTier(c.tier);
+        b.run(1);
+        if (!c.learning) { b.pictures = true; b.run(1); b.pictures = false; }
+        const int looks = fake::looks, lanes = fake::lane_looks;
+        // A camera with 20 pictures per second; those that come during a look are lost.
+        Time free = 0;
+        for (int i = 0; i < 200; ++i) {
+            b.run(0.05);
+            if (b.t < free - 1e-6) continue;
+            const int before = fake::looks;
+            b.engine.picture(b.camera.at(b.t));
+            b.engine.stateAt(b.t, b.s);
+            if (fake::looks > before) free = b.t + c.after_look;
+        }
+        if (!(std::abs(fake::looks - looks - c.looks) <= 2 && std::abs(fake::lane_looks - lanes - c.lanes) <= 10))
+            std::printf("    %d looks, %d pictures\n", fake::looks - looks, fake::lane_looks - lanes);
+        CHECK(std::abs(fake::looks - looks - c.looks) <= 2);
+        CHECK(std::abs(fake::lane_looks - lanes - c.lanes) <= 10);
+        CHECK(b.s.lead() != nullptr);                     // the car ahead stays in view in between
     }
 }
 
@@ -432,6 +469,7 @@ int main() {
     joinsEverything();
     movesOnBetweenPictures();
     effortFollowsTier();
+    learnsQuicklyOnSlowPhones();
     worksWithMissingParts();
     calibrationIsKept();
     warnsOnce();

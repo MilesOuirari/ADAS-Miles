@@ -21,6 +21,7 @@ constexpr int   kLongSide   = 1280;       ///< Pictures are reduced to about thi
 constexpr float kStale      = 1.0f;       ///< Older results of the camera are not shown [s]
 constexpr float kReliableTo = 0.6f;       ///< Distances last measured longer ago are not reliable [s]
 constexpr float kLimitStale = 5.0f;       ///< A limit may have changed when the camera was off this long [s]
+constexpr double kSlow       = 0.12;       ///< Pictures further apart than this are hard to follow for the calibration [s]
 constexpr double kSensorsLost = 3.0;      ///< Without any sensor for this long the own movement is unknown [s]
 constexpr size_t kMaxWaiting = 12000;     ///< Sensor samples while no picture comes: about a minute
 
@@ -83,8 +84,10 @@ struct Engine::Impl {
     Image        image;
     Intrinsics   cam;                     ///< Of the last picture
     Time         last_picture = 0;
+    Time         last_look = -1e18;       ///< Last picture in which the detector looked
+    double       look_gap = 0;            ///< Time until the next picture came after that
     bool         has_picture = false;
-    long         analysed = 0;
+    long         analysed = 0;            ///< Pictures in which the detector looked
     SpeedLimit   limit;
     std::deque<Time> recent;              ///< Analysed pictures of the last two seconds
     float        latency = 0;
@@ -117,7 +120,9 @@ struct Engine::Impl {
     void fulfil();
     void forgetScene();
     void add(const Sample& s, Time t);
-    void analyse(const Picture& p, double entered);
+    bool learning(Time t);
+    bool detectorRests(Time t);
+    void analyse(const Picture& p, double entered, bool rests);
     void publish(std::shared_ptr<const Seen> s) { const std::lock_guard<std::mutex> lock(result); seen.swap(s); }
     std::shared_ptr<const Seen> latest() { const std::lock_guard<std::mutex> lock(result); return seen; }
     bool hasData();
@@ -161,13 +166,33 @@ void Engine::picture(const Picture& p) {
         e.has_picture = false;
     }
     // The first condition also drops repeated pictures. 5 ms: camera times are not exact.
-    if (e.has_picture && (p.t <= e.last_picture || p.t < e.last_picture + kEfforts[e.tier].interval - 0.005)) return;
-    if (!convert(p, kLongSide, e.image)) { logError("picture: description makes no sense"); return; }
-    e.analyse(p, entered);
+    const double interval = e.learning(p.t) ? 0.045 : kEfforts[e.tier].interval;
+    if (e.has_picture && (p.t <= e.last_picture || p.t < e.last_picture + interval - 0.005)) return;
+    const bool rests = e.detectorRests(p.t);
+    if (!convert(p, kLongSide, e.image, !rests)) { logError("picture: description makes no sense"); return; }
+    e.analyse(p, entered, rests);
     e.keepRecording(p.t);
 }
 
-void Engine::Impl::analyse(const Picture& p, double entered) {
+/// The camera does not know its position yet and can find it out now.
+bool Engine::Impl::learning(Time t) {
+    if (calibrator.pose().valid) return false;
+    const EgoMotion ego = own.at(t);
+    return speedKnown(ego) && ego.speed > 4;
+}
+
+/**
+ * The calibration follows the texture of the road from picture to picture, which
+ * fails on motorways when a slow phone manages only five of them per second.
+ * Nobody can be warned before it is done, so until then detector and signs step back.
+ */
+bool Engine::Impl::detectorRests(Time t) {
+    if (last_picture == last_look) look_gap = t - last_look;
+    const double pause = look_gap > kSlow ? std::min(3 * look_gap, 0.6) : kEfforts[tier].interval;
+    return t < last_look + pause - 0.005 && t > last_look && learning(t);
+}
+
+void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     const double begin = clockNow();
     fulfil();
     std::vector<Sample> samples;
@@ -183,6 +208,7 @@ void Engine::Impl::analyse(const Picture& p, double entered) {
     }
     cam = image.cam;
     last_picture = p.t;
+    if (!rests) last_look = p.t;
     has_picture = true;
 
     const Effort& effort = kEfforts[tier];
@@ -196,16 +222,16 @@ void Engine::Impl::analyse(const Picture& p, double entered) {
     s->pose = calibrator.pose();
 
     std::vector<Detection> detections;
-    if (detector_ok) {
+    if (detector_ok && !rests) {
         const float speed = speedKnown(ego) ? std::max(0.0f, ego.speed) : kInf;
         const bool  crop = effort.crop_from >= 0 && speed >= effort.crop_from;
         detections = detector.run(image, crop ? Detector::roadCrop(image.cam, s->pose, s->lanes.curvature) : Box());
     }
-    tracker.update(p.t, image.cam, s->pose, ego, s->lanes, detections);
+    if (!rests) tracker.update(p.t, image.cam, s->pose, ego, s->lanes, detections);
     s->tracks = tracker.tracks(p.t);
     s->lead_id = tracker.leadId();
-    if (signs_ok && analysed % effort.signs_every == 0) limit = signs.update(image, ego, s->pose);
-    ++analysed;
+    if (signs_ok && !rests && analysed % effort.signs_every == 0) limit = signs.update(image, ego, s->pose);
+    if (!rests) ++analysed;
     s->limit = limit;
     // Without the detector we are blind for road users, however clear the picture is.
     if (!detector_ok) s->view = {Sight::BLIND, SightReason::NONE};
@@ -221,7 +247,7 @@ void Engine::Impl::analyse(const Picture& p, double entered) {
     // Recorded drives have their own clock; then only the analysis counts.
     const double end = clockNow(), delay = entered - p.t;
     const float  ms = static_cast<float>(1000 * (delay >= 0 && delay < 1 ? end - p.t : end - begin));
-    latency = analysed == 1 ? ms : latency + 0.2f * (ms - latency);
+    if (!rests) latency = latency <= 0 ? ms : latency + 0.2f * (ms - latency);
     s->perf.latency_ms = latency;
     s->perf.tier = tier;
     publish(std::move(s));
@@ -369,6 +395,9 @@ bool Engine::start(const EngineConfig& config) {
         e.recent.clear();
         e.has_picture = false;
         e.analysed = 0;
+        e.latency = 0;
+        e.last_look = -1e18;
+        e.look_gap = 0;
         e.publish(nullptr);
         {
             const std::lock_guard<std::mutex> lock(e.sensors);
