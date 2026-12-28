@@ -29,7 +29,7 @@ apksig, Error Prone annotations, Guava, J2ObjC annotations, JsInterop annotation
 A2D2, Audi Autonomous Driving Dataset (street pictures for training the networks for road, buildings, lights and directions; no picture is part of the app) | a2d2.audi | CC BY-ND 4.0 | Audi AG
 comma10k (street pictures for training the network for the road; no picture is part of the app) | github.com/commaai/comma10k | MIT License | comma.ai
 comma2k19 (street pictures as backgrounds for training the sign reader; no picture is part of the app) | github.com/commaai/comma2k19 | MIT License | comma.ai
-Panoramax (street pictures as backgrounds for training the sign reader; no picture is part of the app) | panoramax.xyz | Open Licence 2.0 (Etalab) | Panoramax and its contributors
+Panoramax (street pictures as backgrounds and real French signs for training the sign reader; no picture is part of the app) | panoramax.xyz | Open Licence 2.0 (Etalab) | Panoramax and its contributors
 
 == Apache License 2.0
                                  Apache License

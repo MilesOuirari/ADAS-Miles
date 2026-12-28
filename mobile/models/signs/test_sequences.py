@@ -15,12 +15,13 @@ import json
 import math
 import os
 import random
+import re
 import subprocess
 
 import cv2
 import numpy as np
 
-from artwork import END_ALL, END_LIMIT, LIMIT, PLATES
+from artwork import END_ALL, END_LIMIT, LIMIT, PLATES, Art, official_pictures
 from boards import ELSE, END, ENTRY, BoardShop
 from scene import SceneMaker
 
@@ -94,6 +95,24 @@ def layout(maker, length, speed, rng):
     return posts, truth
 
 
+def layout_weights(maker, length, speed, rng):
+    """Weights, widths, heights, lengths and distances in a red ring: none may change the limit. Every fourth sign is a limit, so there is one to change."""
+    posts, truth, way = [], [], 70.0
+    while way < length - 15:
+        art = maker.shop.paint.measure().prepare()
+        if rng.random() < 0.25:
+            art = maker.shop.limit()
+            while art.led or art.name == 'zone' or 2.2 * art.value < 3.6 * speed:
+                art = maker.shop.limit()
+        want = art.value if art.kind == LIMIT else None
+        posts.append(Post(way, rng.choice([1, 1, -1]) * rng.uniform(2.8, 6.0), rng.uniform(1.8, 3.1), rng.choice([0.42, 0.6, 0.6, 0.75]),
+                          [(art, 1.0 / art.disc[2], 0.0)], 0, group='limit' if want else 'weight'))
+        posts[-1].turn = rng.gauss(0, 7)
+        truth.append(dict(way=way, group=posts[-1].group, want=want, wet=False))
+        way += rng.uniform(60, 110)
+    return posts, truth
+
+
 def layout_towns(maker, boards, length, speed, rng):
     """Town signs, alone or with a limit, and other boards."""
     posts, truth, way = [], [], 70.0
@@ -119,6 +138,64 @@ def layout_towns(maker, boards, length, speed, rng):
         way += rng.uniform(75, 150)
     for p in posts:
         p.turn = rng.gauss(0, 9)
+    return posts, truth
+
+
+def lane_boards(folder, kind):
+    """Official drawings of the boards for lanes, with or without round signs on them. The training has never seen one."""
+    with_sign = r'Zeichen_(505|515|523|537)' if kind == 'other' else r'Zeichen_(505|515|523|524|525|526|535|536|537|545|546)'
+    return [(n, m) for n, m in official_pictures(folder, 384)
+            if re.match(r'Zeichen_5[0-5]\d', n) and bool(re.match(with_sign, n)) == (kind != 'plain')]
+
+
+def exchange_signs(maker, board, rng):
+    """Another limit, end or prohibition in the place of the red rings on a board."""
+    hsv = cv2.cvtColor(board[..., :3], cv2.COLOR_RGB2HSV)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(((hsv[..., 1] > 120) & (hsv[..., 2] > 90)).astype(np.uint8))
+    board = board.copy()
+    for x, y, w, h, area in stats[1:count]:
+        if area < 200 or abs(int(w) - h) > 0.15 * w or w < 60:
+            continue
+        k = rng.random()
+        art = maker.shop.limit() if k < 0.65 else maker.shop.end() if k < 0.8 else maker.shop.other()
+        while art.led or art.name == 'zone' or art.rgba.shape[0] != art.rgba.shape[1]:
+            art = maker.shop.limit()
+        ring = cv2.resize(art.rgba, (int(w), int(h)), interpolation=cv2.INTER_AREA).astype(float)
+        alpha, place = ring[..., 3:] / 255, board[y:y + h, x:x + w, :3]
+        place[:] = place * (1 - alpha) + ring[..., :3] * alpha
+    return board
+
+
+def layout_lanes(maker, boards, kind, length, rng):
+    """Boards for lanes at road works in their real size, turned, some dirty or partly hidden. None may change the limit."""
+    posts, truth, way = [], [], 70.0
+    while way < length - 15:
+        name, board = rng.choice(boards)
+        if kind == 'other':
+            board = exchange_signs(maker, board, rng)
+        alpha = board[..., 3:].astype(np.float32) / 255
+        rgb = board[..., :3] * alpha
+        if rng.random() < 0.35:
+            rgb = SceneMaker.wear(maker, rgb.astype(np.float32), alpha)
+        board = np.dstack([np.clip(rgb, 0, 255), alpha * 255]).astype(np.uint8)
+        h, w = board.shape[:2]
+        if rng.random() < 0.2:                                 # a car or a bush in front of a third to a half
+            if rng.random() < 0.6:
+                grey = rng.randint(15, 200)
+                colour = (grey, grey, grey + 5)
+            else:
+                colour = (rng.randint(20, 70), rng.randint(50, 100), rng.randint(10, 50))
+            q = rng.uniform(0.3, 0.55)
+            x0, y0, x1, y1 = rng.choice([(0, 0, int(q * w), h), (int((1 - q) * w), 0, w, h), (0, int((1 - q) * h), w, h)])
+            part = board[y0:y1, x0:x1, :3]
+            part[:] = np.clip(np.array(colour) + np.random.default_rng(rng.randrange(9 ** 6)).normal(0, 12, part.shape), 0, 255)
+        tall = rng.uniform(1.4, 2.0)
+        post = Post(way, rng.choice([1, 1, -1]) * rng.uniform(3.2, 7.5), max(rng.uniform(1.7, 2.7), 0.6 + tall / 2), tall,
+                    [(Art(board, name=name).prepare(), w / h, 0.0)], 0, group='board')
+        post.turn = rng.gauss(0, 13)
+        posts.append(post)
+        truth.append(dict(way=way, group=name[8:14], want=None, wet=False))
+        way += rng.uniform(45, 80)
     return posts, truth
 
 
@@ -170,7 +247,11 @@ def run(args, name, seed):
     way, heading = np.cumsum(v * dt), np.cumsum(q * dt)
     x, y = np.cumsum(v * dt * np.cos(heading)), np.cumsum(v * dt * np.sin(heading))
     pitch, yaw = float(np.nanmedian(mount['pitch'])), float(np.nanmedian(mount['yaw']))
-    if args.towns:
+    if args.lanes:
+        posts, truth = layout_lanes(maker, args.boards, args.lanes, way[-1], rng)
+    elif args.weights:
+        posts, truth = layout_weights(maker, way[-1], float(np.median(v)), rng)
+    elif args.towns:
         posts, truth = layout_towns(maker, BoardShop(args.art, args.fonts, seed + 7000), way[-1], float(np.median(v)), rng)
     else:
         posts, truth = ([], []) if args.empty else layout(maker, way[-1], float(np.median(v)), rng)
@@ -231,7 +312,7 @@ def run(args, name, seed):
     see.wait()
     print(test.stdout.read().decode().strip(), flush=True)
     test.wait()
-    return judge(f'{work}/result.csv', way, truth, way[min(i, len(way) - 1)], 18 if args.towns else 12)
+    return judge(f'{work}/result.csv', way, truth, way[min(i, len(way) - 1)], 18 if args.towns or args.lanes else 12)
 
 
 def judge(path, way, truth, end, reach):
@@ -268,10 +349,14 @@ def main():
     ap.add_argument('--every', type=int, default=2, help='use every Nth of the 20 pictures per second')
     ap.add_argument('--empty', action='store_true', help='add no signs: every limit that is shown is wrong')
     ap.add_argument('--towns', action='store_true', help='town signs and other boards instead of round signs')
+    ap.add_argument('--lanes', choices=['plain', 'printed', 'other'], help='boards for lanes at road works: without round signs, with those of the '
+                    'official drawings, with other ones in their place')
+    ap.add_argument('--weights', action='store_true', help='weights and sizes in a red ring, with a limit now and then')
     ap.add_argument('--keep', type=int, default=0, help='store every Nth picture')
     args = ap.parse_args()
     cv2.setNumThreads(1)
     a, b = (args.seeds.split('-') * 2)[:2]
+    args.boards = lane_boards(args.art, args.lanes) if args.lanes else []
     cases = []
     for name in args.names.split(','):
         for seed in range(int(a), int(b) + 1):

@@ -2,8 +2,11 @@
 
 usage: train_boards.py finder --first finder.pt --scenes a.npz [--real r.npz] --check c.npz --steps 6000 --out board_finder.pt [--start old.pt]
        train_boards.py reader --scenes a.npz [--real r.npz] --check c.npz --steps 5000 --out board_reader.pt [--start old.pt]
+                       [--first finder.pt --finder board_finder.pt]
 
 --first: finished finder of the round signs, its first layer is used and not changed.
+--finder (reader): the places where this finder sees a town sign in the drawn scenes though none is there are taught, too. Its
+frame may hold more than the board: around the end of a diversion it is as high as the end of a town.
 --scenes, --check: from make_scenes.py --boards. --real: from mine_boards.py, a share of every batch.
 """
 import argparse
@@ -138,6 +141,17 @@ def check_finder(net, first, scenes, limit=0.3, count=1500):
 
 
 # -- reader ------------------------------------------------------------------------------
+def add_mistakes(scenes, finder, first, limit=0.3):
+    finder.eval()
+    with torch.no_grad():
+        for i, L in enumerate(scenes.labels):
+            m = torch.from_numpy(scenes.picture(i)).permute(2, 0, 1)[None].float()
+            town = L[(L[:, 4] != ELSE) | (L[:, 5] == 1)]
+            new = [(x, y, w, h, ELSE, 0) for x, y, w, h, _ in spots(finder(m, first(m / 128 - 1))[0], limit)
+                   if ((np.abs(town[:, 0] - x) > 0.6 * np.maximum(town[:, 2], w)) | (np.abs(town[:, 1] - y) > 0.8 * np.maximum(town[:, 3], h))).all()]
+            scenes.labels[i] = np.concatenate([L, np.array(new, np.float32).reshape(-1, 6)])
+
+
 class Views:
     """Pool of views, cut anew with small mistakes of the finder."""
 
@@ -196,6 +210,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('part', choices=['finder', 'reader'])
     ap.add_argument('--first')
+    ap.add_argument('--finder')
     ap.add_argument('--scenes', action='append', required=True)
     ap.add_argument('--real')
     ap.add_argument('--share', type=float, default=0.4, help='of the real pictures')
@@ -213,7 +228,7 @@ def main():
     rng = np.random.default_rng(2)
     finder = a.part == 'finder'
     first = None
-    if finder:
+    if a.first:
         whole = nets.Finder()
         whole.load_state_dict(torch.load(a.first, weights_only=True))
         first = whole.body[0].eval().requires_grad_(False)
@@ -221,6 +236,10 @@ def main():
     if a.start:
         net.load_state_dict(torch.load(a.start, weights_only=True))
     drawn, check = Scenes(a.scenes), Scenes([a.check])
+    if a.finder and not finder:
+        guide = nets.BoardFinder()
+        guide.load_state_dict(torch.load(a.finder, weights_only=True))
+        add_mistakes(drawn, guide, first)
     mix = Mix(drawn, Scenes([a.real]) if a.real else None, a.share if a.real else 0.0, rng)
     size = a.batch or (16 if finder else 128)
     views, held = Views(mix, rng), Views(Mix(check, None, 0, np.random.default_rng(4)), np.random.default_rng(3))

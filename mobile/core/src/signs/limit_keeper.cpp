@@ -33,6 +33,8 @@ constexpr float kNearPost = 3.0f;           // [m] with few pictures places are 
 constexpr double kNearPostAhead = 10;       // [m]
 constexpr float kExitLane = 5.5f;           // [m] a sign this far right may stand beside an exit lane ...
 constexpr float kFarTooFast = 2.4f;         // ... and does if we pass it so many times faster than it allows
+constexpr float kFastRoad = 22;             // [m/s] nobody is asked to go ...
+constexpr float kNotForUs = 4.0f;           // ... so many times slower from here: a yard, a letter that looks like a 5
 constexpr float kOneRoad = 3.0f;            // [m] two equal signs this far apart stand on both sides of one road
 
 bool overhead(const PassedSign& s) { return s.height > kOverhead; }
@@ -91,13 +93,15 @@ void LimitKeeper::settle(const Spot& car) {
     };
     std::vector<PassedSign> ours;
     for (const PassedSign& s : all) {
-        if (!s.sure) continue;
+        if (!s.sure || (s.plate_sure && s.plate == PLATE_OTHERS)) continue;     // even two different ones say nothing about our limit
         if (overhead(s)) {
             if (std::fabs(s.right) <= kOwnLane) ours.push_back(s);
             continue;
         }
         if (s.height < (below_town(s, kOnePost, kOnePostAhead) ? kLowestOnPost : kLowest) || std::fabs(s.right) < kFree || s.right > kRight || s.right < -kLeft) continue;
-        if (s.kmh > 0 && s.right > kExitLane && 3.6f * car.speed > kFarTooFast * static_cast<float>(s.kmh)) continue;
+        const float share = s.kmh > 0 ? 3.6f * car.speed / static_cast<float>(s.kmh) : 0;
+        if (share > kFarTooFast && s.right > kExitLane) continue;
+        if (share > kNotForUs && car.speed > kFastRoad) continue;
         // The same sign twice on one side of us: both belong to the road over there.
         const bool elsewhere = std::any_of(all.begin(), all.end(), [&](const PassedSign& o) {
             return !overhead(o) && o.height > kLowest && o.kmh == s.kmh && o.right * s.right > 0 && std::fabs(o.right - s.right) > kOneRoad;

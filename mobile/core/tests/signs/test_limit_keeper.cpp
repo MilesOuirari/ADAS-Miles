@@ -175,6 +175,18 @@ void plates() {
     CHECK(w.now.kmh == 100);
 }
 
+/// Board at road works with a round sign printed on every lane. The line of the lane below it is read like an arrow.
+void lanes() {
+    Way w;
+    w.pass({sign(100)});
+    w.pass({sign(60, 4.0f, 2.2f, PLATE_OTHERS), sign(80, 4.4f, 2.0f, PLATE_OTHERS)});
+    CHECK(w.now.kmh == 100);
+    w.pass({sign(-1, 4.0f, 2.2f, PLATE_OTHERS)});
+    CHECK(w.now.kmh == 100);
+    w.pass({sign(60, 4.0f, 2.2f, PLATE_OTHERS), sign(80, 7.0f)});      // and the real one behind it
+    CHECK(w.now.kmh == 80);
+}
+
 void places() {
     Way w;
     w.pass({sign(60, 4), sign(60, -4)});               // both sides of our road
@@ -210,6 +222,15 @@ void places() {
     CHECK(w.now.kmh == 60);
     w.pass({sign(50, 7)});
     CHECK(w.now.kmh == 50);
+    w.pass({sign(5, 4)});                              // the letter S in a ring of lamps
+    CHECK(w.now.kmh == 50);
+    w.pass({sign(20, 4)});                             // 100 is five times that
+    CHECK(w.now.kmh == 50);
+    w.pass({sign(30, 4)});                             // too fast, but it is meant
+    CHECK(w.now.kmh == 30);
+    w.car.speed = 12;
+    w.pass({sign(5, 4)});                              // a yard, and we are far too fast there
+    CHECK(w.now.kmh == 5);
     w.pass({sign(80, 4), sign(30, 5)});                // two answers
     CHECK(w.now.kmh == 0);
 }
@@ -436,6 +457,7 @@ int main() {
     wideRamps();
     outlived();
     plates();
+    lanes();
     places();
     gantries();
     startAgain();

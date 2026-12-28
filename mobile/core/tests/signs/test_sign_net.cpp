@@ -1,6 +1,7 @@
 #include "check.hpp"
 #include "../../src/signs/sign_net.hpp"
 #include "../../src/signs/view.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -171,8 +172,37 @@ void lowerHalfOnly() {
     for (const std::array<uint8_t, 3>& behind : {std::array<uint8_t, 3>{60, 80, 40}, {110, 110, 110}, {120, 160, 220}}) {
         CHECK(endOfTown(YELLOW, behind) > 0.9f);
         if (behind[2] < 200) CHECK(endOfTown(WHITE, behind) > 0.9f);          // white in front of a bright sky cannot be told
-        CHECK(endOfTown(NOTHING, behind) == 0);
+        CHECK(endOfTown(NOTHING, behind) < 0.3f);
         CHECK(endOfTown(YELLOW, behind, board.wide + 20) > 0.9f);            // nothing beside it to compare with
+    }
+    // A yellowish wall looks like the upper half, only the comparison of colours tells that it goes on beside the sign.
+    for (const std::array<uint8_t, 3>& wall : {std::array<uint8_t, 3>{240, 220, 120}, {200, 160, 60}}) CHECK(endOfTown(NOTHING, wall) == 0);
+}
+
+/// The same sign in its real shape. In front of a wall or a tree that is just as wide, the colours beside the corners tell
+/// nothing: there the network has to know the sign. The finder gives a frame as high as the end of a town.
+void endOfDiversion() {
+    const Drawing sign("diversion_end.ppm");
+    SignNet net;
+    CHECK(net.load(here() + "../../../models/bundled/signs.tflite", 1));
+    constexpr int kLeft = 248, kTop = 200;
+    using Colour = std::array<uint8_t, 3>;
+    const Colour scenes[][2] = {{{150, 110, 90}, {120, 160, 220}}, {{130, 130, 125}, {60, 80, 40}}, {{190, 185, 175}, {90, 110, 150}}};
+    for (const auto& [wall, around] : scenes) for (const int wider : {0, 20}) {
+        Image m = picture(640, 480);
+        for (int y = 0; y < 480; ++y) for (int x = 0; x < 640; ++x) {
+            const Colour& c = x >= kLeft - wider && x < kLeft + sign.wide + wider ? wall : around;
+            std::copy(c.begin(), c.end(), m.rgb.begin() + 3 * (y * 640 + x));
+        }
+        for (int j = 0; j < sign.high; ++j) {
+            const auto from = sign.rgb.begin() + 3 * j * sign.wide;
+            std::copy(from, from + 3 * sign.wide, m.rgb.begin() + 3 * ((kTop + j) * 640 + kLeft));
+        }
+        const float w = static_cast<float>(sign.wide), high = 0.63f * w;
+        std::vector<Disc> one{{kLeft + 0.5f * w, static_cast<float>(kTop + sign.high) - 0.5f * high, high, 1, w}};
+        std::vector<Reading> readings;
+        net.read(m, one, readings);
+        CHECK(readings[0].sign[kOtherClass] > 0.5f);
     }
 }
 
@@ -215,6 +245,7 @@ int main() {
     missingPart();
     anyPicture();
     lowerHalfOnly();
+    endOfDiversion();
     borders("limit_50.ppm");
     borders("town.ppm");
     return REPORT();

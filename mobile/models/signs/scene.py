@@ -71,9 +71,9 @@ class Backgrounds:
 
 
 class SceneMaker:
-    def __init__(self, svg_dir, font_dir, background_dirs, seed, holes=None, size=256):
+    def __init__(self, svg_dir, font_dir, background_dirs, seed, holes=None, size=256, lanes=0.2, measures=0.2):
         self.rng, self.np = random.Random(seed), np.random.default_rng(seed)
-        self.shop = Shop(svg_dir, font_dir, seed + 1)
+        self.shop = Shop(svg_dir, font_dir, seed + 1, lanes, measures)
         self.back = Backgrounds(background_dirs, self.rng, holes)
         self.size, self.palest = size, 0.3                     # share of the colour that a pale camera leaves
         self.noise = self.np.standard_normal((1024, 1024, 3), np.float32)
@@ -87,6 +87,10 @@ class SceneMaker:
         parts = [(main, 1.0 / main.disc[2], 0.0)]
         if main.led:
             return parts, NO_PLATE_LABEL
+        if main.name == 'lanes':                               # twice as wide as a round sign, seldom with something below
+            parts = [(main, r.uniform(1.5, 2.7), 0.0)]
+            if r.random() < 0.8:
+                return parts, NO_PLATE_LABEL
         if r.random() < 0.22:                                  # a second sign below, mostly "no overtaking"
             second = shop.other() if r.random() < 0.7 else shop.limit()
             parts.append((second, 1.0 / second.disc[2], r.uniform(0.0, 0.12)))
@@ -110,8 +114,8 @@ class SceneMaker:
         r = self.rng
         if art.led:
             g = r.uniform(0.6, 1.5)
-        elif night:
-            g = r.uniform(0.25, 1.4)
+        elif night:                                            # in the full light of the car a sign is brighter than the camera can show
+            g = r.uniform(0.25, 1.4) if r.random() < 0.8 else r.uniform(1.4, 3.0)
         else:
             g = r.choice([r.uniform(0.7, 1.12), r.uniform(0.7, 1.12), r.uniform(0.28, 0.7)])
         return np.array([g * r.uniform(0.9, 1.1), g, g * r.uniform(0.88, 1.14)], np.float32)
@@ -186,7 +190,7 @@ class SceneMaker:
         mean = scene.mean()
         if r.random() < 0.85 and not parts[0][0].led:          # pole
             wide = max(1, round(r.uniform(0.06, 0.13) * d * 2))
-            g = np.array([1, 1, 1.02]) * r.uniform(60, 190) * light
+            g = np.array([1, 1, 1.02]) * (r.uniform(60, 190) if r.random() < 0.7 else r.uniform(10, 60)) * light       # dark ones in front of a bright sky
             top = (int(2 * x), int(2 * (y + 0.1 * d)))
             end = S * 2 if r.random() < 0.8 else int(2 * (y + total * d))
             cv2.line(scene, top, (int(2 * x - s * (end - top[1])), end), tuple(float(v) for v in g), wide)
@@ -202,18 +206,16 @@ class SceneMaker:
             if art.name == 'plate' or art.name.startswith('Zusatz') or 'board' in art.name or art.disc is None:
                 continue
             cls, asp = class_of(art), art.rgba.shape[0] / art.rgba.shape[1]
-            if cls == OTHER and not art.ignore and art.name != 'disc':
-                continue                                       # rectangular or triangular board
-            dx, dy = art.disc[0] - 0.5, art.disc[1] - 0.5 * asp
-            mx, my = centre + basis @ np.array([dx, dy]) * width
-            below = plate if i + 1 < len(parts) and parts[i + 1][0].name.startswith(('plate', 'Zusatz')) else 0
-            if art.led or art.name == 'zone':
-                below = NO_PLATE_LABEL
-            new.append(Label(mx / 2 - 0.25, my / 2 - 0.25, d * art.disc[2] * width, cls, below, art.ignore))
+            below = plate if i + 1 < len(parts) and parts[i + 1][0].name.startswith(('plate', 'Zusatz')) else art.below
+            if art.led or art.name in ('zone', 'lanes'):
+                below = None
+            for *q, plate_there in [(*art.disc, below)] + art.spots:   # other boards are no signs for the finder, and the reader has to know them
+                mx, my = centre + basis @ np.array([q[0] - 0.5, q[1] - 0.5 * asp]) * width
+                new.append(Label(mx / 2 - 0.25, my / 2 - 0.25, d * q[2] * width, cls, NO_PLATE_LABEL if plate_there is None else plate_there, art.ignore or art.name == 'lanes'))
             if art.led and r.random() < 0.6:                   # glow
                 self.glow(scene, mx, my, d * width, r.uniform(0.1, 0.5))
         for l in new:
-            if r.random() < 0.10:
+            if r.random() < (0.10 if l.cls < OTHER else 0.3):
                 self.cover(scene, l)
         labels += new
 
@@ -227,11 +229,20 @@ class SceneMaker:
         scene[y0:y1, x0:x1] = part + amount * soft
 
     def cover(self, scene, l):
-        """A branch, a post or another car hides up to a quarter of the sign."""
+        """A branch, a post or another car hides up to a quarter of the sign, or half of one that is no limit. If that
+        half has the unit of a weight in it, only the place of the number shows that it is no speed."""
         r = self.rng
         H, W = scene.shape[:2]
         R = l.d                                                # radius in scene pixels (twice the size)
         a = r.uniform(0, 6.28)
+        other = np.roll(scene, (r.randint(40, H - 40), r.randint(40, W - 40)), (0, 1))
+        if r.random() < (0.4 if l.cls < OTHER else 0.7):       # a straight edge
+            free = R * (1 - 2 * r.uniform(0.08, 0.25 if l.cls < OTHER else 0.5))
+            x, y = 2 * l.x, 2 * l.y
+            x0, y0, x1, y1 = r.choice([(x + free, y - R, x + R, y + R)] * 3 + [(x - R, y - R, x - free, y + R), (x - R, y + free, x + R, y + R)])
+            part = np.s_[max(0, int(y0)):max(0, int(y1) + 2), max(0, int(x0)):max(0, int(x1) + 2)]
+            scene[part] = other[part]
+            return
         if r.random() < 0.3:                                   # thin line across
             q = r.uniform(-0.6, 0.6) * R
             n, t = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
@@ -244,7 +255,6 @@ class SceneMaker:
             b = a + r.gauss(0, 0.4)
             c = (int(2 * l.x + 1.05 * R * math.cos(b)), int(2 * l.y + 1.05 * R * math.sin(b)))
             cv2.circle(mask, c, max(1, int(R * r.uniform(0.1, 0.4))), 255, -1)
-        other = np.roll(scene, (r.randint(40, H - 40), r.randint(40, W - 40)), (0, 1))
         scene[mask > 0] = other[mask > 0]
 
     def grain(self, channels):

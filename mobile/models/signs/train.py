@@ -1,12 +1,18 @@
 """Trains the finder or the reader on scenes from make_scenes.py.
 
-usage: train.py finder|reader|plate --scenes a.npz [--scenes b.npz] --check c.npz --steps 6000 --out finder.pt [--start old.pt]
-                [--extra crops.npz]
+usage: train.py finder|reader|sign|plate --scenes a.npz [--scenes b.npz] --check c.npz --steps 6000 --out finder.pt [--start old.pt]
+                [--extra crops.npz [--extra ...]] [--same crops.npz [--same ...]] [--finder finder.pt]
 
-plate: goes on with a finished reader (--start) and changes only the part that reads the plates.
---extra (reader): views of things that are no sign but were taken for one, see mine.py.
+sign, plate: go on with a finished reader (--start) and change only the part that reads the signs or the plates.
+--extra: views of things that are no sign but were taken for one, see mine.py. With `label` in the file: of real signs.
+--finder: whatever this finder takes for a sign in the scenes is taught, too. That is what the reader gets to see in the app.
+--keep: weight of the old answers for sign and plate, those of --old or else of --start. Where that reader was right about a sign for us before, it has to stay as
+        sure as it was. So it learns new look-alikes without losing real signs, which look a little different from the drawn ones.
+        With --extra, plate keeps all old answers there, because nobody has labelled the plates in real pictures.
+--same: views of real pictures without labels, as many as of --extra. With --keep, sign keeps every old answer there, right or wrong, and the place too.
 """
 import argparse
+import copy
 import math
 import time
 
@@ -18,6 +24,9 @@ import torch.nn.functional as F
 import nets
 from artwork import PLATES
 from scene import CLASSES, NO_PLATE_LABEL, OTHER
+
+
+UNKNOWN = -100          # label that cross_entropy leaves out
 
 
 class Scenes:
@@ -146,6 +155,18 @@ def check_finder(net, scenes, limit=0.3, count=1500):
 
 
 # -- reader ------------------------------------------------------------------------------
+def add_mistakes(scenes, finder, limit=0.25):
+    """Places that the finder takes for a sign though none for us is there become look-alikes of the scenes."""
+    finder.eval()
+    with torch.no_grad():
+        for i, L in enumerate(scenes.labels):
+            found = spots(finder(torch.from_numpy(scenes.picture(i)).permute(2, 0, 1)[None].float())[0], limit)
+            signs = L[(L[:, 3] != OTHER) | (L[:, 5] == 2)]     # 2: real ones in the background
+            far = np.array([(np.hypot(signs[:, 0] - x, signs[:, 1] - y) > 0.5 * np.maximum(signs[:, 2], d)).all() for x, y, d, _ in found], bool)
+            new = [(x, y, d, OTHER, NO_PLATE_LABEL, 1) for x, y, d, _ in found[far]]
+            scenes.labels[i] = np.concatenate([L, np.array(new, np.float32).reshape(-1, 6)])
+
+
 class Views:
     """Pool of sign and plate views, cut anew from the scenes with small mistakes of the finder."""
 
@@ -192,6 +213,19 @@ class Views:
         return t[0], t[1], torch.tensor(a), torch.tensor(b), torch.tensor(fit, dtype=torch.float32), np.array(size)
 
 
+def real_views(files, label):
+    """Views of signs and plates and their labels. `label`: for files without any."""
+    files = [np.load(f) for f in files]
+    sign, plate = (torch.from_numpy(np.concatenate([f[k] for f in files])).permute(0, 3, 1, 2) for k in ('sign', 'plate'))
+    return sign, plate, torch.from_numpy(np.concatenate([f['label'] if 'label' in f else np.full(len(f['sign']), label) for f in files])).long()
+
+
+def like_before(new, old, label, known):
+    """How far the answers have moved where the old ones were right."""
+    right = known & (old.argmax(1) == label)
+    return F.kl_div(new[right].log_softmax(1), old[right].softmax(1), reduction='sum') / right.sum().clamp(min=1)
+
+
 def check_reader(net, views, count=6):
     net.eval()
     A, B, X, Y, E, D = [], [], [], [], [], []
@@ -217,10 +251,15 @@ def check_reader(net, views, count=6):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('part', choices=['finder', 'reader', 'plate'])
+    ap.add_argument('part', choices=['finder', 'reader', 'sign', 'plate'])
     ap.add_argument('--scenes', action='append', required=True)
     ap.add_argument('--check', required=True)
-    ap.add_argument('--extra')
+    ap.add_argument('--extra', action='append')
+    ap.add_argument('--same', action='append')
+    ap.add_argument('--share', type=float, default=0.125, help='of them, compared with the drawn ones')
+    ap.add_argument('--finder')
+    ap.add_argument('--keep', type=float, default=0)
+    ap.add_argument('--old')
     ap.add_argument('--steps', type=int, default=6000)
     ap.add_argument('--batch', type=int, default=0)
     ap.add_argument('--rate', type=float, default=3e-3)
@@ -238,11 +277,21 @@ def main():
     if a.start:
         net.load_state_dict(torch.load(a.start, weights_only=True))
     size = a.batch or (20 if finder else 160)
+    if a.finder and not finder:
+        guide = nets.Finder()
+        guide.load_state_dict(torch.load(a.finder, weights_only=True))
+        add_mistakes(scenes, guide)
+        add_mistakes(check, guide)
     views, held = Views(scenes, rng, a.part == 'plate'), Views(check, np.random.default_rng(3))
-    extra = np.load(a.extra) if a.extra else None
-    if extra is not None:
-        extra = [torch.from_numpy(extra[k]).permute(0, 3, 1, 2) for k in ('sign', 'plate')]
-    learning = net.plate.parameters() if a.part == 'plate' else net.parameters()
+    extra = None
+    if a.extra:
+        extra = real_views(a.extra, OTHER)
+    same = real_views(a.same, UNKNOWN) if a.same else None
+    learning = [*net.plate.parameters()] if a.part == 'plate' else [*net.sign.parameters(), *net.fit.parameters()] if a.part == 'sign' else [*net.parameters()]
+    before = copy.deepcopy(net)
+    if a.old:
+        before.load_state_dict(torch.load(a.old, weights_only=True))
+    before.eval()
     opt = torch.optim.AdamW(learning, a.rate, weight_decay=0.02)
     plan = torch.optim.lr_scheduler.OneCycleLR(opt, a.rate, total_steps=a.steps, pct_start=0.1, final_div_factor=200)
     mean, start = None, time.time()
@@ -252,21 +301,44 @@ def main():
             loss = finder_loss(net(recolour(x, rng)), *rest)
         elif a.part == 'plate':
             _, p, _, lb, _, _ = views.batch(size)
-            loss = F.cross_entropy(net.plate(nets.level(recolour(p, rng))), lb, ignore_index=NO_PLATE_LABEL)
+            p = nets.level(recolour(p, rng))
+            q = net.plate(p)
+            loss = F.cross_entropy(q, lb, ignore_index=NO_PLATE_LABEL)
+            if a.keep:
+                with torch.no_grad():
+                    old = before.plate(p)
+                loss = loss + a.keep * like_before(q, old, lb, lb != NO_PLATE_LABEL)
+                if extra is not None:                          # nobody has labelled the plates in real pictures: all old answers stay
+                    p = nets.level(recolour(extra[1][torch.from_numpy(rng.integers(0, len(extra[1]), int(size * a.share)))].float(), rng))
+                    with torch.no_grad():
+                        old = before.plate(p)
+                    loss = loss + a.keep * like_before(net.plate(p), old, old.argmax(1), torch.ones(len(p), dtype=torch.bool))
         else:
             s, p, la, lb, lf, _ = views.batch(size)
-            if extra is not None:
-                k = torch.from_numpy(rng.integers(0, len(extra[0]), size // 8))
-                s, p = torch.cat([s, extra[0][k].float()]), torch.cat([p, extra[1][k].float()])
-                la, lb = torch.cat([la, torch.full((len(k),), OTHER)]), torch.cat([lb, torch.full((len(k),), NO_PLATE_LABEL)])
+            for more in (extra, same):
+                if more is None:
+                    continue
+                k = torch.from_numpy(rng.integers(0, len(more[0]), int(size * a.share)))
+                s, p = torch.cat([s, more[0][k].float()]), torch.cat([p, more[1][k].float()])
+                la, lb = torch.cat([la, more[2][k]]), torch.cat([lb, torch.full((len(k),), NO_PLATE_LABEL)])
                 lf = torch.cat([lf, torch.full((len(k), 3), math.nan)])
-            qs, qp, qf = net(recolour(s, rng), recolour(p, rng))
+            s, p = recolour(s, rng), recolour(p, rng)
+            net.plate.train(a.part == 'reader')
+            qs, qp, qf = net(s, p)
             known = ~lf[:, 0].isnan()
-            loss = (F.cross_entropy(qs, la) + 0.5 * F.cross_entropy(qp, lb, ignore_index=NO_PLATE_LABEL) +
-                    4 * F.smooth_l1_loss(qf[known], lf[known], beta=0.03))
+            loss = F.cross_entropy(qs, la) + 4 * F.smooth_l1_loss(qf[known], lf[known], beta=0.03)
+            if a.part == 'reader':
+                loss = loss + 0.5 * F.cross_entropy(qp, lb, ignore_index=NO_PLATE_LABEL)
+            if a.keep:
+                with torch.no_grad():
+                    old, _, place = before(s, p)
+                free = la == UNKNOWN
+                loss = loss + a.keep * like_before(qs, old, torch.where(free, old.argmax(1), la), la != OTHER)
+                if free.any():
+                    loss = loss + 4 * a.keep * F.smooth_l1_loss(qf[free], place[free], beta=0.03)
         opt.zero_grad()
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(net.parameters(), 5)
+        torch.nn.utils.clip_grad_norm_(learning, 5)
         opt.step()
         plan.step()
         mean = loss.item() if mean is None else 0.98 * mean + 0.02 * loss.item()

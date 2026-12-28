@@ -207,6 +207,33 @@ void lookAlikes() {
     CHECK(w.limit.kmh == 0);
 }
 
+/// "30 t" and "60 t" at a bridge are weights, although their numbers are limits, too.
+void weightsLikeLimits() {
+    for (const char* art : {"weight_30", "weight_60"}) {
+        World w;
+        w.drive(75, {Sign{"limit_80", 55}});
+        w.drive(75, {Sign{art, 55}});
+        CHECK(w.limit.kmh == 80);
+        w.drive(75, {Sign{art, 55, 4.0f, 2.2f, 0.42f}});     // a small one
+        CHECK(w.limit.kmh == 80);
+        w.drive(75, {Sign{art, 55}, Sign{"limit_50", 55, 4.0f, 1.5f}});      // a real limit on the same pole
+        CHECK(w.limit.kmh == 50);
+    }
+}
+
+/// White boards at road works that show the way of the lanes, also with a round sign printed on one lane. Those are
+/// not for everybody, so the limit from before stays.
+void boardsForLanes() {
+    World w;
+    w.drive(75, {Sign{"limit_120", 55}});
+    for (const char* art : {"lanes", "lanes_60", "lanes_end"}) {
+        w.drive(75, {board(art, 4.5f, 1.6f)});
+        CHECK(w.limit.kmh == 120);
+    }
+    w.drive(75, {board("lanes_60", 4.5f, 1.6f), Sign{"limit_80", 65}});        // the real sign behind it
+    CHECK(w.limit.kmh == 80);
+}
+
 /// The camera rests, for example because the phone is hot: a sign may stand on the way.
 void pause() {
     World w;
@@ -310,6 +337,8 @@ int main() {
     aDrive();
     townSigns();
     lookAlikes();
+    weightsLikeLimits();
+    boardsForLanes();
     pause();
     unknownMovement();
     brokenInput();

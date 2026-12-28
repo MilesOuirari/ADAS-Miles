@@ -30,6 +30,8 @@ class Art:
         self.rgba, self.kind, self.value = rgba, kind, value
         self.ignore, self.led, self.name = ignore, led, name
         self.disc = (0.5, 0.5, 1.0)
+        self.spots = []        # more places like `disc` that look like a sign and are none for us, and what is below them
+        self.below = 0         # number of the plate that is part of the drawing
         self.levels = None
 
     def prepare(self):
@@ -116,12 +118,7 @@ class Painter:
 
     def limit(self, value):
         p, inner = self.ring()
-        if self.rng.random() < 0.05 and value < 100:           # until 1970 "km" stood behind the number
-            c, font = SIZE / 2, self.pick_font()
-            self.text(p, str(value), (c - 0.75 * inner, c - 0.5 * inner, c + 0.4 * inner, c + 0.5 * inner), (10, 10, 12, 255), font)
-            self.text(p, 'km', (c + 0.45 * inner, c + 0.2 * inner, c + 0.85 * inner, c + 0.5 * inner), (10, 10, 12, 255), font)
-        else:
-            self.number(p, inner, str(value))
+        self.number(p, inner, str(value))
         return Art(np.array(p), LIMIT, value, name='limit')
 
     def led(self, text, kind, value):
@@ -211,7 +208,7 @@ class Painter:
     # -- look-alikes ---------------------------------------------------------------------
     def odd_text(self):
         r = self.rng
-        kind = r.randrange(6)
+        kind = r.randrange(7)
         if kind == 0:
             return f"{r.choice([2.8, 3.5, 5.5, 7.5, 2, 3, 6, 9, 10, 12, 16, 18, 20, 24, 30, 38, 40]):g}".replace('.', ',') + r.choice(['t', ' t'])
         if kind == 1:
@@ -222,6 +219,8 @@ class Painter:
             return str(r.choice([1, 2, 3, 4, 6, 7, 8, 9, 12, 13, 14, 15, 16, 18, 25, 35, 45, 140, 150, 160]))
         if kind == 4:
             return r.choice(['ZOLL', 'STOP', 'TAXI', 'P', 'U', 'S', 'H', 'A', 'B', 'BUS', 'WC', '24h', 'i', 'M', '1a', '%', '-30%', '+', '3,-', 'ENDE', 'LKW'])
+        if kind == 5:                                          # nearly the number of a limit
+            return r.choice(['S', 'S', 'S', 'B', 'G', 'Z', 'O', '6', '8', '3', '9', 'SO', '3O', 'BO', '5,5', '15', '55', '150', '0'])
         return ''.join(r.choice('ABCDEFGHKLMNOPRSTUVXZ0123456789') for _ in range(r.randint(1, 4)))
 
     def other_ring(self):
@@ -243,6 +242,183 @@ class Painter:
         elif k < 0.95:
             self.pictogram(d, inner)
         return Art(np.array(p), ignore=True, name='ring')
+
+    # -- numbers that are no speed -------------------------------------------------------
+    def quantity(self, p, number, unit, x, y, h, room):
+        """Number and unit on one line, at most `room` wide. The unit is mostly smaller and stands on the same base line."""
+        r = self.rng
+        name = self.pick_font()
+        font, bold = self.font(name, 160), r.randint(0, 2 if 'Bold' in name else 6)
+        whole, _, part = number.partition(',')
+        small = r.uniform(0.4, 0.8) if r.random() < (0.5 if len(number) == 1 else 0.8) else 1.0
+        pieces = [(whole, 1.0, 0.0)]
+        if part:                                               # "5,5": the digit behind the comma is often smaller
+            pieces.append((',' + part, r.choice([1.0, r.uniform(0.6, 0.85)]), 0.02))
+        pieces.append((unit, small, r.choice([0.0, 0.03, 0.08, 0.15, 0.25, 0.35])))
+        digit = font.getbbox('0')
+        k = h / (digit[3] - digit[1])
+        spans = [(font.getlength(text) * k * size, gap * h) for text, size, gap in pieces]
+        total = sum(w + gap for w, gap in spans)
+        narrow = max(0.6, min(1.0, room / total)) * (r.uniform(0.85, 1.0) if r.random() < 0.5 else 1.0)
+        k *= min(1.0, room / (total * narrow))
+        left, foot = x - total * narrow * min(1.0, room / (total * narrow)) / 2, y + digit[3] * k - (digit[3] + digit[1]) * k / 2
+        for (text, size, _), (w, gap) in zip(pieces, spans):
+            q = k * size
+            left += gap * narrow
+            box = font.getbbox(text)
+            glyph = Image.new('L', (box[2] - box[0] + 8, box[3] - box[1] + 8), 0)
+            ImageDraw.Draw(glyph).text((4 - box[0], 4 - box[1]), text, font=font, fill=255, stroke_width=bold)
+            glyph = glyph.resize((max(1, round(glyph.width * q * narrow)), max(1, round(glyph.height * q))), Image.LANCZOS)
+            at = round(left + (box[0] - 4) * q * narrow), round(foot + (box[1] - 4 - digit[3]) * q)
+            p.paste(Image.new('RGBA', glyph.size, (10, 10, 12, 255)), at, glyph)
+            left += font.getlength(text) * q * narrow
+
+    def lorry(self, d, x, y, w, h):
+        """Side view of a lorry around x, y that drives to the left or to the right."""
+        r = self.rng
+        s, ink, cab = r.choice([-1, 1]), (10, 10, 12, 255), r.uniform(0.2, 0.32)
+        across = lambda a, b: sorted((x + s * a * w, x + s * b * w))
+        for a, b, top in ((-0.5, 0.45 - cab, -0.5), (0.5 - cab, 0.5, r.uniform(-0.3, 0.0))):
+            x0, x1 = across(a, b)
+            d.rectangle([x0, y + top * h, x1, y + 0.25 * h], fill=ink)
+        for a in (-0.38, r.uniform(-0.25, -0.05), 0.36):
+            d.ellipse([x + s * a * w - 0.22 * h, y + 0.08 * h, x + s * a * w + 0.22 * h, y + 0.5 * h], fill=ink)
+
+    def measure(self):
+        """Red ring with a weight, an axle load, a width, a height, a length or a distance: German signs 262 to 266 and 273,
+        French and Austrian ones. The number is often one that is also a limit, and then only the unit tells the difference."""
+        r = self.rng
+        p, inner = self.ring()
+        d = ImageDraw.Draw(p)
+        c, ink = SIZE / 2, (10, 10, 12, 255)
+        kind = r.choices(['weight', 'below', 'lorry', 'axle', 'width', 'height', 'length', 'gap'], [44, 13, 8, 9, 7, 8, 5, 6])[0]
+        unit = 'm' if kind in ('width', 'height', 'length', 'gap') else 't'
+        k = r.random()
+        if k < 0.25:                                           # "9t" looks like 90
+            number = str(r.randint(2, 9))
+        elif k < 0.75:
+            number = str(r.choice([*VALUES, 7, 30, 30, 40, 60, 80] if unit == 't' else [*VALUES, 7]))
+        else:
+            number = r.choice([2.8, 3.5, 3.5, 5.5, 7.5, 9, 12, 15, 16, 18, 24, 25, 26, 38, 44]) if unit == 't' else r.randint(18, 48) / 10
+            number = f'{number:g}'.replace('.', ',')
+        line = lambda y, low, high, room: self.quantity(p, number, unit, c, c + y * inner, r.uniform(low, high) * inner, room * inner)
+        if kind == 'weight':
+            line(r.uniform(-0.04, 0.04), 0.62 if len(number) > 2 else 0.68, 0.85 if len(number) > 2 else 1.12, r.uniform(1.45, 1.85))
+        elif kind == 'below':
+            h, y = r.uniform(0.7, 1.0) * inner, c - r.uniform(0.15, 0.25) * inner
+            font = self.pick_font()
+            self.text(p, number, (c - 0.72 * inner, y - h / 2, c + 0.72 * inner, y + h / 2), ink, font, r.randint(0, 4))
+            x, y, h = c + r.choice([0, 0, r.uniform(-0.35, 0.35)]) * inner, y + h / 2 + r.uniform(0.04, 0.1) * inner, r.uniform(0.25, 0.42) * inner
+            self.text(p, unit, (x - h, y, x + h, y + h), ink, font, r.randint(0, 3))
+        elif kind == 'lorry':
+            s = r.choice([-1, 1])                              # above the number or below it
+            self.lorry(d, c, c + 0.38 * s * inner, r.uniform(0.8, 1.15) * inner, r.uniform(0.35, 0.5) * inner)
+            line(-0.3 * s, 0.4, 0.6, 1.4)
+        elif kind == 'axle':
+            line(r.uniform(-0.45, -0.35), 0.38, 0.6, 1.25)
+            y, a, w = c + r.uniform(0.38, 0.5) * inner, r.uniform(0.4, 0.6) * inner, r.uniform(0.05, 0.16) * inner
+            d.line([c - a, y, c + a, y], fill=ink, width=round(0.06 * inner))
+            for x in (c - a, c + a):
+                d.rectangle([x - w, y - 0.22 * inner, x + w, y + 0.22 * inner], fill=ink)
+            d.ellipse([c - 0.1 * inner, y - 0.1 * inner, c + 0.1 * inner, y + 0.1 * inner], fill=ink)
+            if r.random() < 0.6:
+                d.line([c, y - 0.42 * inner, c, y - 0.2 * inner], fill=ink, width=round(0.06 * inner))
+        elif kind in ('width', 'height'):
+            line(0, 0.5, 0.8, 1.15 if kind == 'width' else 1.5)
+            for s in (-1, 1):
+                a, b = s * r.uniform(0.95, 1.0) * inner, r.uniform(0.18, 0.3) * inner
+                tip = [(a, -b), (a, b), (0.72 * a, 0)]
+                d.polygon([(c + x, c + y) if kind == 'width' else (c + y, c + x) for x, y in tip], fill=ink)
+        elif kind == 'length':
+            self.lorry(d, c, c - 0.25 * inner, r.uniform(0.9, 1.2) * inner, r.uniform(0.4, 0.55) * inner)
+            y = c + 0.42 * inner
+            line(0.42, 0.22, 0.38, 0.75)
+            for s in (-1, 1):
+                d.polygon([(c + s * 0.5 * inner, y - 0.14 * inner), (c + s * 0.5 * inner, y + 0.14 * inner), (c + s * 0.78 * inner, y)], fill=ink)
+        else:                                                  # between two vehicles
+            line(r.uniform(-0.5, -0.38), 0.32, 0.5, 1.2)
+            for s in (-1, 1):
+                x0, x1 = sorted((c + s * r.uniform(0.2, 0.35) * inner, c + s * r.uniform(0.7, 0.88) * inner))
+                d.rectangle([x0, c, x1, c + 0.4 * inner], fill=ink)
+                d.ellipse([(x0 + x1) / 2 - 0.1 * inner, c + 0.3 * inner, (x0 + x1) / 2 + 0.1 * inner, c + 0.5 * inner], fill=ink)
+        return Art(np.array(p), ignore=True, name='measure')
+
+    def bridge(self):
+        """Yellow disc with a black edge at old bridges: weight class of military vehicles, mostly with arrows for one or two of them."""
+        r = self.rng
+        p = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+        d = ImageDraw.Draw(p)
+        c, ink = SIZE / 2, (12, 12, 12, 255)
+        yellow = (r.randint(235, 255), r.randint(175, 225), r.randint(0, 60), 255)
+        disc(d, c - 1, yellow if r.random() < 0.5 else (255, 255, 255, 255))
+        disc(d, c - r.uniform(1, 6), ink)
+        inner = r.uniform(0.8, 0.92) * c
+        disc(d, inner, yellow)
+        number, kind = str(r.choice([*VALUES[2:], *VALUES[2:], 16, 24, 35, 45, 65, 85, 150])), r.random()
+        y = c + (0 if kind < 0.2 else -0.25 if kind < 0.8 else 0.25) * inner
+        h, w = r.uniform(0.6, 0.8) * inner, r.uniform(0.6, 0.75) * inner
+        self.text(p, number, (c - w, y - h / 2, c + w, y + h / 2), ink, None, r.randint(0, 5))
+        if kind >= 0.8:
+            self.lorry(d, c, c - 0.45 * inner, 0.9 * inner, 0.4 * inner)
+        elif kind >= 0.2:
+            for x, s in [(0, -1)] if r.random() < 0.4 else [(-0.3, 1), (0.3, -1)]:
+                x, y, a = c + x * inner, c + 0.48 * inner, r.uniform(0.2, 0.28) * inner
+                d.line([x, y - s * a, x, y + 0.2 * s * a], fill=ink, width=round(0.12 * inner))
+                d.polygon([(x - 0.7 * a, y + 0.1 * s * a), (x + 0.7 * a, y + 0.1 * s * a), (x, y + s * a)], fill=ink)
+        return Art(np.array(p), ignore=True, name='bridge')
+
+    def clock(self):
+        """Round clock. Its hands look like the stripes of an end sign."""
+        r = self.rng
+        p = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+        d = ImageDraw.Draw(p)
+        c, dark = SIZE / 2, r.random() < 0.12
+        g = r.randint(10, 90)
+        rim = r.choice([(g, g, g + 5, 255), (g, g, g + 5, 255), (190, 190, 190, 255), tuple(r.randint(0, 200) for _ in range(3)) + (255,)])
+        face, ink = ((20, 20, 24, 255), (240, 240, 235, 255)) if dark else ((r.randint(235, 255),) * 2 + (r.randint(215, 255), 255), (15, 15, 18, 255))
+        disc(d, c - 1, rim)
+        inner = c * r.uniform(0.84, 0.97)
+        disc(d, inner, face)
+        at = lambda turn, q: (c + q * inner * math.sin(turn), c - q * inner * math.cos(turn))
+        numbers, font = r.random() < 0.3, self.pick_font(0.3)
+        for i in range(12):
+            turn = i * math.pi / 6
+            if numbers:
+                x, y = at(turn, 0.8)
+                self.text(p, str(i or 12), (x - 0.12 * inner, y - 0.1 * inner, x + 0.12 * inner, y + 0.1 * inner), ink, font)
+            elif r.random() < 0.98:
+                d.line([at(turn, r.uniform(0.7, 0.82)), at(turn, 0.95)], fill=ink, width=round((0.1 if i % 3 == 0 else 0.06) * inner))
+        minute = r.uniform(0, 2 * math.pi) if r.random() < 0.65 else math.pi / 4 + r.choice([0, math.pi]) + r.gauss(0, 0.2)
+        hour = r.uniform(0, 2 * math.pi) if r.random() < 0.6 else minute + math.pi + r.gauss(0, 0.2)
+        wide = r.uniform(0.05, 0.1) * inner
+        for turn, long, w in ((hour, r.uniform(0.45, 0.62), 1.3 * wide), (minute, r.uniform(0.72, 0.9), wide)):
+            d.line([at(turn, -r.uniform(0.0, 0.25)), at(turn, long)], fill=ink, width=round(w))
+        if r.random() < 0.3:
+            d.line([at(minute + 2, -0.2), at(minute + 2, 0.85)], fill=(200, 20, 30, 255), width=round(0.03 * inner))
+        return Art(np.array(p), ignore=True, name='clock')
+
+    def logo(self):
+        """Round company sign with coloured slashes or a few letters."""
+        r = self.rng
+        p = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+        d = ImageDraw.Draw(p)
+        c, colour = SIZE / 2, lambda: tuple(r.choice([(180, 20, 30), (10, 70, 150), (20, 120, 60), (235, 150, 10), (95, 95, 100), (20, 20, 22)])) + (255,)
+        disc(d, c - 1, colour())
+        inner = c * r.uniform(0.6, 0.96)
+        disc(d, inner, (255, 255, 255, 255) if r.random() < 0.8 else colour())
+        if r.random() < 0.7:
+            n, wide = r.randint(1, 4), r.uniform(0.07, 0.25) * inner
+            ink = r.choice([(180, 20, 30, 255), (10, 70, 150, 255), (20, 120, 60, 255), (235, 150, 10, 255)])      # black: an end sign
+            a = r.choice([-1, 1]) * r.uniform(0.6, 0.95)
+            for i in range(n):
+                q = (i - (n - 1) / 2) * r.uniform(1.6, 2.2) * wide
+                x, y = q * math.cos(a), q * math.sin(a)
+                k = r.uniform(0.5, 0.8) * inner
+                d.line([c + x - k * math.sin(a), c + y + k * math.cos(a), c + x + k * math.sin(a), c + y - k * math.cos(a)], fill=ink, width=round(wide))
+        if r.random() < 0.5:
+            name = ''.join(r.choice('ABCDEFGHKLMNOPRSTUVWZ&+') for _ in range(r.randint(1, 3)))
+            self.text(p, name, (c - 0.6 * inner, c - 0.35 * inner, c + 0.6 * inner, c + 0.35 * inner), colour())
+        return Art(np.array(p), ignore=True, name='logo')
 
     def pictogram(self, d, inner):
         """Dark or red blobs and bars, roughly like vehicles, arrows and figures."""
@@ -304,6 +480,163 @@ class Painter:
             d.rounded_rectangle([x - w, y - h, x + w, y + h], radius=9, fill=(g, g, g, 255))
         p.paste(a, (0, 0))
         return Art(np.array(p), ignore=True, name='slashed')
+
+    def diamond(self, end=False):
+        """Priority road (306) and its end (307): white edge, yellow centre, from fresh to nearly white."""
+        r = self.rng
+        big = 2 * SIZE
+        p = Image.new('RGBA', (big, big), (0, 0, 0, 0))
+        d = ImageDraw.Draw(p)
+        c, pale = big / 2, r.random() ** 2
+        square = lambda q, fill: d.polygon([(c, c - q), (c + q, c), (c, c + q), (c - q, c)], fill=fill)
+        g = r.randint(10, 90)
+        square(c - 1, (g, g, g, 255) if r.random() < 0.6 else (255, 255, 255, 255))
+        square(0.96 * c, (255, 255, 255, 255))
+        square(r.uniform(0.55, 0.68) * c, tuple(round(a + (b - a) * pale) for a, b in zip((250, r.randint(180, 215), 10), (250, 240, 215))) + (255,))
+        if end:
+            for i in range(-2, 3):
+                q = i * 0.075 * c
+                d.line([0.52 * c + q, 1.48 * c + q, 1.48 * c + q, 0.52 * c + q], fill=(20, 20, 20, 255), width=round(0.035 * c))
+        return Art(np.array(p.resize((SIZE, SIZE), Image.LANCZOS)), name='diamond')
+
+    def carrier(self, sign):
+        """A round sign on a plain panel, as on trailers of road works and gantries. It counts like one on a pole."""
+        r = self.rng
+        h = round(SIZE * r.uniform(1.0, 1.9))
+        ground = r.choice([(255, 255, 255, 255), (255, 255, 255, 255), (250, 200, 0, 255), (225, 245, 40, 255), (150, 152, 155, 255), (20, 20, 22, 255)])
+        p = Image.new('RGBA', (SIZE, h), ground)
+        d = ImageDraw.Draw(p)
+        ink = (12, 12, 12, 255) if sum(ground[:3]) > 200 else (240, 240, 240, 255)
+        if r.random() < 0.5:
+            d.rectangle([4, 4, SIZE - 5, h - 5], outline=ink, width=r.randint(3, 7))
+        s = round(SIZE * r.uniform(0.6, 0.85))
+        x, y = (SIZE - s) // 2, r.randint(12, max(13, min(h - s - 8, 60)))
+        ring = Image.fromarray(sign.rgba).resize((s, s), Image.LANCZOS)
+        p.paste(ring, (x, y), ring)
+        rest, text = h - y - s, 0
+        if rest > 60 and r.random() < 0.6:
+            self.text(p, r.choice(['Baustelle', 'STAU', 'Achtung', f'{r.randint(2, 20) * 100} m', f'{r.randint(1, 9)} km']), (24, y + s + 14, SIZE - 24, min(h - 12, y + s + 74)), ink)
+            text = PLATES.index('info')
+        art = Art(np.array(p), sign.kind, sign.value, name='carrier')
+        art.disc, art.below = (0.5, (y + s / 2) / SIZE, s / SIZE), text
+        return art
+
+    # -- boards for lanes ----------------------------------------------------------------
+    def lanes(self, sign=None):
+        """Board that shows which way the lanes go: moved, joined, more or fewer of them (German signs 500 to 551, also in
+        the colours of other countries). `sign`: gives round signs that are printed on some of the lanes. The line of the lane
+        goes on below them, which means the same as a plate with an arrow: not for everybody."""
+        r = self.rng
+        big = 2 * SIZE
+        tall = r.choice([1.28, 1.28, 1.28, r.uniform(0.75, 1.5)])
+        strip = r.uniform(0.18, 0.28) if r.random() < 0.15 else 0.0          # distance below the lanes
+        p = Image.new('RGBA', (big, round(big * (tall + strip))), (0, 0, 0, 0))
+        d = ImageDraw.Draw(p)
+        white, black = (255, 255, 255, 255), (12, 12, 12, 255)
+        ground, ink = r.choices([(white, black), ((250, r.randint(175, 210), 0, 255), black), ((0, 75, 165, 255), white), (black, white)], [78, 9, 9, 4])[0]
+        d.rounded_rectangle([0, 0, big - 1, p.height - 1], radius=0.05 * big, fill=ground)
+        if r.random() < 0.9:
+            inset = r.uniform(0.008, 0.02) * big
+            d.rounded_rectangle([inset, inset, big - inset, p.height - inset], radius=0.045 * big, outline=ink, width=round(r.uniform(0.01, 0.022) * big))
+        wide, side = r.uniform(0.045, 0.075), r.choice([-1, 1])
+        head = r.uniform(1.05, 1.3) * wide
+        ways, thin = self.lane_ways(tall, side, wide, bool(sign))
+
+        def line(points, w):
+            d.line([(x * big, y * big) for x, y in points], fill=ink, width=round(w * big), joint='curve')
+        for points in thin:
+            line(points, 0.3 * wide)
+        for points in ways:
+            (x0, y0), (x1, y1) = points[-2:]
+            n = math.hypot(x1 - x0, y1 - y0)
+            u, v = (x1 - x0) / n, (y1 - y0) / n
+            tip, foot = (x1 + 1.8 * head * u, y1 + 1.8 * head * v), (x1 - 0.1 * head * u, y1 - 0.1 * head * v)
+            line(points, wide)
+            d.polygon([(a * big, b * big) for a, b in (tip, (foot[0] - head * v, foot[1] + head * u), (foot[0] + head * v, foot[1] - head * u))], fill=ink)
+        spots = []
+        if sign:
+            for points in r.sample(ways, min(len(ways), r.choice([1, 1, 2, 3]))):
+                q = r.uniform(0.3, 0.45) if r.random() < 0.8 else r.uniform(0.45, 0.6)
+                x, y = r.choice(points[len(points) // 3:max(len(points) // 3 + 1, 2 * len(points) // 3)])
+                x, y = min(max(x, 0.6 * q), 1 - 0.6 * q), min(max(y, 0.6 * q), tall - 0.6 * q)
+                if any(math.hypot(x - a, y - b) < 0.5 * (q + c) for a, b, c, _ in spots):
+                    continue
+                art, gap_round = sign(), 0.5 * q * r.uniform(1.0, 1.12)
+                d.ellipse([(x - gap_round) * big, (y - gap_round) * big, (x + gap_round) * big, (y + gap_round) * big], fill=ground)
+                ring = Image.fromarray(art.rgba).resize((round(q * big),) * 2, Image.LANCZOS)
+                p.paste(ring, (round((x - q / 2) * big), round((y - q / 2) * big)), ring)
+                spots.append((x, y, q, PLATES.index('others')))
+        if strip:
+            line([(0.02, tall), (0.98, tall)], 0.015)
+            self.text(p, f'{r.randint(1, 20) * 100} m', (0.15 * big, (tall + 0.15 * strip) * big, 0.85 * big, (tall + 0.85 * strip) * big), ink)
+        art = Art(np.array(p.resize((SIZE, round(p.height / 2)), Image.LANCZOS)), name='lanes')
+        art.spots = spots + [(r.uniform(0.2, 0.8), r.uniform(0.2, 0.8) * tall, r.uniform(0.3, 0.8), None) for _ in range(2)]
+        return art
+
+    def lane_ways(self, tall, side, wide, printed):
+        """Lines of the lanes from the bottom to the arrow and thin lines between them, in widths of the board."""
+        r = self.rng
+        low, high = 0.9 * tall, 0.2 * tall
+        turned = lambda points: [(x, tall - y) for x, y in points]           # for the traffic that comes towards us
+        bend = lambda x0, x1, a, b: [(x0 + (x1 - x0) * (3 - 2 * q) * q * q, a + (b - a) * q) for q in (i / 14 for i in range(15))]
+        n = r.choice([1, 2, 2, 3, 3, 4, 5])
+        gap = min(r.uniform(0.15, 0.3), 0.8 / n)
+        kind = r.choices(['moved', 'short', 'straight', 'fewer', 'more', 'joined'], [90, 8, 40, 13, 12, 8] if printed else [45, 8, 14, 13, 12, 8])[0]
+        ways, thin = [], []
+        if kind == 'moved':
+            n = min(n, 3)
+            gap = r.uniform(0.14, 0.24)
+            stay = r.choice([0, 0, 0, 1, 1, 2])
+            shift = r.uniform(0.35, 0.65) if printed else r.uniform(0.25, 0.55)
+            first = 0.5 - side * (shift + gap * (n - 1)) / 2 - side * 0.5 * gap * stay
+            stretch = r.uniform(0.0, 0.4 if printed else 0.25) * tall
+            for i in range(n):
+                x = first + side * gap * i
+                own = shift * (r.uniform(0.4, 0.8) if stay and i == 0 and r.random() < 0.4 else 1)
+                ways.append([(x, low)] + bend(x, x + side * own, low - 0.4 * stretch, high + 0.6 * stretch) + [(x + side * own, high)])
+            last = ways[-1][-1][0]
+            ways += [[(last + side * gap * (i + 1), low), (last + side * gap * (i + 1), 0.5 * tall), (last + side * gap * (i + 1), high)] for i in range(stay)]
+            x = r.uniform(0.35, 0.65)
+            if r.random() < 0.6:                                             # the barrier with a hole in it
+                a, b = r.uniform(0.02, 0.05), 0.14 * tall
+                thin.append([(x - a, 0.03), (x - 0.4 * a, b), (x + 0.4 * a, b), (x + a, 0.03)])
+                if r.random() < 0.6:
+                    thin.append(turned(thin[0]))
+            elif r.random() < 0.4:
+                thin.append([(x, 0.07 * tall), (x, 0.93 * tall)])
+        elif kind == 'short':
+            n = min(n, 3)
+            first, amount = 0.5 - gap * (n - 1) / 2, side * r.uniform(0.05, 0.14)
+            for i in range(n):
+                x = first + gap * i
+                a, b = 0.62 * tall, 0.38 * tall
+                there = [(x, low), *bend(x, x + amount, low - 0.1, a), *bend(x + amount, x, b, high + 0.05), (x, high)]
+                ways.append(turned(there) if i == 0 and n > 1 and r.random() < 0.4 else there)
+        elif kind == 'joined':
+            x0, y0 = r.uniform(0.12, 0.25), r.uniform(0.3, 0.45) * tall
+            for i in range(max(2, n)):
+                x, y = x0 + 0.15 * i, y0 + 0.13 * i
+                straight = i < max(2, n) / 2
+                ways.append([(x, y), (x + 0.25, y - 0.25)] if straight else [(x + 0.05, 0.95 * tall), (x + 0.05, y), (x + 0.25, y - 0.2)])
+            if side < 0:
+                ways = [[(1 - x, y) for x, y in w] for w in ways]
+        else:
+            first = 0.5 - gap * (n - 1) / 2
+            ways = [[(first + gap * i, low), (first + gap * i, 0.5 * tall), (first + gap * i, high)] for i in range(n)]
+            if n > 1 and r.random() < 0.35:
+                for i in range(r.randint(1, n - 1)):
+                    ways[i] = turned(ways[i])
+            x, y = ways[-1 if side > 0 else 0][0][0] + side * gap, r.uniform(0.45, 0.6) * tall
+            q = r.uniform(0.5, 0.8) * gap
+            if kind == 'fewer':
+                ways.append([(x, low), (x, y), (x - side * q, y - q)])
+            elif kind == 'more':
+                ways.append([(x + side * 0.0, y + q), (x - side * q, y), (x - side * q, high)] if r.random() < 0.5 else [(x + side * q, y + q), (x, y), (x, high)])
+        most = max(abs(x - 0.5) for w in ways for x, _ in w)
+        if most > 0.46 - wide:                                               # keep them on the board
+            k = (0.46 - wide) / most
+            ways = [[(0.5 + (x - 0.5) * k, y) for x, y in w] for w in ways]
+        return ways, thin
 
     # -- plates --------------------------------------------------------------------------
     def plate(self, kind):
@@ -443,10 +776,9 @@ def load_official(folder):
         number = re.match(r'Zeichen_(\d+)(\.\d)?(-(\d+))?', f)
         if not number or 'integriertem' in f:
             continue
+        if re.search(r'\(\d+_km', f):                          # of 1970, "40 km": looks like "40 t"
+            continue
         n, v = int(number[1]), int(number[4] or 0)
-        older = re.search(r'\((\d+)_km', f)                    # "Zeichen 274 (40 km)" of 1970
-        if older:
-            v = int(older[1])
         art = Art(m, name=f)
         if n == 274 and not number[2] and v in VALUES:
             art.kind, art.value = LIMIT, v
@@ -454,8 +786,8 @@ def load_official(folder):
             art.kind, art.value = END_LIMIT, v
         elif n == 282:
             art.kind = END_ALL
-        elif n == 274 or n == 310 or n == 311:
-            continue                                           # zone signs are drawn: the ring must be located
+        elif n == 274 or n == 310 or n == 311 or 500 <= n <= 551:
+            continue                                           # zone signs are drawn: the ring must be located; lane boards, too: the official ones are for the test
         art.ignore = art.kind == OTHER and 250 <= n <= 281
         signs.append(art)
     return signs, plates
@@ -480,8 +812,9 @@ class Stock:
 class Shop:
     """Hands out sign and plate pictures in useful proportions."""
 
-    def __init__(self, svg_dir, font_dir, seed):
+    def __init__(self, svg_dir, font_dir, seed, lanes=0.2, measures=0.2):
         self.rng = random.Random(seed)
+        self.lanes, self.measures = lanes, measures            # shares of the boards for lanes and of the weights and sizes among the look-alikes
         self.paint = Painter(font_dir, self.rng)
         signs, self.plates = load_official(svg_dir)
         self.limits = {a.value: a for a in signs if a.kind == LIMIT}
@@ -501,9 +834,8 @@ class Shop:
             return self.paint.led(str(v), LIMIT, v)
         if k < 0.23:
             return self.paint.zone(r.choice([v, 30, 30, 20]))
-        if k < 0.60 and v in self.limits:
-            return self.limits[v]
-        return self.paint.limit(v)
+        sign = self.limits[v] if k < 0.60 and v in self.limits else self.paint.limit(v)
+        return self.paint.carrier(sign) if r.random() < 0.12 else sign
 
     def new_end(self):
         r, v = self.rng, self.rng.choice(VALUES)
@@ -512,12 +844,19 @@ class Shop:
             return r.choice(self.end_all) if self.end_all and r.random() < 0.5 else self.paint.end()
         if k < 0.42:
             return self.paint.zone(r.choice([30, 30, 20, v]), end=True)
-        if k < 0.70 and v in self.ends:
-            return self.ends[v]
-        return self.paint.end(v)
+        sign = self.ends[v] if k < 0.70 and v in self.ends else self.paint.end(v)
+        return self.paint.carrier(sign) if r.random() < 0.12 else sign
 
     def new_other(self):
         r = self.rng
+        if r.random() < self.lanes:
+            return self.paint.lanes(self.printed if r.random() < 0.6 else None)
+        if r.random() < self.measures:
+            return self.paint.measure()
+        if r.random() < 0.2:
+            return r.choice([self.paint.bridge, self.paint.bridge, self.paint.clock, self.paint.clock, self.paint.logo])()
+        if r.random() < 0.06:
+            return self.paint.diamond(r.random() < 0.4)
         k = r.random()
         if k < 0.30 and self.round:
             return r.choice(self.round)
@@ -532,6 +871,16 @@ class Shop:
         if k < 0.93:
             return self.paint.led(self.paint.odd_text(), OTHER, 0)
         return self.new_board()
+
+    def printed(self):
+        """Round sign on a board for lanes."""
+        r, v = self.rng, self.rng.choice(VALUES)
+        k = r.random()
+        if k < 0.45:
+            return self.limits[v] if v in self.limits and r.random() < 0.4 else self.paint.limit(v)
+        if k < 0.6:
+            return self.ends[v] if v in self.ends and r.random() < 0.4 else self.paint.end(v)
+        return self.paint.measure() if k < 0.75 else self.paint.other_ring() if k < 0.88 else self.paint.coloured_disc()
 
     def new_board(self):
         return self.rng.choice(self.boards) if self.boards and self.rng.random() < 0.6 else self.paint.board()

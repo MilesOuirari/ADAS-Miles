@@ -328,16 +328,17 @@ class Boards(Painter):
                 self.text(p, place_name(r) + f' {r.randint(1, 60)} km', (box[0], a, box[2], b), INK)
         return self.art(p, ELSE, 'pointer', 0.4)
 
-    def diversion(self):
-        """455, 457: "U 3", "Umleitung", their end crossed out like the end of a town."""
+    def diversion(self, real_end=False):
+        """455, 457: "U 3", "Umleitung", their end crossed out like the end of a town. `real_end`: 457.2 as it stands at the
+        roads, one word, three times as wide as high. The finder takes it for the lower half of the end of a town."""
         r = self.rng
-        k = r.random()
+        k = 0.0 if real_end else r.random()
         ground = self.yellow()
         if k < 0.35:                                           # word, mostly crossed out
-            ended = r.random() < 0.7
-            h = round(WIDE * r.uniform(0.25, 0.68 if ended else 0.45))
+            ended = real_end or r.random() < 0.7
+            h = round(WIDE * (r.uniform(0.27, 0.4) if real_end else r.uniform(0.25, 0.68 if ended else 0.45)))
             p, d, m = self.sheet(WIDE, h, ground)
-            rows = [(r.choice(['Umleitung'] * 6 + ['Umleitung U 5', 'Umleitungsende', 'Baustelle', 'Umleitung LKW']), 1.0, r.uniform(0.75, 1.0))]
+            rows = [('Umleitung', 1.0, r.uniform(0.75, 1.0))] if real_end else [(r.choice(['Umleitung'] * 6 + ['Umleitung U 5', 'Umleitungsende', 'Baustelle', 'Umleitung LKW']), 1.0, r.uniform(0.75, 1.0))]
             if h > 0.5 * WIDE and r.random() < 0.5:
                 rows.append((r.choice(['für LKW', 'Ende', 'Zentrum', 'Richtung ' + place_name(r), place_name(r)]), 0.7, r.uniform(0.4, 0.8)))
             self.lines(p, rows, (m + 10, m + 6, WIDE - m - 10, h - m - 6), INK, self.pick_font(0.8))
@@ -422,7 +423,7 @@ class Boards(Painter):
 
 
 OFFICIAL_TOWN = {r'Zeichen_310': ENTRY, r'Zeichen_311': END}
-OFFICIAL_ELSE = r'Zeichen_(385|386|401|41|42|43[468]|439|44[2359]|45[0-9]|460|224|50[01])|Bild_(4[1-7]|5[67])|Umleitung'
+OFFICIAL_ELSE = r'Zeichen_(385|386|401|41|42|43[468]|439|44[2359]|45[0-9]|460|224)|Bild_(4[1-7]|5[67])|Umleitung'
 
 
 class BoardShop:
@@ -450,6 +451,9 @@ class BoardShop:
 
     def new_other(self):
         r, p = self.rng, self.paint
-        make = r.choices([p.table, p.distances, p.plan, p.pointer, p.diversion, p.works, p.advert, p.small, p.plain, p.foreign, p.hamlet, None],
-                         [16, 9, 6, 8, 13, 11, 10, 6, 4, 9, 4, 8])[0]
-        return make() if make else r.choice(self.official[ELSE])
+        make = r.choices([p.table, p.distances, p.plan, p.pointer, p.diversion, p.works, p.advert, p.small, p.plain, p.foreign, p.hamlet, p.lanes,
+                          lambda: p.diversion(True), None], [16, 9, 6, 8, 13, 11, 10, 6, 4, 9, 4, 6, 16, 8])[0]
+        art = make() if make else r.choice(self.official[ELSE])
+        if art.name == 'lanes':
+            art.kind, art.tall = ELSE, 1.6
+        return art

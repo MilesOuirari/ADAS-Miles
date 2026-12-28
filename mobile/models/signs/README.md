@@ -62,12 +62,22 @@ A limit ends with
 | Plate "bei Nässe" (when wet) | Shown with `wet_only`, unless a lower limit already applies |
 | Plate with hours | Not shown, because the reader does not know the hours. If the sign is lower than the shown limit, the limit becomes unknown |
 | Plate for lorries, weights, with an arrow or "Ausfahrt" (exit) | Ignored |
+| Weight, axle load, width, height, length or distance in a red ring ("30 t", "2 m") | Never a limit. The last limit stays |
+| Board for lanes at road works (500 to 551) | Never a limit and never an end sign. The last limit stays |
+| Round sign printed on such a board (80, 2 m, end of 80, ... on the line of a lane) | Ignored, see below |
 | Plate with a reason or a length | Like no plate |
 | Plate that cannot be read | Ignored |
 | The same sign twice on one side of us | Belongs to a parallel road, ignored |
 | Sign more than 5.5 m to the right that we pass 2.4 times faster than it allows | Belongs to an exit, ignored |
 | Gantry with different numbers | The one above our lane counts. If none is clearly above us: ignored |
 | Two different signs at one place, equally near | Unknown |
+| Faster than 80 km/h, and more than four times as fast as the sign allows | Ignored: nobody is asked for that. It is a yard, or a letter that looks like a 5 |
+
+**Round signs printed on boards for lanes.** Such a sign is for one lane, and the app does not know in which lane the car is. Showing
+it can be wrong in both directions: "80" for the left lane is no limit for the right one, and the printed end of a limit would delete
+a limit that still applies. So the board changes nothing: the limit from before stays. This is the same decision as for plates with
+an arrow and for gantries without a sign above us. The price: if only such a board announces a lower limit for our lane, the
+old and higher limit stays on the display until the next sign on a pole.
 
 **Not read:**
 
@@ -79,8 +89,8 @@ A limit ends with
 - Start and end of motorways, living streets (blue sign, walking speed), limits painted on the road.
 
 A turn inside a town makes the limit unknown, although 50 still applies there. "Zone 30" ends only by its end sign or a town
-sign. Values other than 5, 10, 20, ... 130 (15, 25, 45 in France) are rejected on purpose. Signs are not read while the speed of
-the car is unknown.
+sign, and that end sign is often missed, see "Known limits". Values other than 5, 10, 20, ... 130 (15, 25, 45 in France) are
+rejected on purpose. Signs are not read while the speed of the car is unknown.
 
 ## The network
 
@@ -94,13 +104,16 @@ app from it: both finders are in the first one, because they share a layer.
 | Finder of town signs | The same strip and the first layer of the other finder | For every 16 x 16 pixels: is here a town sign, its exact centre, width and height |
 | Reader of town signs | At most 4 found boards as 64 x 48 pixels | Town begins, town ends, something else; correction of centre, width and height |
 
-The weights of the parts for round signs are the same as before the town signs came, and so are their outputs.
+The reader of round signs sees where the line of a lane comes out of a printed sign, above it in the first view and below it in the
+second one. It calls the sign "something else". That does most of the work. The part for the plates calls the line below a plate with
+an arrow. It is the second evidence, and it is weaker, because a sure answer cost real signs: it took dark poles in front of a bright sky
+for such a line. Without it a clearly visible printed "60" was still shown.
 Inputs are RGB from 0 to 255, the scaling is inside the network. If the correction is large, the sign is read a second time.
 
 ## Training data
 
-All round signs in the training pictures are drawn, and so are nearly all town signs and the boards that look like them.
-No sign data set was used.
+Most signs in the training pictures are drawn. The exceptions are 158 round limit signs and 160 town signs in street pictures, many
+things in real pictures that only look like a sign, and about 3900 French signs from a collection of cut out signs.
 
 | What | Source | Licence |
 |---|---|---|
@@ -108,13 +121,22 @@ No sign data set was used.
 | Digits, place names and texts of other signs | Fonts D-DIN, Barlow, Barlow Condensed, Barlow Semi Condensed, Alatsi, Archivo Narrow, Dosis, Francois One, Heebo, Overpass, PT Sans, Public Sans, Rubik, Saira, Share Tech Mono, Viga | SIL Open Font License 1.1 |
 | The same | Font Roboto Condensed | Apache License 2.0 |
 | Backgrounds | 1300 street pictures from France, from [Panoramax](https://panoramax.xyz), ids in `backgrounds.txt` | Etalab Open Licence 2.0 (source has to be named) |
-| Backgrounds of the town signs, real town signs and real look-alikes | 6325 street pictures from Germany, Panoramax, server of the IGN, ids of the sequences in `backgrounds.txt` | Etalab Open Licence 2.0 (source has to be named) |
+| Backgrounds of the town signs, real town signs, 158 real limit signs and real look-alikes | 6325 street pictures from Germany, Panoramax, server of the IGN, ids of the sequences in `backgrounds.txt` | Etalab Open Licence 2.0 (source has to be named) |
+| Real French signs: 1994 limits, 545 ends, about 1370 weights, axle loads, widths, heights and bans | [`Panoramax/classified_fr_road_signs`](https://huggingface.co/datasets/Panoramax/classified_fr_road_signs), every second picture of up to 400 of a kind, training part only | Etalab Open Licence 2.0 (source has to be named) |
 | Backgrounds | 280 frames from 14 of the 18 development drives (comma2k19) | MIT |
 
-`artwork.py` draws the round signs: 14 values in several digit shapes, prohibition signs with other content, signs for weight,
-height and width, end signs in German and French style, black LED signs, stickers of lorries, zone boards, plates.
+`artwork.py` draws the round signs: 14 values in several digit shapes, prohibition signs with other content, end signs in German and
+French style, black LED signs, stickers of lorries, zone boards, plates, round signs on plain panels, priority signs from fresh to nearly
+white, and boards for lanes with and without round signs printed on them. Weights, axle loads, widths, heights, lengths and distances
+(262 to 266, 273 and the French and Austrian forms) are drawn with the numbers of the limits most of the time: "t" or "m" beside the number,
+below it, small or large, with a lorry, an axle or arrows. Yellow signs for the weight of military vehicles at bridges, round clocks
+and company signs are look-alikes, too. Two official drawings from 1970 with a small "km" behind the number are left out, see
+"Weights are no limits". The boards
+for lanes are made from random lines, bends and arrows. The official drawings of them (500 to 551) are kept out of the training, so
+that the test below shows what happens with shapes that the network has never seen.
 `scene.py` puts them into the backgrounds with perspective, light, shadow, dirt, stickers, rain drops, fog, glare at night,
-motion blur, noise, sharpening, JPEG errors, partial cover and sizes from 9 to 130 pixels.
+motion blur, noise, sharpening, JPEG errors, partial cover and sizes from 9 to 130 pixels. Of the look-alikes up to a half is covered,
+of the limits up to a quarter.
 
 `boards.py` draws the yellow boards. Town signs: real and invented names, one to four lines with district and municipality,
 second name in small letters, black or no inner frame, end signs with a name crossed out in red alone or below the next place
@@ -127,6 +149,18 @@ lorries, number plates, street names, yellow things without text, the green sign
 town sign was looked at by eye: 77 pictures of an entry and 83 of an end are used, each in ten views, 392 places that nobody can
 tell for sure are left out. 5000 of 10178 other places are used as examples of "no town sign".
 
+`mine.py` does the same for round signs. In 3624 of the German pictures the finder saw 23873 places. All that the reader took for an
+end sign (618), and the likely ones among the others, were looked at by eye. 10114 things are used as look-alikes: trees, windows, roofs,
+wheels, lane markings, bollards, triangles. 158 readable limit signs are used with their value. Places with much red in the ring
+that the reader rejected (3455) are left out, because some are real signs that are only blurred. For the last training 10261 of these
+places and 227 limits were used without a label: the new reader has to answer there like the reader before. 9 misread limits got
+their value, 9 doubtful ones were left out.
+
+`french.py` takes the real French signs. The weights, sizes, bans and limits have labels, the end signs only have to stay as they are.
+
+The pictures of the collection come from the same streets again and again, so its validation part may show signs that the training has
+seen in another picture.
+
 Not used because the licence does not clearly allow commercial use: GTSRB and GTSDB (no licence that says so),
 Mapillary Traffic Sign Dataset (non-commercial). LISA has only US signs. The pictures from Panoramax with the licence
 CC BY-SA 4.0 are used for tests only.
@@ -136,6 +170,287 @@ CC BY-SA 4.0 are used for tests only.
 One case is one passed sign. It is *right* if the display changes to its value (or stays quiet, if the sign is not for us),
 *silent* if a sign that counts is missed, *wrong* if anything else is shown. For the signs that count (a limit or end sign for
 us): recall = right / all of them, precision = right / (right + all wrong cases, also those with other signs).
+
+The readers were trained twice more after the first tests: both of them for boards at road works, and at last only the reader of the round
+signs, for weights. The finders and the reader of the town signs did not change in the last training. "Before" in the next part means
+the readers after the training for boards. The tables further down say which readers they belong to.
+
+### Weights are no limits (last training)
+
+**The mistake.** The training before had only one official drawing of a "40". It is from 1970 and has a small "km" behind the number. More than
+a third of all drawn 40s looked like that, so the network had learned that small letters behind a 40 mean nothing. And the drawn weights hardly
+ever had a number that is also a speed. Both are changed. The price: a sign from that time with "km" on it is often missed now, see below.
+
+**Drawn signs in real drives**: written by a second program with other fonts, other shapes and other places of the letters than
+`artwork.py`. Real limits stand between them, so that a deleted limit is noticed, too. "Wrong" is a changed or deleted limit. Four
+drives, two of them at night, both versions with the same pictures. No seed was used
+for training, and none for a choice before the last step, except those of the check below (4101 to 4302 and 2401 to 2405), which had shown the mistake.
+
+| Drawn | Wrong before | Wrong now |
+|---|---|---|
+| "30 t", 2.5 pictures per second, seeds 8001-8003 | 31 of 161 (19.3 %) | 0 of 161 (0.0 %) |
+| "30 t", 10 pictures per second, seeds 8011-8012 | 22 of 108 (20.4 %) | 1 of 108 (0.9 %) |
+| Weights, axle loads, widths, heights, lengths and distances, three quarters of them with the number of a limit, 2.5 pictures per second, seeds 8101-8103 | 15 of 158 (9.5 %) | 0 of 158 (0.0 %) |
+| The weights 40, 60 and 80 t of the check below, seeds 4101-4104, 4301-4302 | 10 of 131 (7.6 %) | 0 of 131 (0.0 %) |
+| Other weights and sizes of the check below, seeds 4101-4104, 4301-4302 | 2 of 188 (1.1 %) | 0 of 188 (0.0 %) |
+| One digit and a "t": "3 t", "6 t", "8 t", "9 t", seeds 8903-8904 | 1 of 107 (0.9 %) | 0 of 107 (0.0 %) |
+| Round clocks, seeds 2401-2405 | 7 of 33 (21.2 %) | 1 of 33 (3.0 %) |
+| Round company signs, some with a slash, seeds 2401-2405 | 3 of 44 (6.8 %) | 3 of 44 (6.8 %) |
+
+Together 1 of 853 signs of this kind is wrong now. For "30 t" alone it is 1 of 269, which only
+proves less than 1.8 % (with 95 % certainty). The wrong one is half covered, and just the half with the "t": nothing but the place of the number tells it
+from a 30. **The check below had other drawings and a worse result**: 5 of 533 (0.9 %), and those signs were in full view.
+
+**Clocks and bridges.** 1 of 33 round clocks deletes the limit now, before it was 7. Company signs are as before, 3 of 44. The one thing at a beacon
+is no mistake: the 130 that is shown there really stands in front of it. Yellow signs for military vehicles changed no limit in 105 tries, not
+before and not with the version before the last step. In single views 10 % of them look more like a limit than like anything else (before 19 %).
+
+The version before the last step had been measured with most of these seeds. It took 3 of 17 signs "9 t" for a 90 (seeds 8901-8902), that is why
+there was a last step.
+
+**From which size the "t" can be read.** The same numbers with and without a "t" beside them, 250 single views for every size, blurred,
+turned and noisy like in the street:
+
+| Pixels | 9-11 | 11-13 | 13-15 | 15-18 | 18-22 | 22-27 | 27-34 | 34-45 | 45-64 |
+|---|---|---|---|---|---|---|---|---|---|
+| Weight read as a limit, before | 66 % | 64 % | 68 % | 64 % | 64 % | 64 % | 57 % | 58 % | 54 % |
+| Weight read as a limit, now | 21 % | 7 % | 4 % | 4 % | 3 % | 0.4 % | 0 % | 0 % | 0 % |
+| The same surely (over 90 %), before | 26 % | 32 % | 42 % | 42 % | 48 % | 46 % | 45 % | 46 % | 42 % |
+| The same surely, now | 2 % | 0 % | 0 % | 0.4 % | 1 % | 0 % | 0 % | 0 % | 0 % |
+| Limit read surely, before | 65 % | 85 % | 94 % | 100 % | 100 % | 100 % | 100 % | 100 % | 100 % |
+| Limit read surely, now | 64 % | 85 % | 94 % | 100 % | 100 % | 100 % | 100 % | 100 % | 100 % |
+
+Below 11 pixels the letter is one or two pixels wide, and every fifth view is wrong. From 13 pixels on it is 1 view of 25, from 22 pixels on
+1 of 250. With the drawings of the check below it is still 1 of 25 to 40 for large views. A limit needs a view of 20 pixels, and large views count
+more, so no extra rule for weights was added in `sign_track`.
+
+**Real pictures.** Only six real signs of this kind were found (Panoramax, CC BY-SA 4.0, tests only). Four are "40 t", 16 to 42 pixels
+large: the reader before took them for a 40, now not one of 160 views is a limit. A "6 t" of 34 pixels with the letter close to the digit was a
+60 in 55 % of the views, now in 15 %. **Not solved**: a ban for lorries behind a bush is read as a limit in 68 % of the views, before it was 72 %.
+Of 100 French weights in the validation part 1 is surely read as a limit, before it was 2.
+
+**What must not get worse.** The same tests as for the training before:
+
+| Test | Before the training for boards | Before | Now |
+|---|---|---|---|
+| Real signs A: right, silent, wrong | 29, 9, 0 | 29, 9, 0 | 30, 8, 0 |
+| Real signs B: right, silent, wrong | 15, 12, 1 | 15, 12, 1 | 16, 11, 1 |
+| T: entries of 29, ends of 26 | 16, 13 | 16, 14 | 16, 14 |
+| U: entries of 50, ends of 39 | 27, 24 | 28, 23 | 27, 24 |
+| Second check: entries of 48, ends of 49 | 22, 26 | 22, 24 | 22, 25 |
+| The same for the view of a phone: entries of 27, ends of 13 | 16, 8 | 17, 8 | 17, 8 |
+| Round limits and ends that are shown near signs of road works | - | 67 | 68 |
+| Drawn round signs, seeds 421-422: silent, wrong | 5, 1 of 52 | 0, 2 of 50 | **5**, 1 of 53 |
+| Drawn round signs, seeds 5101-5102: silent, wrong | 4, 2 of 54 | 4, 0 of 54 | 5, 0 of 54 (version before the last step) |
+| Drawn town signs, seeds 3201-3202, 43 that count: silent, wrong | 5, 0 | 6, 0 | not measured |
+| Real French limits: right, right and sure, wrong and sure | 80.6 %, 66.3 %, 0.20 % | 81.9 %, 69.9 %, 0.10 % | 86.3 %, 74.2 %, 0.20 % |
+| Real French ends: right, right and sure, wrong and sure | 73.8 %, 69.8 %, 0 | 73.1 %, 66.1 %, 0 | 74.1 %, 69.1 %, 0 |
+| Other real French signs that are surely read as a limit or end | 121 of 6602 | 82 of 6602 | 106 of 6602 |
+| The 321 places of the check below, one view: limits right of 214, other things read as a limit or end of 77 | 193, 33 | 193, 12 | 198, 7 |
+| 18 development drives (USA) as they are, 2.5 and 10 pictures per second | 0 limits shown | 0 limits shown | 0 limits shown |
+
+| Drawn, may change nothing | Wrong before | Wrong now |
+|---|---|---|
+| Boards for lanes with other limits or ends, 2.5 pictures per second, seeds 8803-8804 | 0 of 106 (0.0 %) | 1 of 106 (0.9 %) |
+| Zebra crossings, barriers, beacons, mirrors, backs of signs and other things, seeds 2401-2405 | 1 of 187 (0.5 %) | 1 of 187 (0.5 %) |
+
+| Drawn, has to be shown | Missed or wrong before | Missed or wrong now |
+|---|---|---|
+| Limits that are small (0.42 to 0.6 m), worn, blurred, turned, partly hidden, seeds 8401-8402 | 16 of 89 (18.0 %) | 18 of 89 (20.2 %) |
+| End signs, and ends of the ban for overtaking, that do not count, seeds 8601-8602 | 7 of 87 (8.0 %) | 9 of 87 (10.3 %) |
+| The limits between the signs with weights and sizes, seeds 8001-8003, 8011-8012, 8101-8103 | 3 of 106 (2.8 %) | 0 of 106 (0.0 %) |
+
+**Real French signs**: more limits are read right and surely, but that proves less than it seems: limits of the same collection were in the
+training for the first time, perhaps some of the same signs. The ends were in it without labels. Of the 106 other signs that are surely read as a limit
+or an end all but 3 are signs for zones, that do begin or end a limit.
+
+**Won and lost** near T, U and the second check, looked at by eye, all won ones are real signs:
+
+| Round limits and ends | Lost | Won |
+|---|---|---|
+| T | 1 | 1 |
+| U | 3 | 3 |
+| Second check | 1 | 1 |
+| The same for the view of a phone | 1 | 2 |
+| Near road works | 0, and the "30, 22-6 h" that was shown as if it was always valid is gone | 2 |
+
+In two of them "general rules" stood behind the end of a town and now the 50 is shown that stands there. In U a 30 beside a town sign is missed, and
+50 is shown there.
+
+**Limits with "km" from 1970 are often missed now, and that is worse than before.** The drawn round signs of seeds 421-422 and 5101-5102 are the
+official drawings, and those of 1970 are among them. With seeds 421-422 5 signs are silent, before it was none: two 40 and one 80 with the small
+"km", a 90 "when wet" and an end of 50. With seeds 5101-5102 two 50 with "km" are new among the 5 silent ones. A prohibition sign that was read as
+130 is not read any more, the 50 "when wet" is still shown as if it was always valid.
+
+**Not better**: the three signs "30 zone" of the training before are still not shown. **A little worse, but within what chance does**: small and worn
+drawn limits, drawn end signs, one drawn board for lanes with a printed "30" that is half hidden, and one more of 995 French limits that is surely
+read as another number.
+
+**Not measured again with the last step**, only with the version before it: the drawn round signs of seeds 5101-5102 and new limits on their own (2 of 44
+missed, before 3). The end of a diversion, boards for lanes without round signs and drawn town signs were not measured again at all.
+
+### Check of the last training
+
+Another examiner built everything again and used other seeds and other drawings: digits cut out of the official signs, other fonts, a "t" from 0.45
+to 1.0 times the height of the digits. Three versions saw the same pictures. 133 real limits stood between the weights and sizes, and
+every version read each of them right.
+
+| Drawn, may change nothing | Before the training for boards | Before | Now |
+|---|---|---|---|
+| "30 t", 2.5 pictures per second, seeds 9101-9103 | 26 of 162 | 28 of 162 | 1 of 162 |
+| "30 t", 10 pictures per second, seed 9111 | 10 of 54 | 10 of 54 | 0 of 54 |
+| Weights, axle loads, widths, heights, lengths, distances, seeds 9201-9203 | 11 of 158 | 9 of 158 | 2 of 158 |
+| The same, 10 pictures per second, seed 9211 | not measured | 9 of 51 | 1 of 51 |
+| The same, small (0.42 or 0.5 m) and blurred, seeds 9301-9302 | 13 of 108 | 15 of 108 | 1 of 108 |
+| Boards for lanes with other limits or ends, seeds 9701-9702 | not measured | 0 of 105 | 0 of 105 |
+| Boards for lanes with other lines and with limits and ends (`own_printed`), seed 9711 | not measured | 1 of 55 | 1 of 55 |
+| Zebra crossings, barriers, round clocks, company signs and other things, seeds 9741-9742 | not measured | 3 of 106 | 1 of 106 |
+
+| Drawn, right | Before the training for boards | Before | Now |
+|---|---|---|---|
+| A limit on one pole with a weight or a size, seed 9601 | 46 of 53 | 47 of 53 | 52 of 53 |
+| Limits that are small, blurred, turned, partly hidden, seeds 9401-9402 | 62 of 88 | 63 of 88 | 64 of 88 |
+| Limits on their own, seed 9501 | not measured | 38 of 42 | 38 of 42 |
+| End signs, seeds 9721-9722 | not measured | 61 of 67 | 61 of 67 |
+| A limit or an end beside a board for lanes, seeds 9731-9732 | not measured | 86 of 90 | 86 of 90 |
+| Begin of a zone (274.1), seeds 9801-9802 | 40 of 59 | 48 of 59 | 45 of 59 |
+| **End of a zone (274.2)**, seeds 9801-9802 | 28 of 37 | **16 of 37** | **18 of 37** |
+
+The five wrong ones are all in full view: a "30 t" with a "t" of less than half the height of the digits, a "90 t" that is small and dark, a "120 t", and
+a "100 t" and a "130 t" with the "t" below the number.
+Among the other things one case is left out: a real limit stands just in front of a beacon and is shown, as it should be.
+
+**Single views**, 1500 weights and sizes and 1500 limits with the same number in the same place, blurred, turned and noisy, a third of them at night:
+
+| Pixels | 12-16 | 16-20 | 20-26 | 26-34 | 34-46 | 46-64 |
+|---|---|---|---|---|---|---|
+| Weight or size read as a limit, before | 26 % | 47 % | 43 % | 41 % | 48 % | 43 % |
+| The same, now | 10 % | 11 % | 6 % | 4 % | 2 % | 2 % |
+| The same surely (over 90 %), before | 8 % | 22 % | 26 % | 28 % | 34 % | 35 % |
+| The same surely, now | 0.8 % | 1.2 % | 1.2 % | 0.8 % | 0.8 % | 0.8 % |
+| Limit read right, before | 65 % | 92 % | 97 % | 100 % | 100 % | 100 % |
+| Limit read right, now | 67 % | 92 % | 98 % | 100 % | 100 % | 100 % |
+
+So the mistake is much rarer now, but it does not vanish for large signs. Of the 21 views above 26 pixels that were still read as a limit, 14 show a
+number with three digits.
+
+**New real pictures** (Panoramax, tests only, 303 pictures near places where OpenStreetMap has such a sign), labelled by eye before the answers were
+looked at. Of 126 views of weights, axle loads, widths and heights at 53 places every version misreads one: a "12 t" behind leaves as 120 now and
+before, half of a "4 t" as an end before both trainings. Only two of the 126 carry a number that is also a limit, a "10 t" and a "30 t". All versions
+reject both, so these pictures say little about the mistake itself. Of 29 other bans none is taken for a limit. Of 36 limits 31 were right before
+and 32 are now.
+
+**The end of a zone is read worse since the training for boards.** Of 10 real signs 274.2 in 8 other pictures 8 were read as an end before the
+training for boards, 6 after it and 4 now. 3 are read as 30 now, before it was 2. The likely reason: `artwork.py` draws the lines of this sign only inside
+its round part. In reality they cross the whole board, and the network has learned from the boards for lanes that a line that leaves the round part means
+"something else". The begin of a zone was right in all 24 real views, with every version.
+
+### Boards for lanes at road works (the training before the last)
+
+"Now" in this part and in the next one means the readers after that training. They were measured again after the last one, see above.
+
+**The test** (`test_sequences.py --lanes`): official drawings in their real size, from 70 m to the car, turned, a third
+of them dirty, a fifth half hidden. Four drives, two of them at night, 2.5 pictures per second. No board may change the display.
+
+| Boards | Wrong with the readers before (seeds 1001-1010) | Wrong now (seeds 1101-1105) |
+|---|---|---|
+| Without round signs, `plain` | 22 of 644 (3.4 %) | 0 of 325 |
+| With the round signs of the official drawings, `printed` | 35 of 650 (5.4 %) | 0 of 320 |
+| With other limits, ends and prohibitions in their place, `other` | 275 of 647 (42.5 %) | 1 of 325 (0.3 %) |
+
+The one wrong answer is a half hidden and dirty board (505-22) with "110" printed on it. So few cases prove less than they seem to:
+with 95 % certainty the true share is below 1 % for the first two rows and below 1.5 % for the last one. The networks have never seen
+these drawings, but the shares for `mix.py` were chosen with them: a weaker mixture had 5 wrong answers in about 310 boards of the last
+kind. With 10 pictures per second, as in the app, 1 of 130 boards of the last kind is wrong (0.8 %, seeds 1201-1202): "80" on a half
+hidden 505-21.
+
+**End of a diversion** (457.2 in its real shape, drawn): 0 of 62 are taken for the end of a town, also with the comparison of colours
+switched off. The reader before took 30 of 62 without it.
+
+**Gone** since that training: "general rules" from the front of a house, from the overexposed priority sign at night, from a tree in front of
+the sky and from the back of a round sign on the left. **Not gone**: the ring of lamps with the letter S (seed 421) is still read as "5".
+The rule for signs that allow less than a quarter of our speed does not help there, because the car does 72 km/h.
+
+**Some real signs were lost and others won**, all of them looked at by eye: T 2 and 6, U 4 and 5, second check 4 and 2, the same for
+the view of a phone 1 and 3, near road works 4 and 3. Mostly the sign is read as surely as before, but its place or its plate is judged a
+little differently, and with one picture every 10 m that decides. **Worse than before**: three signs "30 zone" are no longer shown,
+two in the second check and one near road works, although the 30 is read surely. One 30 with hours near road works is shown as if it was
+always valid. And at two places a 50 right behind the end of a town was no longer shown, so "general rules" stood there instead.
+
+Two other mixtures were measured as well. With the old part for the plates the printed "60" in `test_signs` was shown. With that part
+and a share of 1.2 the boards were ignored, but only 13 signs in B were right. So A, B and the second check had a say in the choice,
+and they are no longer independent of it.
+
+### Check of the training for boards
+
+Another examiner built everything again, wrote other drawings (boards for lanes with other lines, other digits and other places of the
+round signs) and another judge, and used other seeds. A real limit stood in front of every few objects, so that a deleted limit was
+noticed too. Both versions got the same pictures. "Wrong" is a changed or deleted limit. Four drives, 2.5 pictures per second, or 10
+where it is said.
+
+| Drawn | Wrong before | Wrong now |
+|---|---|---|
+| Official boards for lanes without round signs, seed 3001 | 0 of 54 | 0 of 54 |
+| Official boards with their own round signs, seeds 2901-2902 | 3 of 109 | 0 of 109 |
+| Official boards with limits and ends in their place, seeds 2501-2504 | 86 of 214 | 0 of 214 |
+| The same with 10 pictures per second, seed 2505 | 22 of 54 | 0 of 54 |
+| Other boards without round signs, seeds 2601-2602 | 1 of 105 | 0 of 105 |
+| Other boards with limits and ends, seeds 2101-2104 | 53 of 214 | 2 of 214 (0.9 %) |
+| The same with 10 pictures per second, seeds 3101-3102 | 43 of 108 | 1 of 108 |
+| Round clocks, seeds 2401-2405 | 10 of 33 | 7 of 33 |
+| Round company signs, some with a slash, seeds 2401-2405 | 2 of 44 | 3 of 44 |
+| Zebra crossings and numbers on the road, barriers, beacons, arrow trailers, mirrors, backs of signs, timetables, boards with text at road works, seeds 2401-2405 | 0 of 187 | 0 of 187 |
+| End of a diversion in its real shape, seed 2701; without the comparison of colours, seed 2702 | 0 of 53; not measured | 0 of 53; 0 of 53 |
+| Weights "40 t", "60 t" and "80 t", seeds 4101-4104, 4201-4203 and 4301-4302 | 1 of 189 | **17 of 189** |
+| Signs with other weights, widths and heights, bans for lorries and for overtaking, seeds 4101-4104 and 4201-4203 | 2 of 291 | 2 of 291 |
+
+On two of the three wrong boards the printed "60" sits at the tip of an arrow, so that no line comes out below the sign. On the third
+one "120" sits in a bend at the edge of the board, at night.
+
+The weights were the reason for the last training.
+
+| Real signs that must still be read, drawn | Right before | Right now |
+|---|---|---|
+| End signs, seeds 2201-2204 | 125 of 128 | 123 of 128 |
+| A limit or an end on its own pole less than 9 m from a board for lanes, seeds 2301-2303 | 117 of 131 | 125 of 131 |
+| Limits, seed 2801 | 45 of 45 | 45 of 45 |
+
+**New real pictures** (Panoramax, tests only): 3002 pictures of 47 fast German drives near road works that no test had used. 321
+round places where one of the versions saw something were labelled by eye before the answers were looked at.
+
+| | Before | Now |
+|---|---|---|
+| Real limits read right in the single picture | 193 of 214 | 202 of 214 |
+| Real limits read as another number | 6 | 6 |
+| Real ends read right | 7 of 7 | 7 of 7 |
+| Places on boards for lanes read as an end | 7 of 7 | 0 of 7 |
+| Other things read as a limit or an end | 72 of 77 | 19 of 77 |
+| Shown limits and ends in the drives, all of them real | 19 | 21 |
+
+The places were chosen because a version saw something there, so the shares are no shares of all signs or things in the street.
+About 18600 more pictures were searched for white boards. Together about 37 real boards for lanes and 4 plans of a diversion were
+found. In 241 pictures of their surroundings the readers after that training took none of them for a limit or an end. A real end of 70 right beside
+such a board is still read.
+
+Real signs A, B, T, U, both second checks and the signs of road works were repeated: the numbers of the part before are the same. The
+18 development drives show 0 limits with 10 pictures per second too.
+
+**The drawings of the tests have changed.** The part before was made with the scripts from before, for both versions. The new scripts
+draw other scenes with the same seeds: signs in the full light of the car at night, dark poles, boards for lanes among the
+look-alikes. With them the drawn round signs give, at 2.5 pictures per second:
+
+| Seeds | Signs that count | Before | Now |
+|---|---|---|---|
+| 421-422 | 52, now 50 | 5 silent, 1 wrong | 0 silent, 2 wrong |
+| 5101-5102 | 54 | 4 silent, 2 wrong | 4 silent, 0 wrong |
+| Drawn town signs, 3201-3202 | 43 | 5 silent, 0 wrong | 6 silent, 0 wrong |
+
+The two wrong answers after that training: a 50 "when wet" is shown as if it was always valid, although 40 applies (the readers before did the same),
+and a prohibition sign is read as 130. The number of signs that count depends on what is shown before them.
+
+The boards for lanes of the kind `other` with seeds 1101-1102 have 1 wrong answer in 131: "30" is shown at a 515-22.
+
+### Before both trainings
 
 | Test | Signs that count | Others | Recall | Precision |
 |---|---|---|---|---|
@@ -240,7 +555,7 @@ tests only, ids in `check_streets.txt`). The signs were labelled by eye before t
   and a priority sign that was overexposed at night.
 - Four things were repaired because of this check: the end of a diversion, the ends of towns far on the left, a higher limit
   shortly before the beginning of a town, and gaps of 3 to 5 seconds with a sign in sight. The reach of 16 m was chosen with these
-  pictures, T and U, so the 26 ends are not independent of it. Before it were 24. All 14 displays that it added in all sets
+  pictures, T and U, so the 26 ends are not independent of it. Before it was 24. All 14 displays that it added in all sets
   are real and for our road.
 - With these rules T has 16 entries and 13 ends right (one is unknown now because of a gap of 3 seconds), U 27 and 24, and A and B show one more real end of a town.
 - The end of a diversion (457.2) in its real shape, drawn, 2.5 pictures per second: 30 of 62 were taken for the end of a town
@@ -309,13 +624,21 @@ pictures at most 0.014 difference in a probability and 0.09 pixels.
 - 5 and 10 km/h did not occur in the drawn drives, 20 only twice, 10 once among the real German signs.
 - After a sign the limit appears 15 m later or more.
 - The yellow sign for the end of a diversion (457.2, "Umleitung" crossed out in red) looks like the lower half of the end of a
-  town, and the network takes it for one. Only the comparison of colours in `sign_net` rejects it. It fails if a yellow or
-  white board hangs right above it (one of the two real ones had a small one and was only just rejected), or if the wall behind
-  it is yellow. The network should learn this sign in its real shape,
-  three times as wide as high.
-- White boards for changed lanes at road works (501, two or three bent arrows) can be read as a round end sign: 21 of 178 drawn
-  ones, all of three kinds (501-22, -25, -28). Then "general rules" replaces the limit of the road works. The reader of the round
-  signs never saw such boards in training. None was seen in the real pictures.
+  town. The network knows it now, and the comparison of colours in `sign_net` is the second line. In front of a wall in exactly the
+  yellow of the sign neither of them is safe.
+- About 37 real boards for lanes were found after the training for boards, and none of them was misread. None had a speed printed on it, so
+  that case is tested with drawings only. 143 more official drawings of such boards could not be loaded from Wikimedia Commons and are
+  not part of the test.
+- **Weights that look like speeds**: a "30 t" of which just the half with the "t" is covered can still be shown as 30 (1 of 108 with 10 pictures
+  per second). Below 11 pixels the "t" cannot be read at all. A real "6 t" with the letter close to the digit is read as 60 in 15 % of the
+  single views, a real ban for lorries behind a bush as a limit in 68 %. Only six real signs of this kind
+  could be tested, and two more in the check. There 5 of 533 drawn signs were shown as a limit, all in full view, for example a "30 t" with a small "t".
+- **The end of a zone (274.2) is often missed**, about twice as often as before the training for boards. Then 30 stays on the display until the next
+  sign, a turn, or 300 m at more than twice the limit. See the check of the last training.
+- Old limits with a small "km" behind the number (1970) are read less surely now and are often missed.
+- One of 33 round clocks and 3 of 44 round company signs, some with a slash, are read as "general rules" and delete the limit. The badge
+  on the back of a car is read like that as well, but it hangs too low to count.
+- A round sign printed on a board for lanes is ignored, also if it is the only one that announces a lower limit for our lane.
 - The town sign of a side road on the right counts for us if it stands less than 10 m to the right and faces us. Seen once in the
   real pictures: 50 came 60 m too early.
 - The end of a town at another road 8.5 to 16 m to the left would count for us. None was seen in the real pictures.
@@ -382,8 +705,70 @@ $B --holes mine/holes.json --back germany --back drives --count 7000 --seed 6 --
 R="--scenes e.npz --scenes f.npz --real mine/real.npz $A --share 0.4"
 python train_boards.py finder --first finder.pt $R --start board_finder.pt --steps 5000 --rate 2.5e-3 --out board_finder.pt
 python train_boards.py reader $R --start board_reader.pt --steps 5500 --out board_reader.pt
+```
+
+Boards for lanes, the end of a diversion in its real shape and look-alikes from the German pictures came last. Both finders stay as
+they are. Before the first step the readers from above are kept as `reader_old.pt` and `board_reader_old.pt`. `e.npz` is the file
+of the round signs (seed 22), `f.npz` the one of the town signs (seed 6). The drawings of the boards were improved between the steps, so
+a new run gives a similar network, not the same one. The shares of `mix.py` are a choice between two things: more boards that are
+ignored, or more real signs that are read. They were chosen with single pictures of real signs, of town signs, and of the official
+boards with other numbers printed on them. So these drawings had a say in the choice, although no training step has seen them.
+
+```
+# Look at the sheets. real.txt: the numbers of real signs, "12=80" for those with a value that a person can read.
+python mine.py find --finder finder.pt --reader reader.pt --back germany --out mine_de
+python mine.py sort --back germany --out mine_de --real real.txt
+X="--extra mine/crops.npz --extra mine_de/crops.npz --extra mine_de/real.npz"
+T="--check check.npz --batch 128 --finder finder.pt --share 0.25 --rate 1e-3 --start reader.pt --out reader.pt"
+$S --holes mine/holes.json --count 6000 --seed 51 --out h.npz                              # [51 to 54]: h, i, j, k.npz
+$S --holes mine/holes.json --count 5000 --seed 55 --lanes 0.75 --out l.npz                 # [55, 56]: l, m.npz, 57 with 6000: n.npz
+$S --holes mine/holes.json --count 5000 --seed 58 --lanes 0.6 --out o.npz
+python train.py sign $T $X --scenes h.npz --scenes i.npz --scenes e.npz --steps 4000
+python train.py sign $T $X --scenes i.npz --scenes j.npz --scenes k.npz --steps 2500 --keep 2
+python train.py sign $T $X --scenes j.npz --scenes l.npz --scenes m.npz --scenes e.npz --steps 3500 --keep 2
+T="--check check.npz --batch 128 --keep 2 --start reader.pt --out reader.pt"
+python train.py plate $T --scenes j.npz --scenes k.npz --scenes e.npz --steps 3000 --rate 1e-3
+python train.py plate $T --scenes k.npz --scenes l.npz --scenes e.npz --steps 3000 --rate 1e-3
+python train.py plate $T --scenes m.npz --scenes n.npz --scenes e.npz --steps 3500 --rate 1.5e-3
+python train.py plate $T --scenes n.npz --scenes o.npz --scenes e.npz $X --share 0.4 --old reader_old.pt --steps 1400 --rate 1e-3
+python mix.py reader_old.pt reader.pt reader.pt --share 1.1 --plate 0.85
+
+$B --holes mine/holes.json --back germany --back streets --back drives --count 6000 --seed 8 --out p.npz
+R="--scenes p.npz --scenes f.npz --real mine/real.npz $A --share 0.4 --first finder.pt --finder board_finder.pt"
+python train_boards.py reader $R --start board_reader.pt --steps 3500 --rate 1e-3 --out board_reader.pt
+python mix.py board_reader_old.pt board_reader.pt board_reader.pt --share 0.7
 python nets.py finder.pt reader.pt board_finder.pt board_reader.pt ../bundled/signs.onnx
 python to_tflite.py ../bundled/signs.onnx ../bundled                                       # packages: ../convert/README.md
+```
+
+Weights came last. Only `sign` is trained, so the answers for the plates stay exactly the same, and with them both finders and the reader of
+the town signs. `--old` keeps the certainty for limits and ends, `--same` all old answers in real pictures without a label. The
+drawings and the covers were improved between the steps (more and smaller letters, then look-alikes that are half covered, at last "9t" with the letter close to
+a single digit), so a new run
+gives a similar network, not the same one.
+
+```
+cp reader.pt reader_old.pt
+python french.py --signs train --finder finder.pt --out french                             # training part of the collection, unpacked
+python mine.py find --finder finder.pt --reader reader.pt --back germany --out mine_same
+python mine.py same --back germany --out mine_same --real misread.txt                      # look at the sheets: numbers of misread limits
+M="$S --holes mine/holes.json"
+$M --count 5000 --seed 61 --lanes 0.25 --measures 0.6 --out q.npz
+$M --count 6000 --seed 62 --lanes 0.25 --measures 0.5 --out r.npz
+$M --count 6000 --seed 63 --lanes 0.3 --measures 0.5 --out s.npz
+$M --count 6000 --seed 64 --lanes 0.3 --measures 0.55 --out t.npz
+$M --count 5500 --seed 65 --lanes 0.2 --measures 0.65 --out u.npz
+$M --count 3500 --seed 66 --lanes 0.2 --measures 0.75 --out v.npz
+X="--extra mine/crops.npz --extra french/french.npz --extra mine_same/real.npz --same mine_same/same.npz --same french/french_ends.npz"
+T="--check check.npz --batch 128 --finder finder.pt --old reader_old.pt --keep 2 --start reader.pt --out reader.pt"
+python train.py sign $T $X --scenes q.npz --steps 1500 --rate 1e-3 --share 0.25            # the French limits only came with the third step
+python train.py sign $T $X --scenes q.npz --scenes r.npz --steps 3000 --rate 1e-3 --share 0.25
+python train.py sign $T $X --scenes q.npz --scenes r.npz --scenes s.npz --steps 2500 --rate 8e-4 --share 0.3
+python train.py sign $T $X --scenes r.npz --scenes s.npz --scenes t.npz --scenes t.npz --steps 3000 --rate 8e-4 --share 0.3
+python train.py sign $T $X --scenes s.npz --scenes t.npz --scenes u.npz --scenes u.npz --steps 2000 --rate 7e-4 --share 0.3
+python train.py sign $T $X --scenes u.npz --scenes v.npz --scenes v.npz --steps 1200 --rate 7e-4 --share 0.3
+python nets.py finder.pt reader.pt board_finder.pt board_reader.pt ../bundled/signs.onnx
+python to_tflite.py ../bundled/signs.onnx ../bundled
 ```
 
 ## Test again
@@ -397,4 +782,7 @@ python test_sequences.py --art art --fonts fonts --drives drives --names <drive>
 ```
 
 `--every 8` gives 2.5 pictures per second, `--empty` adds no signs: every limit shown there is wrong. `--towns` puts town signs
-and other yellow boards beside the road instead of round signs.
+and other yellow boards beside the road instead of round signs. `--lanes plain`, `printed` or `other` puts boards for lanes there:
+without round signs, with those of the official drawings, or with other ones in their place. `--weights` puts weights and sizes in a
+red ring there, and a limit now and then. The scripts of every training draw other scenes with the same seeds, so results can only be
+compared if both versions of the networks get the same pictures.

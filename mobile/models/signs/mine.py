@@ -1,13 +1,17 @@
-"""Looks for round signs in the background pictures, in two steps with a person in between.
+"""Looks for round signs in the background pictures, with a person between the steps.
 
 usage: mine.py find --finder finder.pt --reader reader.pt --back <folder> [--back ...] --out <work folder>
        mine.py sort --back <folder> [--back ...] --out <work folder> --real numbers.txt
+       mine.py same --back <folder> [--back ...] --out <work folder> --real misread.txt
 
 find  writes candidates.json and numbered contact sheets sheet_00.png, sheet_01.png ... The most
       likely signs come first, so only the first sheets have to be looked at.
 sort  reads the numbers of the real limit and end signs (one per line or "12-15") and writes
-      holes.json (places the scenes must not teach as "nothing here") and crops.npz (all
-      other candidates: things the finder took for a sign, for the training of the reader).
+      holes.json (places the scenes must not teach as "nothing here") and crops.npz (other
+      candidates: things the finder took for a sign, for the training of the reader).
+      "12=80": a real sign that a person can read. These go into real.npz with their value.
+same  writes same.npz for --same of train.py: everything the finder found, limits several times. Without the
+      misread ones from the list, written in the same way. Those with a value go into real.npz.
 """
 import argparse
 import functools
@@ -28,6 +32,8 @@ from train import spots, view
 SCALES = (0.7, 1.0, 1.6)
 TILE, ACROSS, DOWN = 80, 24, 14
 SHEETS, CROPS = 12, 8000
+COPIES = 15             # of a real sign, there are few of them
+RED = 0.35              # share of red in the ring from which a place may be a real sign that is only blurred
 
 
 def pictures(folders):
@@ -89,12 +95,49 @@ def sheets(args, rows):
         cv2.imwrite(os.path.join(args.out, f'sheet_{i // (ACROSS * DOWN):02d}.png'), sheet[..., ::-1])
 
 
-def sort(args):
-    rows = json.load(open(os.path.join(args.out, 'candidates.json')))
-    real = set()
-    for part in open(args.real).read().split():
+def red_ring(sign):
+    """Share of red where a limit sign has its ring."""
+    n = nets.SIGN_SIZE
+    y, x = np.mgrid[:n, :n] - (n - 1) / 2
+    r = np.hypot(x, y) / n
+    c = sign[(r > 0.26) & (r < 0.41)].astype(int)
+    return np.mean((c[:, 0] - c[:, 1] > 22) & (c[:, 0] - c[:, 2] > 12))
+
+
+def numbers(path):
+    """All numbers of the list, and the values of those that have one."""
+    real, taught = set(), {}
+    for part in open(path).read().split():
+        part, _, value = part.partition('=')
         a, b = (part.split('-') * 2)[:2]
         real |= set(range(int(a), int(b) + 1))
+        if value:
+            taught[int(a)] = VALUES.index(int(value))
+    return real, taught
+
+
+def write_real(args, rows, path, taught):
+    if taught:
+        views = [[view(load(path[rows[i][0]]), *rows[i][1:4], sign) for i in taught] for sign in (True, False)]
+        sign, plate, label = (np.repeat(np.stack(q), COPIES, 0) for q in (*views, list(taught.values())))
+        np.savez_compressed(os.path.join(args.out, 'real.npz'), sign=sign, plate=plate, label=label)
+
+
+def same(args):
+    rows = json.load(open(os.path.join(args.out, 'candidates.json')))
+    wrong, taught = numbers(args.real)
+    path = {os.path.basename(f): f for f in pictures(args.back)}
+    use = sorted((i for i in range(len(rows)) if i not in wrong), key=lambda i: rows[i][0])           # picture by picture
+    sign, plate = ([view(load(path[rows[i][0]]), *rows[i][1:4], part) for i in use] for part in (True, False))
+    often = [COPIES if rows[i][5] < len(VALUES) else 1 for i in use]
+    np.savez_compressed(os.path.join(args.out, 'same.npz'), sign=np.repeat(np.stack(sign), often, 0), plate=np.repeat(np.stack(plate), often, 0))
+    write_real(args, rows, path, taught)
+    print(len(use), 'places,', sum(n > 1 for n in often), 'of them limits')
+
+
+def sort(args):
+    rows = json.load(open(os.path.join(args.out, 'candidates.json')))
+    real, taught = numbers(args.real)
     path = {os.path.basename(f): f for f in pictures(args.back)}
     holes, signs, plates = {}, [], []
     for i in real:
@@ -105,16 +148,20 @@ def sort(args):
     for i in sorted(some, key=lambda i: rows[i][0]):           # picture by picture
         name, x, y, d = rows[i][:4]
         m = load(path[name])
-        signs.append(view(m, x, y, d, True))
+        sign = view(m, x, y, d, True)
+        if rows[i][5] == OTHER and red_ring(sign) > RED:
+            continue
+        signs.append(sign)
         plates.append(view(m, x, y, d, False))
     json.dump(holes, open(os.path.join(args.out, 'holes.json'), 'w'))
     np.savez_compressed(os.path.join(args.out, 'crops.npz'), sign=np.stack(signs), plate=np.stack(plates))
+    write_real(args, rows, path, taught)
     print(len(real), 'real signs in', len(holes), 'pictures,', len(signs), 'other things')
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('step', choices=['find', 'sort'])
+    ap.add_argument('step', choices=['find', 'sort', 'same'])
     ap.add_argument('--back', action='append', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--finder')
@@ -125,7 +172,7 @@ def main():
     torch.set_num_threads(1)
     cv2.setNumThreads(1)
     os.makedirs(args.out, exist_ok=True)
-    find(args) if args.step == 'find' else sort(args)
+    {'find': find, 'sort': sort, 'same': same}[args.step](args)
 
 
 if __name__ == '__main__':

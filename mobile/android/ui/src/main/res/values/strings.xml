@@ -706,7 +706,7 @@
     <string name="about_misses">What it does not</string>
     <string name="about_misses_text">It misses things, most of all in the dark, in rain, against the sun and far away: many junctions and side roads, small traffic lights, and which way people face. It can take a wall for a house or show the wrong colour of a light. It does not know animals, things lying on the road, trams, right of way or police directing traffic. A light, a junction or an empty road in the display never means that you may go.</string>
     <string name="about_street">Traffic lights, junctions, houses and trees are only for orientation. No warning depends on them, and there is no warning about a red light.</string>
-    <string name="about_limits">Speed and distance come from GPS and the motion sensors. Distances to others are estimated from one camera and shown only when they are reliable. Speed limits come from signs the camera has read: a sign it missed or that is covered is missing here too. Consumption is calculated from your car and gets better with every fill-up you enter.</string>
+    <string name="about_limits">Speed and distance come from GPS and the motion sensors. Distances to others are estimated from one camera and shown only when they are reliable. Speed limits come from round signs and yellow town signs the camera has read: a sign it missed or that is covered is missing here too. Consumption is calculated from your car and gets better with every fill-up you enter.</string>
     <string name="licences">Licences</string>
     <string name="licences_text">The app contains work by others. Thank you.</string>
     <string name="licences_parts">Used parts</string>
