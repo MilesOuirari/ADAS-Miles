@@ -6,6 +6,9 @@
 #include "miles/log.hpp"
 #include "scene.hpp"
 #include "shaders.hpp"
+#include "street.hpp"
+#include "street_art.hpp"
+#include "street_shaders.hpp"
 
 #include <string>
 
@@ -22,12 +25,14 @@ struct FrameData {
     V4 sky_top, sky_low, ground, road, pool;
     V4 light_dir, light, ambient_up, ambient_down, box;
     V4 path, left_edge, right_edge, edge_reach;
+    V4 field_row, field_col, street;
+    V4 pavement, kerb, apron, green, building, building_edge, tree, barrier, post, plate;
 };
-static_assert(sizeof(FrameData) == 64 + 18 * 16, "FrameData must match the block in the shaders");
+static_assert(sizeof(FrameData) == 64 + 31 * 16, "FrameData must match the block in the shaders");
 
 V4 with(V3 v, float w) { return {v.x, v.y, v.z, w}; }
 
-enum DecalKind { BAKED_SHADOW, VAGUE_SHADOW, LIGHT, BAND, RING };
+enum DecalKind { BAKED_SHADOW, VAGUE_SHADOW, LIGHT, BAND, RING, CROSSING, BAR };
 
 /// Everything needed to draw one model.
 struct Item {
@@ -63,8 +68,10 @@ struct LiveView::Impl {
     Stream       strips, decals, glows;
     SmoothTarget smooth;
 
-    Scene  scene;
-    Camera camera;
+    Scene     scene;
+    Street    street;
+    StreetArt art;
+    Camera    camera;
     Look   look = nightLook();
     float  day = 0;                       // 0 night .. 1 day
     bool   first = true;
@@ -73,9 +80,10 @@ struct LiveView::Impl {
     std::vector<Item>  items;
     std::vector<float> strip_data, decal_data, glow_data;
     struct Span { GLint first; GLsizei count; V4 color; };
-    std::vector<Span>  line_spans;
+    std::vector<Span>  line_spans, edge_spans;
     Span               path_span{};
-    size_t             marks = 0;         // the decals that lie above the lines
+    size_t             under = 0;         // decals that lie below the lines ...
+    size_t             marks = 0;         // ... and the first of those above them
 
     // ─── Setup ─────────────────────────────────────────────────────────
     bool init() {
@@ -88,14 +96,15 @@ struct LiveView::Impl {
         using namespace glsl;
         const std::string head = kFrame, color = head + kColor;
         const bool built =
-            ground.build("ground", head + kFullVs, color + kGroundFs) &&
+            ground.build("ground", head + kFullVs, color + kField + kGroundFs) &&
             model.program.build("model", head + kModelVs, color + kModelFs) &&
             depth.program.build("model depth", head + kModelVs, kNothingFs) &&
             line.build("line", head + kStripVs, head + kLineFs) &&
             path.build("path", head + kStripVs, head + kPathFs) &&
             decal.build("decal", head + kDecalVs, head + kDecalFs) &&
             glow.build("glow", head + kGlowVs, kGlowFs) &&
-            copy.build("copy", head + kFullVs, kCopyFs);
+            copy.build("copy", head + kFullVs, kCopyFs) &&
+            art.build(head, color);
         if (!built) return false;
         for (ModelProgram* p : {&model, &depth}) {
             p->bones  = p->program.at("u_bones");
@@ -110,6 +119,8 @@ struct LiveView::Impl {
         glUniform1i(decal.at("u_shadow"), 0);
         copy.use();
         glUniform1i(copy.at("u_picture"), 0);
+        ground.use();
+        glUniform1i(ground.at("u_field"), 0);
         glUseProgram(0);
 
         GLuint n = 0;
@@ -125,6 +136,7 @@ struct LiveView::Impl {
         strips.create({4, 4}, 0);
         decals.create({4, 4, 4}, 1);
         glows.create({4, 4}, 1);
+        art.create();
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         ready = true;
         first = true;
@@ -158,6 +170,7 @@ struct LiveView::Impl {
         for (auto& m : meshes) for (Mesh& l : m) l.forget();
         strips.forget(); decals.forget(); glows.forget();
         smooth.forget();
+        art.forget();
         ready = false;
     }
 
@@ -259,10 +272,12 @@ struct LiveView::Impl {
         return mix(c, look.critical, scene.alert[2]);
     }
 
-    void collect(const ViewOptions& o, float dt) {
+    void collect(const ViewOptions& o, int detail, float dt) {
         items.clear();
         decal_data.clear();
         glow_data.clear();
+        collectStreet(detail);
+        under = decal_data.size() / 12;
 
         // ─── Own car ───────────────────────────────────────────────────
         nose  += (clamp(0.0045f * scene.accel, -0.030f, 0.016f) - nose) * approach(dt, 0.18f);
@@ -293,6 +308,43 @@ struct LiveView::Impl {
         for (const Actor& a : scene.actors()) addMark(a);
     }
 
+    /// Marks of the surroundings on the ground, below everything else.
+    void collectStreet(int detail) {
+        const float calm = 1.0f - 0.7f * street.hush;
+        for (const ShownPaint& c : street.paint()) {
+            const float shown = c.alpha * c.place.sure * calm * (1.0f - smoothstep(45.0f, 80.0f, length2(c.place.at)));
+            if (c.place.crossing) {
+                addDecal(CROSSING, 0, c.place.at, c.place.heading, c.place.half_length, c.place.half_width, look.line, 0.62f * shown);
+                continue;
+            }
+            // The lane lines are drawn exactly; what the map knows of them would only make them thick.
+            const V2 way{std::cos(c.place.heading), std::sin(c.place.heading)};
+            float line_near = 0;
+            for (const float t : {-0.7f, 0.0f, 0.7f}) {
+                const V2 p = c.place.at + (t * c.place.half_length) * way;
+                for (const ShownLine& l : scene.lines())
+                    if (p.x < l.line.x_end + 3.0f) line_near = std::max(line_near, l.alpha * (1.0f - smoothstep(0.5f, 0.9f, std::fabs(l.line.at(p.x) - p.y))));
+            }
+            // A bar across the road is a place to stop, the others are arrows and lines of other lanes.
+            const bool across = std::fabs(std::sin(c.place.heading - scene.roadHeading(c.place.at.x))) > 0.7f;
+            addDecal(BAR, 0, c.place.at, c.place.heading, c.place.half_length, c.place.half_width, look.line, (across ? 0.75f : look.paint) * shown * (1.0f - (across ? 0.0f : line_near)));
+        }
+        for (const ShownThing& o : street.things()) {
+            const float shown = o.alpha * o.sure * (1.0f - o.hidden) * calm * (1.0f - smoothstep(60.0f, 90.0f, o.pos.x));
+            if (shown < 0.02f) continue;
+            if (o.kind == ThingKind::TREE) {
+                const Crown crown = crownOf(o, camera);
+                addDecal(VAGUE_SHADOW, 0, o.pos, 0, 0.55f * crown.width, 0.55f * crown.width, {0, 0, 0}, 0.45f * look.shadow * shown * crown.shown);
+            }
+            if (o.kind == ThingKind::STREET_LAMP && look.street_lamps > 0.01f && detail > 0) {
+                // Weak on purpose: whether it burns is not known, and the road has to stay calm.
+                const V2 below = o.pos + V2{0, o.pos.y > 0 ? -1.1f : 1.1f};
+                addDecal(LIGHT, 0, below, 0, 6.5f, 6.0f, V3{1.0f, 0.86f, 0.66f}, 0.075f * look.street_lamps * shown);
+            }
+        }
+        for (const LampGlow& g : art.glows()) addGlow(g.at, g.radius, 1.0f, mix(0.6f, 1.0f, look.lamps) * g.color);
+    }
+
     void addActor(const Actor& a) {
         const Model& m = models.models[static_cast<size_t>(a.model)];
         const V3 scale{a.length / m.size.x, a.height / m.size.y, a.width / m.size.z};
@@ -309,7 +361,9 @@ struct LiveView::Impl {
         i.tint  = with(look.people, strength * mix(1.0f, 0.42f, pale));
         i.lamps = {0.5f * look.lamps * a.certainty, a.brake, 0.8f * look.lamps * a.certainty, 0.10f * a.lead};
         const M4 place = translation({a.pos.x, 0, a.pos.y}) * rotationHeading(a.heading);
-        pose(i, place, scale, a.travelled, a.speed, 0);
+        // The front wheels show the turn: a bend of the way over the distance between the axles.
+        const float steering = clamp(std::atan(0.6f * a.length * a.turning / std::max(std::fabs(a.speed), 2.0f)), -0.5f, 0.5f);
+        pose(i, place, scale, a.travelled, std::fabs(a.speed), a.speed < 0 ? -steering : steering);
         items.push_back(i);
 
         addShadow(a.model, a.pos, a.heading, scale, look.shadow * strength * a.certainty);
@@ -364,9 +418,45 @@ struct LiveView::Impl {
         return static_cast<GLsizei>(strip_data.size() / 8) - before;
     }
 
+    /// Where the road ends: a continuous line, quieter than the lane lines.
+    void addEdge(const ShownEdge& e) {
+        const std::vector<EdgeLine::Point>& p = e.line.points;
+        if (p.size() < 2) return;
+        constexpr int kBetween = 4;
+        const auto at = [&p](size_t i, float t) {                  // smooth curve through the points
+            const V2 a = p[i ? i - 1 : 0].at, b = p[i].at, c = p[i + 1].at, d = p[std::min(i + 2, p.size() - 1)].at;
+            return 0.5f * (2.0f * b + t * (c - a) + (t * t) * (2.0f * a - 5.0f * b + 4.0f * c - d) + (t * t * t) * (3.0f * b - a - 3.0f * c + d));
+        };
+        const GLint first_vertex = static_cast<GLint>(strip_data.size() / 8);
+        float along = 0;
+        V2 last = p[0].at;
+        for (size_t i = 0; i + 1 < p.size(); ++i) for (int k = i ? 1 : 0; k <= kBetween; ++k) {
+            const float t = static_cast<float>(k) / kBetween;
+            const V2 q = at(i, t), way = at(i, std::min(t + 0.05f, 1.0f)) - at(i, std::max(t - 0.05f, 0.0f));
+            const float n = std::max(length2(way), 1e-4f);
+            const V2 beside{-way.y / n, way.x / n};
+            along += length2(q - last);
+            last = q;
+            // A lane line close by already says it.
+            float line_near = 0;
+            for (const ShownLine& l : scene.lines())
+                if (q.x < l.line.x_end) line_near = std::max(line_near, l.alpha * (1.0f - smoothstep(0.25f, 0.55f, std::fabs(l.line.at(q.x) - q.y))));
+            const float weight = mix(e.line.weight(i), e.line.weight(i + 1), t);
+            const float shown = weight * weight * (1.0f - line_near) * (1.0f - smoothstep(50.0f, 85.0f, q.x)) * smoothstep(-13.0f, -7.0f, q.x);
+            for (const float side : {-1.0f, 1.0f}) {
+                const V2 v = q + (0.5f * side) * beside;
+                for (const float f : {v.x, v.y, 0.5f * side, along, 0.055f, 0.0f, shown, 0.0f}) strip_data.push_back(f);
+            }
+        }
+        const float strength = e.kind == EdgeKind::GREEN || e.kind == EdgeKind::PARKED ? 0.8f : 1.0f;
+        edge_spans.push_back({first_vertex, static_cast<GLsizei>(strip_data.size() / 8) - first_vertex, with(strength * look.road_edge, 0)});
+    }
+
     void collectStrips() {
         strip_data.clear();
         line_spans.clear();
+        edge_spans.clear();
+        for (int side = 0; side < 2; ++side) addEdge(street.edge(side));
         for (const ShownLine& l : scene.lines()) {
             const float half = 0.070f, reach = l.line.x_end;
             // Beyond the last seen point nothing is drawn; behind the car the line continues where it was driven past.
@@ -416,6 +506,24 @@ struct LiveView::Impl {
         f.left_edge = scene.left_edge;
         f.right_edge = scene.right_edge;
         f.edge_reach = {std::max(scene.road_reach, 1.0f), 0, 0, 0};
+        const GroundField& g = street.ground();
+        if (!g.empty()) {
+            const float cs = std::cos(g.heading()), sn = std::sin(g.heading());
+            const float down = 1.0f / (static_cast<float>(g.rows()) * g.cell()), right = 1.0f / (static_cast<float>(g.columns()) * g.cell());
+            f.field_row = {cs * down, sn * down, -(cs * g.corner().x + sn * g.corner().y) * down, g.slope()};
+            f.field_col = {-sn * right, cs * right, (sn * g.corner().x - cs * g.corner().y) * right, 1};
+        }
+        f.street = {street.hush, camera.above, look.street_lamps, 0};
+        f.pavement = with(look.pavement, 0);
+        f.kerb = with(look.kerb, look.gutter);
+        f.apron = with(look.apron, 0);
+        f.green = with(look.green, 0);
+        f.building = with(look.building, look.windows);
+        f.building_edge = with(look.building_edge, look.edge);
+        f.tree = with(look.tree, 0);
+        f.barrier = with(look.barrier, 0);
+        f.post = with(look.post, 0);
+        f.plate = with(look.plate, look.plate_rim);
         glBindBuffer(GL_UNIFORM_BUFFER, frame_buffer.id());
         glBufferData(GL_UNIFORM_BUFFER, sizeof f, &f, GL_DYNAMIC_DRAW);
         glBindBufferBase(GL_UNIFORM_BUFFER, 0, frame_buffer.id());
@@ -493,8 +601,11 @@ struct LiveView::Impl {
 
         const int detail = options.detail < 0 ? 0 : options.detail > 2 ? 2 : options.detail;
         scene.update(state, dt);
+        street.update(state, scene, dt);
         camera.update(options, width, height, scene.speed, scene.curvature, kOwnCentre, dt);
-        collect(options, dt);
+        art.prepare(street, scene, camera, detail > 0 && look.street_lamps > 0.5f, detail, dt);
+        art.uploadGround(street.ground());
+        collect(options, detail, dt);
         collectStrips();
         writeFrame(detail);
 
@@ -512,7 +623,13 @@ struct LiveView::Impl {
         glDisable(GL_BLEND);
         glBindVertexArray(empty.id());
         ground.use();
+        art.bindGround();
         glDrawArrays(GL_TRIANGLES, 0, 3);
+
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+        drawDecals(0, under);
+        glDisable(GL_BLEND);
 
         if (detail > 0) drawModels(true, detail);
 
@@ -523,7 +640,7 @@ struct LiveView::Impl {
             strips.fill(strip_data.data(), strip_data.size());
             strips.bind();
             line.use();
-            for (const Span& s : line_spans) {
+            for (const std::vector<Span>* spans : {&edge_spans, &line_spans}) for (const Span& s : *spans) {
                 glUniform4fv(line_color, 1, &s.color.x);
                 glDrawArrays(GL_TRIANGLE_STRIP, s.first, s.count);
             }
@@ -533,13 +650,16 @@ struct LiveView::Impl {
                 glDrawArrays(GL_TRIANGLE_STRIP, path_span.first, path_span.count);
             }
         }
-        drawDecals(0, marks);
+        drawDecals(under, marks - under);
         drawDecals(marks, decal_data.size() / 12 - marks);
         glDisable(GL_BLEND);
+        art.drawVolumes();
 
         drawModels(false, detail);
+        art.drawPosts();
 
         if (!glow_data.empty()) {
+            glEnable(GL_DEPTH_TEST);
             glEnable(GL_BLEND);
             glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
             glDepthMask(GL_FALSE);

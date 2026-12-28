@@ -13,7 +13,7 @@ struct ViewOptions {
     ViewAngle angle  = ViewAngle::CHASE;
     bool      night  = true;          ///< Dark or light look
     int       paint  = 0;             ///< Colour of the own car, 0..paintCount()-1
-    int       detail = 1;             ///< 0 = no shadows and reflections, 1 = normal, 2 = high
+    int       detail = 1;             ///< 0 = weak phones: flat shadows, no reflections, no smooth edges, no light of street lamps. 1 = normal, 2 = high
     /// Part of the picture covered by other elements, as a share of its size.
     /// Car and road stay in the free part.
     float     cover_left = 0, cover_top = 0, cover_right = 0, cover_bottom = 0;

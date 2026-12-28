@@ -3,11 +3,23 @@
 
 #include "miles/types.hpp"
 #include "letterbox.hpp"
+#include <array>
 
 /// From the raw numbers of a YOLOX network to a clean list of road users.
 namespace miles::yolox {
 
 constexpr int kValues = 85;                ///< Per cell: x, y, width, height, any object, 80 COCO classes
+constexpr float kAnyObject = 0.12f;        ///< Cells below cannot reach a score worth looking at
+
+/// Probabilities of the kinds that are road users: person, bicycle, car, motorcycle, bus, train, lorry.
+using Kinds = std::array<float, 7>;
+
+/// Sets kind and score of `d`. False if it is too weak to be reported.
+bool judge(float object, const Kinds& kinds, Detection& d);
+
+/// Heading and its uncertainty from `facing`. Only the best direction and two on each side of it count: what lies
+/// elsewhere is another answer, not a part of this one.
+void direct(Detection& d);
 
 /// Number of cells for an input size; the network looks in steps of 8, 16 and 32 pixels.
 int cells(int width, int height);
@@ -29,12 +41,15 @@ struct Look {
     bool  crop = false;                    ///< The enlarged view of the road ahead
 };
 
+/// Boxes of the enlarged view that reach beyond this were cut by its edge.
+Box reliablePart(const Part& part, float step, int picture_width, int picture_height);
+
 /// Adds everything that scores high enough, as boxes in picture pixels.
 void decode(const float* output, int width, int height, const Look& look, std::vector<Detection>& found);
 
 /// Keeps one box per road user. A car also reported as truck or bus is one road
 /// user. Neighbouring cells see the same edges with independent errors, so close
-/// boxes are averaged, which makes sizes steadier from picture to picture.
+/// boxes and directions are averaged, which makes them steadier from picture to picture.
 void suppress(std::vector<Detection>& found);
 
 /**

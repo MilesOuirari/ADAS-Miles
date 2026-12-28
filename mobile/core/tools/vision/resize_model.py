@@ -7,8 +7,7 @@ The network slides over its input, so any multiple of 32 works. A size with the
 shape of the camera picture wastes no work on padding: 480x352 looks at a 4:3
 picture 13 % sharper than 416x416 for the same work.
 
-The weights are stored with 16 bits. ONNX Runtime turns them back into 32 bits once while it
-loads the file, so the network computes as before and only the download gets smaller.
+The weights are stored with 16 bits. Next step: models/convert/convert.py.
 """
 import sys
 

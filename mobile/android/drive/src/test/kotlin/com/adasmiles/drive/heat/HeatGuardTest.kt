@@ -34,7 +34,7 @@ class HeatGuardTest {
 
     @Test fun `severe heat rests the camera and only real cooling wakes it`() {
         val r = Run(2)
-        assertEquals(HeatPlan(0, camera = false), r.hold(cool.copy(status = 3), 1))
+        assertEquals(HeatPlan(0, 0, camera = false), r.hold(cool.copy(status = 3), 1))
         assertFalse("still moderate: may come back only after a long rest", r.hold(cool.copy(status = 2), 100).camera)
         assertTrue(r.hold(cool.copy(status = 2), 30).camera)
         assertEquals("not straight to full power", 0, r.guard.plan.tier)
@@ -75,6 +75,29 @@ class HeatGuardTest {
         assertTrue(r.guard.plan.camera)
     }
 
+    @Test fun `the street around steps back before everything that warns`() {
+        for ((heat, tier, street) in listOf(
+            Triple(cool.copy(headroom = 0.81f), 2, 1), Triple(cool.copy(headroom = 0.91f), 1, 0),
+            Triple(cool.copy(batteryC = 40.5f), 2, 1), Triple(cool.copy(batteryC = 44.5f), 1, 0),
+        )) {
+            val r = Run(2)
+            assertEquals("$heat", HeatPlan(tier, street, true), r.hold(heat, 1))
+            assertEquals("stays", HeatPlan(tier, street, true), r.hold(heat, 200))
+            assertEquals("and comes back last", 2, r.hold(cool, 61 * 3).street)
+        }
+    }
+
+    @Test fun `on a slow phone only the street around rests if that is enough`() {
+        val r = Run(2)
+        var least = 2
+        repeat(3600) {
+            r.hold(cool.copy(latencyMs = if (r.guard.plan.street == 2) 170f else 80f), 1)
+            least = minOf(least, r.guard.plan.tier)
+        }
+        assertEquals("warnings go on with full power", 2, least)
+        assertEquals(1, r.guard.plan.street)
+    }
+
     @Test fun `short slow moments do not matter`() {
         val r = Run(2)
         repeat(100) { r.hold(cool.copy(latencyMs = 300f), 3); r.hold(cool, 2) }
@@ -83,18 +106,18 @@ class HeatGuardTest {
 
     @Test fun `slowness never switches the camera off`() {
         val r = Run(0)
-        assertEquals(HeatPlan(0, true), r.hold(cool.copy(latencyMs = 900f, status = 2), 600))
+        assertEquals(HeatPlan(0, 0, true), r.hold(cool.copy(latencyMs = 900f, status = 2), 600))
     }
 
     @Test fun `saving power means the lowest tier`() {
         val r = Run(2)
-        assertEquals(HeatPlan(0, true), r.hold(cool, 200, saving = true))
+        assertEquals(HeatPlan(0, 0, true), r.hold(cool, 200, saving = true))
         assertEquals(1, r.hold(cool, 62).tier)
     }
 
     @Test fun `phones that tell nothing work normally`() {
         val r = Run()
-        assertEquals(HeatPlan(2, true), r.hold(Heat(), 61))
-        assertEquals("broken values are ignored", HeatPlan(2, true), r.hold(Heat(headroom = Float.NaN, batteryC = 2000f, latencyMs = Float.NaN), 60))
+        assertEquals(HeatPlan(2, 2, true), r.hold(Heat(), 61))
+        assertEquals("broken values are ignored", HeatPlan(2, 2, true), r.hold(Heat(headroom = Float.NaN, batteryC = 2000f, latencyMs = Float.NaN), 60))
     }
 }

@@ -5,6 +5,7 @@
 /// behind them is reached as well. Meant to be run with the address sanitizer.
 
 #include "check.hpp"
+#include "street_samples.hpp"
 #include "trip_samples.hpp"
 #include "../../src/drive/trip_format.hpp"
 #include <cstdlib>
@@ -72,7 +73,7 @@ public:
             switch (below(10)) {
                 case 0: c.head.begin = number(c.head.begin); break;
                 case 1: c.head.end = number(c.head.end); break;
-                case 2: c.head.type = static_cast<uint8_t>("ISRZ"[below(4)]); break;
+                case 2: c.head.type = static_cast<uint8_t>("ISRZFW"[below(6)]); break;
                 case 3: parts.erase(parts.begin() + static_cast<ptrdiff_t>(below(parts.size()))); break;
                 case 4: { const Part copy = c; parts.insert(parts.begin() + static_cast<ptrdiff_t>(below(parts.size())), copy); break; }
                 default: bytes(c.content); break;
@@ -98,7 +99,23 @@ bool plausible(const LiveState& s) {
     ok = ok && std::isfinite(s.ego.lat) && std::isfinite(s.ego.lon) && !std::isnan(s.headway) && !std::isnan(s.ego.speed_sigma);
     for (const Track& o : s.tracks)
         ok = ok && o.cls < ObjClass::COUNT && std::isfinite(o.x) && std::isfinite(o.y) && std::isfinite(o.vx) && std::isfinite(o.box.x1) &&
-             !std::isnan(o.ttc) && !std::isnan(o.sigma_x);
+             !std::isnan(o.ttc) && !std::isnan(o.sigma_x) && std::isfinite(o.heading) && !std::isnan(o.heading_sigma) && std::isfinite(o.body.length + o.body.ahead);
+    if (!s.around) return ok;
+    const Surroundings& a = *s.around;
+    ok = ok && std::isfinite(a.t) && a.things.size() <= 250 && a.arms.size() <= 30;
+    for (const Thing& o : a.things)
+        ok = ok && o.kind < ThingKind::COUNT && o.colour <= LightColour::OFF && std::abs(o.arrow) <= 1 && std::isfinite(o.x + o.y + o.width + o.height + o.heading + o.confidence);
+    for (const RoadArm& o : a.arms) ok = ok && std::isfinite(o.x + o.y + o.heading + o.width);
+    for (const RoadEdge* e : {&a.left, &a.right}) {
+        ok = ok && e->kind <= EdgeKind::PAINTED && e->points.size() == e->open.size() && e->points.size() <= 120;
+        for (const RoadEdge::Point& p : e->points) ok = ok && std::isfinite(p.x + p.y + p.sigma);
+    }
+    if (a.ground) {
+        const GroundMap& g = *a.ground;
+        ok = ok && g.rows > 0 && g.columns > 0 && g.cell > 0 && std::isfinite(g.x + g.y + g.heading) &&
+             g.surface.size() == static_cast<size_t>(g.rows) * static_cast<size_t>(g.columns) && g.sure.size() == g.surface.size();
+        for (uint8_t k : g.surface) ok = ok && k < static_cast<uint8_t>(Surface::COUNT);
+    }
     return ok;
 }
 
@@ -114,7 +131,20 @@ int main(int argc, char** argv) {
         TripWriter w;
         const std::string name = path + std::to_string(cars);
         CHECK(w.open(name, "{\"start\":1}"));
-        Drive(cars).record(w, 5);
+        if (cars == 2) Drive(cars).record(w, 5);
+        else {                                   // with the street around
+            Drive drive(cars);
+            Street street(1);
+            for (int i = 0; i < 80; ++i) {
+                LiveState s = drive.at(i / 10.0);
+                for (Track& o : s.tracks) { o.heading = 1; o.heading_sigma = 0.2f; o.body = {2, 0, 4, 2, 1.5f}; }
+                street.light = i > 33 ? LightColour::GREEN : LightColour::RED;
+                street.axes = i > 60 ? 8 : 7;
+                s.around = street.at(s.t);
+                street.drive(12, i > 40 ? 0.2 : 0, 0.1);
+                w.state(s);
+            }
+        }
         CHECK(w.close());
         good.push_back(readAll(name));
     }

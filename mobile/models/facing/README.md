@@ -16,6 +16,11 @@ tracker multiplies them from picture to picture with the direction in which the 
 **People and two wheels:** the app uses the answer only if it is clear (0.8 of the probability in five neighbouring directions), for people
 also only from 60 pixels of height on in a picture 960 wide. Otherwise only the movement tells the direction.
 
+**At night** the network that looks at the whole street takes headlights for rear lamps and is very sure of it. So in dark pictures only the closer look tells
+the direction of a vehicle. Until its turn comes, the direction is not known. And if the lamps speak against the closer look (white ones on both sides of a car
+that is said to drive away, red ones on one that is said to come), it does not count either. Without this about every third car that came towards us with its
+headlights on was turned round; some still are.
+
 ## Data and licences
 
 | Part | From | Licence |

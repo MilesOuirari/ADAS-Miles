@@ -44,6 +44,19 @@ A2D2 does not tell the colour of a light. Colours were guessed from the pixels a
 `core/tools/drive/evaluate.py` on 18 recorded drives: 12 of them, 20 seconds each,
 with this file, 6 of them, 40 seconds each, with an earlier one). The trained weights hold all 462 lists of the published ones, bit by bit.
 
+The whole app on the same 18 drives (18 minutes, a third of them dark, radar as the truth, `drive_test --tier 2`):
+
+| Vehicle ahead | `yolox_s.int8`, before | `users.int8` | `users_large` |
+|---|---|---|---|
+| Found at 0-15, 15-30, 30-50, 50-80 m | 82.3, 96.5, 87.5, 83.1 % | 82.3, 96.6, 88.6, 82.7 % | 82.3, 97.6, 88.5, 83.9 % |
+| Distance shown too long at 3-5 m, worst 5 % of the moments | from 2.2 m on | from 0.2 m on | from 0.1 m on |
+| Shown without anything on the radar | 2 of 1592 checks | 3 of 1619 | 3 of 1602 |
+| Warnings (all confirmed) | 2 | 2, one of them 0.75 s later | 2, one of them 0.2 s earlier |
+
+The second line is no merit of the networks: the enlarged view cuts a car right in front of us, so such cars are now measured in the
+whole picture (`yolox::merge`). No drive has an emergency in it, so none of this shows how early an urgent warning comes. Large pictures
+make more of a wet road at night: the three false ones of `users_large` are from there.
+
 | Traffic lights by height in the input | 8-12 px | 12-20 px | 20 px and more | False ones per picture |
 |---|---|---|---|---|
 | 480 x 352, whole picture, score from 0.52 | .56 of 27 | 6 of 6 | .95 of 22 | 0.07 |
@@ -65,6 +78,8 @@ why [../facing](../facing/README.md) exists.
 - In these pictures the network called the dark backs of many lights "green". So a colour counts only if the pixels show a lamp of that colour that stands out from
   the housing (`check_colours`, in the app `users::checkColours`). That took away 30 of 93 greens, most of them wrong, and 4 of 84 reds, and none of the right
   colours in the table above.
+  At night the glow of a lamp fills the whole box and its middle is white. Such white is not taken for green inside a red glow, nor for red inside a
+  green one: the colour stays unknown then. The same holds for "yellow" where half of the box is deep red.
 - Yellow (112 lights), red with yellow (69) and lights that are off are rare in the data; the drive above has hardly any. Their share of errors is not known.
 - False lights are mostly small round signs, direction boards, shop signs and dark gaps in trees.
 - German lights only: side by side lamps and lights without a black board are missing.

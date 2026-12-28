@@ -10,7 +10,7 @@
 #include <vector>
 
 /// Whole way from pictures to the limit with the real network: a car drives through a
-/// simple world with signs, whose pictures (*.ppm) were drawn with models/signs/artwork.py.
+/// simple world with signs, whose pictures (*.ppm) were drawn with models/signs/artwork.py and boards.py.
 
 using namespace miles;
 
@@ -41,7 +41,10 @@ struct Sign {
     float ahead = 55, right = 4.0f, height = 2.4f, size = 0.6f;     ///< [m]
     std::string plate{};
     float speed = 0;                                                ///< On a lorry [m/s]
+    bool  board = false;                                            ///< Rectangular, `size` is the height
 };
+
+Sign board(const std::string& art, float right = 5.0f, float size = 0.7f) { return {art, 55, right, 2.2f, size, "", 0, true}; }
 
 class World {
 public:
@@ -58,7 +61,7 @@ public:
         pose.progress = 1;
         pose.pitch = 0.04f;
         look = pose;
-        CHECK(reader.load(here() + "../../../models/bundled/signs.onnx", 1));
+        CHECK(reader.load(here() + "../../../models/bundled/signs.tflite", 1));
     }
 
     /// Drives `metres`; signs stand at their `ahead` from the start of this call.
@@ -103,6 +106,11 @@ private:
         float u = 0, v = 0;
         if (ahead < 1.5f || !view.toPixel(ahead, s.right, s.height, u, v)) return;
         const float d = cam.fx * s.size / ahead;
+        if (s.board) {
+            const Art   a(s.art);
+            const float w = d * static_cast<float>(a.w) / static_cast<float>(a.h);
+            return blend(m, a, u - w / 2, v - d / 2, w, false);
+        }
         blend(m, Art(s.art), u - d / 2, v - d / 2, d, true);
         if (!s.plate.empty()) blend(m, Art(s.plate), u - d / 2, v + 0.52f * d, d, false);
     }
@@ -153,6 +161,33 @@ void aDrive() {
     CHECK(w.limit.kmh == 0 && w.limit.source == SignSource::NONE);
 }
 
+void townSigns() {
+    World w;
+    w.drive(75, {Sign{"limit_80", 55}});
+    CHECK(w.limit.kmh == 80);
+    w.drive(40, {board("town")});
+    CHECK(w.limit.kmh == 80);                                // still ahead of us
+    CHECK(std::any_of(w.reader.sightings().begin(), w.reader.sightings().end(), [](const SignSighting& s) {
+        return s.town && s.kmh == 50 && s.score > 0.5f && s.box.x1 - s.box.x0 > 1.2f * (s.box.y1 - s.box.y0);
+    }));
+    w.drive(75, {board("town")});
+    CHECK(w.limit.kmh == 50 && w.limit.source == SignSource::CAMERA && !w.limit.wet_only);
+    CHECK(w.limit.confidence > 0.7f && w.limit.confidence <= 1.0f);
+    NEAR(w.limit.distance, 20, 2.5);
+    w.drive(75, {board("town_end")});
+    CHECK(w.limit.kmh == -1);
+    w.drive(75, {board("town")});
+    w.drive(75, {board("town_end", -5.0f)});                 // the back of the sign on the other side
+    CHECK(w.limit.kmh == -1);
+    w.drive(75, {board("town"), Sign{"limit_80", 55, 5.0f, 1.4f}});      // on one post
+    CHECK(w.limit.kmh == 80);
+    w.drive(75, {board("direction", 5.0f, 1.0f)});
+    CHECK(w.limit.kmh == 80);
+    w.speed = 34;                                            // 122 km/h: no town
+    w.drive(80, {board("town")});
+    CHECK(w.limit.kmh == 80);
+}
+
 void lookAlikes() {
     World w;
     w.drive(75, {Sign{"weight", 55}});
@@ -184,6 +219,14 @@ void pause() {
     CHECK(w.limit.kmh == 0 && w.limit.source == SignSource::NONE);
     w.drive(75, {Sign{"limit_80", 55}});
     CHECK(w.limit.kmh == 80);
+    for (const Sign& s : {board("town"), Sign{"limit_50", 55}, Sign{"weight", 55}}) {
+        w.drive(75, {Sign{"limit_80", 55}});
+        w.drive(38, {s});
+        CHECK(w.limit.kmh == 80);
+        w.t += 4;                                            // we pass it meanwhile
+        w.drive(4, {});
+        CHECK(w.limit.kmh == (s.art == "weight" ? 80 : 0));
+    }
 }
 
 void unknownMovement() {
@@ -265,6 +308,7 @@ void noModel() {
 
 int main() {
     aDrive();
+    townSigns();
     lookAlikes();
     pause();
     unknownMovement();

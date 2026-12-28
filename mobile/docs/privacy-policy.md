@@ -11,9 +11,9 @@ deines Verhaltens. Deine Fahrten bleiben auf deinem Telefon.
 
 | Was | Wozu | Wo und wie lange |
 |---|---|---|
-| Kamerabilder | Fahrzeuge, Personen, Fahrspuren und Verkehrszeichen erkennen | Nur im Arbeitsspeicher; jedes Bild wird sofort überschrieben. Gesichter und Kennzeichen werden nicht erkannt |
+| Kamerabilder | Fahrzeuge, Personen, Fahrspuren, Ampeln, Verkehrszeichen, die Straße und was neben ihr steht erkennen | Nur im Arbeitsspeicher; jedes Bild wird sofort überschrieben. Gesichter und Kennzeichen werden nicht erkannt |
 | Standort, Bewegungssensoren, Luftdruck | Geschwindigkeit, Strecke, Verbrauch, Warnungen | Auf dem Telefon, bis du die Fahrt löschst |
-| Aufzeichnung einer Fahrt | 3D-Wiedergabe: einfache Formen, Geschwindigkeit, Strecke; keine Bilder | Auf dem Telefon; du wählst, wie lange. Ohne „Orte speichern“ enthält sie keine Orte, aber weiter Tempo und Kurven |
+| Aufzeichnung einer Fahrt | 3D-Wiedergabe: einfache Formen der Fahrzeuge, Personen und der Straße, Geschwindigkeit, Strecke; keine Bilder | Auf dem Telefon; du wählst, wie lange. Ohne „Orte speichern“ enthält sie keine Orte, aber weiter Tempo und Kurven |
 | Adressen von Start und Ziel | Fahrtenbuch | Android fragt dafür seinen Adressdienst, meist von Google, und übermittelt diese zwei Punkte. Abschaltbar unter „Orte speichern“. Die Zeile im Fahrtenbuch bleibt, wenn du eine einzelne Fahrt löschst; „Alle Fahrten löschen“ entfernt auch sie |
 | Angaben zu deinem Auto, Kilometerstand, Tankfüllungen | Verbrauch, Abstände, Fahrtenbuch | Auf dem Telefon, bis du das Auto löschst. Gibt es Fahrten mit ihm, verschwinden nur die Tankfüllungen: Die übrigen Angaben bleiben unsichtbar gespeichert, bis du die letzte dieser Fahrten löschst |
 | Namen gekoppelter Bluetooth-Geräte | Erinnerung im Auto und Verbindung mit einem zweiten Handy, nur wenn du sie nutzt | Gespeichert wird nur die Kennung des gewählten Geräts |
@@ -41,9 +41,9 @@ Weil alle Daten nur auf deinem Telefon liegen, kannst du sie dort selbst ansehen
 
 | What | Why | Where and how long |
 |---|---|---|
-| Camera pictures | To recognise vehicles, people, lanes and signs | Only in memory; every picture is overwritten at once. Faces and number plates are not recognised |
+| Camera pictures | To recognise vehicles, people, lanes, traffic lights, signs, the road and what stands beside it | Only in memory; every picture is overwritten at once. Faces and number plates are not recognised |
 | Location, motion sensors, air pressure | Speed, route, consumption, warnings | On the phone until you delete the trip |
-| Recording of a trip | 3D replay: simple shapes, speed, route; no pictures | On the phone; you choose how long. Without "Save places" it contains no places, but still speed and bends |
+| Recording of a trip | 3D replay: simple shapes of vehicles, people and the street, speed, route; no pictures | On the phone; you choose how long. Without "Save places" it contains no places, but still speed and bends |
 | Addresses of start and destination | Logbook | Android asks its address service for them, usually from Google, and sends these two points. Can be switched off under "Save places". The line in the logbook stays when you delete a single trip; "Delete all trips" removes it too |
 | Details of your car, odometer, fill-ups | Consumption, distances, logbook | On the phone until you delete the car. If there are trips with it, only the fill-ups go: the other details stay stored, hidden, until you delete the last of these trips |
 | Names of paired Bluetooth devices | Reminder in the car and link to a second phone, only if you use them | Only the identifier of the chosen device is stored |

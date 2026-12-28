@@ -1,6 +1,7 @@
 # ADAS Miles for Android
 
-Turns a phone behind the windscreen into the display of a modern car: a live 3D view drawn from what the camera sees,
+Turns a phone behind the windscreen into the display of a modern car: a live 3D view of the street, its traffic lights, houses and
+trees and everybody on it, with the way they face, drawn from what the camera sees,
 warnings when you close in too fast, speed limits, trip cost, a logbook and a 3D replay of every trip.
 
 <p>
@@ -17,10 +18,27 @@ display; the two talk by Bluetooth.
 
 | Folder | Content |
 |---|---|
-| `core/` | C++17: detection, tracking, lanes, self-calibration, traffic signs, warnings, trip file, 3D view. Runs on the phone and on the desktop |
+| `core/` | C++17: detection, direction and size of road users, tracking, lanes, the street around, self-calibration, traffic signs, warnings, trip file, 3D view. Runs on the phone and on the desktop |
 | `android/` | The app (Kotlin, Jetpack Compose) |
 | `models/` | Neural networks and their licences |
-| `docs/` | Methods, file formats, [test on the phone](docs/phone-test.md), [steps to the store](docs/launch.md) |
+| `docs/` | Methods, file formats, [the 3D view](docs/view.md), [networks on NPU and GPU](docs/acceleration.md), [test on the phone](docs/phone-test.md), [steps to the store](docs/launch.md) |
+
+## What it sees today
+
+Measured on recorded drives and pictures, not yet on a phone.
+
+| | Result |
+|---|---|
+| Vehicle ahead, compared with radar on 18 drives in the USA | By day 98, 99, 95 and 96 % seen at 0-15, 15-30, 30-50 and 50-80 m. In the dark 56, 87, 72 and 49 % |
+| Direction of vehicles | By day median error 2 degrees, about 1 to 3 % turned round. At night some oncoming cars are still drawn the wrong way round |
+| Traffic lights | By day 8 to 9 of 10 found when at least 20 pixels high. At night about half, often without a colour, and some lamps are taken for lights |
+| Speed limit signs (Germany) | 76 % of the real signs read in one test set, 56 % in another, with one wrong limit. The pictures lie 4 to 9 m apart, so a real drive should do better |
+| Yellow town signs | About half of the real signs read, 1 of 52 shown limits was wrong |
+| Edges of the road | 0.2 to 0.3 m off up to 20 m on open streets, up to 1 m in narrow ones |
+| Direction of people | Shown for a third to a half of them; for the others it is not certain |
+| Houses, side roads, junctions, street lamps | Mostly missing. A side road that is not drawn can still be there |
+
+Houses, road edges and junctions appear when the camera knows its own position, usually after 15 to 30 seconds of driving.
 
 ## Build
 
@@ -33,9 +51,10 @@ display; the two talk by Bluetooth.
 It runs on phones with Android 8 or later and a 64-bit ARM processor. `assembleRelease` makes the small and fast build for
 the store; put your key into `android/keystore.properties` first (see [launch.md](docs/launch.md)).
 
-**Core on the desktop.** ONNX Runtime 1.32 with `include/` and `lib/` in one folder, then
+**Core on the desktop.** `libLiteRt.so` 2.5.0 for the desktop in a folder `lib/` (it is part of the Python package
+`ai-edge-litert` 2.5.0), then
 
-    cmake -S mobile/core -B build -DMILES_ORT_DIR=<that folder>
+    cmake -S mobile/core -B build -DMILES_LITERT_DIR=<folder that holds lib/>
     cmake --build build && ctest --test-dir build
 
 `core/tools` holds programs that run recorded drives through the same code as the phone and compare the result with radar.

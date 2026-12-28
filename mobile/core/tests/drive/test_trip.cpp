@@ -1,6 +1,7 @@
 /// Trip file: precision, size, crashes, damage, playback, moments and sharing.
 
 #include "check.hpp"
+#include "street_samples.hpp"
 #include "trip_samples.hpp"
 #include "../../src/drive/trip_format.hpp"
 #include <algorithm>
@@ -43,6 +44,7 @@ void keepsEveryMember(const Folder& f) {
     o.x = 23.45f; o.y = -1.23f; o.vx = -8.7f; o.vy = 1.1f; o.ax = -2.4f; o.sigma_x = 1.6f; o.ttc = 2.7f;
     o.width = 0.6f; o.height = 1.75f; o.length = 0.45f; o.age = 12.3f; o.unseen = 0.25f; o.in_path = true;
     o.box = {500, 300, 540, 420};
+    o.heading = -2.8f; o.heading_sigma = 0.3f; o.body = {0.4f, -0.3f, 0.5f, 0.6f, 1.7f};
     s.tracks.push_back(o);
     s.lead_id = o.id; s.headway = 0.7f;
     s.limit = {-1, 0.66f, 1234, true, SignSource::CAMERA};
@@ -651,6 +653,211 @@ void readsFromSeveralThreads(const Folder& f) {
     CHECK(wrong[0] + wrong[1] + wrong[2] == 0);
 }
 
+
+/// A drive of `seconds` through the street with bends, stops and a light that changes at 7.3 s and at 15.8 s.
+class StreetDrive {
+public:
+    explicit StreetDrive(float noise) : street(noise), cars_(4, noise) {}
+    Street street;
+    double t = 0;
+    bool   shows = true;                         ///< The surroundings are switched on
+    static double speed(double t) { return 14 + 6 * std::sin(t / 4) - (t > 20 && t < 24 ? 2.5 * (1 - std::cos((t - 20) * 1.570796)) : 0); }
+    static double turn(double t) { return std::fmod(t, 30) > 22 && std::fmod(t, 30) < 26 ? 0.35 * std::sin((std::fmod(t, 30) - 22) * 0.785398) : 0.02; }
+    /// One state; the map is a little older than it.
+    LiveState next(double dt) {
+        LiveState s = cars_.at(t);
+        s.ego.speed = static_cast<float>(speed(t));
+        s.ego.yaw_rate = static_cast<float>(turn(t));
+        for (Track& o : s.tracks) { o.heading = 0.1f; o.heading_sigma = 0.2f; o.body = {2.2f, 0, 4.4f, 1.8f, 1.5f}; }
+        street.light = t > 7.3 && t < 15.8 ? LightColour::GREEN : LightColour::RED;
+        s.around = shows ? last_ : nullptr;
+        last_ = street.at(kStart + t);
+        street.drive(speed(t + dt / 2), turn(t + dt / 2), dt);
+        t += dt;
+        return s;
+    }
+private:
+    Drive cars_;
+    std::shared_ptr<const Surroundings> last_;
+};
+
+/// The street stands where it stood, at every moment between the shots too.
+void keepsTheStreet(const Folder& f) {
+    const std::string path = f.file("street");
+    TripWriter w;
+    CHECK(w.open(path, "{}"));
+    StreetDrive drive(0);
+    while (drive.t < 40) w.state(drive.next(0.1));
+    CHECK(w.close());
+    TripReader r;
+    CHECK(r.open(path));
+    StreetDrive truth(0);
+    LiveState q;
+    uint32_t versions = 0, last_version = 0;
+    double worst = 0, worst_turn = 0, green = 0, red = 0;
+    size_t cells = 0, wrong = 0, missing = 0;
+    for (int i = 0; truth.t < 39.5; ++i) {
+        const double t = truth.t;
+        const Street at = truth.street;
+        const auto real = truth.street.at(t);
+        CHECK(r.stateAt(t, q));
+        truth.next(0.1);
+        if (t < 0.2) continue;
+        CHECK(q.around != nullptr);
+        if (!q.around) continue;
+        const Surroundings& s = *q.around;
+        NEAR(s.t, t, 1e-6);
+        // Everything that is near stands where it is.
+        for (const Thing& o : real->things) {
+            if (o.x < -15 || o.x > 45) continue;
+            const auto same = std::find_if(s.things.begin(), s.things.end(), [&](const Thing& p) { return p.id == o.id; });
+            if (same == s.things.end()) { ++missing; continue; }
+            CHECK(same->kind == o.kind && same->ours == o.ours && same->arrow == o.arrow);
+            worst = std::max(worst, std::hypot(static_cast<double>(same->x - o.x), static_cast<double>(same->y - o.y)));
+            worst_turn = std::max(worst_turn, std::fabs(std::remainder(static_cast<double>(same->heading - o.heading), 6.283185307)));
+            NEAR(same->height, o.height, 0.16);
+            NEAR(same->bottom, o.bottom, 0.11);
+            NEAR(same->confidence, o.confidence, 0.11);
+            if (o.kind == ThingKind::TRAFFIC_LIGHT && same->colour == LightColour::GREEN && green == 0) green = t;
+            if (o.kind == ThingKind::TRAFFIC_LIGHT && same->colour == LightColour::RED && green > 0 && red == 0) red = t;
+        }
+        for (const RoadArm& a : real->arms) {
+            if (a.x < 0 || a.x > 28) continue;
+            float nearest = 1e9f;
+            for (const RoadArm& b : s.arms) nearest = std::min(nearest, std::hypot(a.x - b.x, a.y - b.y));
+            CHECK(nearest < 0.4f);
+        }
+        CHECK(s.left.kind == EdgeKind::KERB);
+        for (const RoadEdge* e : {&s.left, &s.right}) for (size_t k = 0; k < e->points.size(); ++k) {
+            const double x = static_cast<double>(e->points[k].x), y = static_cast<double>(e->points[k].y);
+            NEAR(at.v + std::sin(at.heading) * x + std::cos(at.heading) * y, e == &s.left ? -4 : 4, 0.35);
+            CHECK(e->open.size() == e->points.size());
+            if (k + 1 < e->points.size()) CHECK((std::fabs(static_cast<double>(e->points[k + 1].x) - x) > 3) == (e->open[k] == 1) || std::fabs(at.heading) > 0.5);
+        }
+        const GroundMap& g = *s.ground;
+        if (g.version != last_version) ++versions;
+        last_version = g.version;
+        for (int row = 0; row < g.rows; row += 3) for (int k = 0; k < g.columns; k += 3) {
+            const double a = static_cast<double>(g.cell) * (row + 0.5), b = static_cast<double>(g.cell) * (k + 0.5), h = static_cast<double>(g.heading) + at.heading;
+            const double cu = at.u + std::cos(at.heading) * static_cast<double>(g.x) - std::sin(at.heading) * static_cast<double>(g.y);
+            const double cv = at.v + std::sin(at.heading) * static_cast<double>(g.x) + std::cos(at.heading) * static_cast<double>(g.y);
+            const size_t c = static_cast<size_t>(row * g.columns + k);
+            CHECK(g.surface[c] < static_cast<uint8_t>(Surface::COUNT) && (g.sure[c] == 0) == (g.surface[c] == static_cast<uint8_t>(Surface::OTHER)));
+            if (g.sure[c] == 0) continue;
+            ++cells;
+            wrong += Street::kind(cu + std::cos(h) * a - std::sin(h) * b, cv + std::sin(h) * a + std::cos(h) * b) != static_cast<Surface>(g.surface[c]);
+        }
+        for (const Track& o : q.tracks) { NEAR(o.heading, 0.1, 0.02); NEAR(o.body.length, 4.4, 0.06); }
+    }
+    std::printf("street: things off by %.2f m and %.3f rad at most, %zu of the near ones missing, %.1f %% of the cells wrong, light %.1f s late\n",
+                worst, worst_turn, missing, 100.0 * static_cast<double>(wrong) / static_cast<double>(cells), std::max(green - 7.3, red - 15.8));
+    CHECK(worst < 0.35 && worst_turn < 0.06 && missing < 12);
+    CHECK(static_cast<double>(wrong) < 0.1 * static_cast<double>(cells) && cells > 100000);
+    CHECK(green > 7 && green < 7.9 && red > 15.5 && red < 16.4);
+    CHECK(versions > 30 && versions < 48);                                 // only new ground goes to the display
+    // Jumping gives the same as playing.
+    for (double t : {33.3, 2.2, 18.7, 18.6, 39.0, 9.99, 10.01}) {
+        TripReader other;
+        LiveState p;
+        CHECK(other.open(path) && other.stateAt(t, p) && r.stateAt(t, q) && p.around && q.around);
+        if (!p.around || !q.around) continue;
+        CHECK(p.around->things.size() == q.around->things.size() && p.around->ground->surface == q.around->ground->surface);
+        for (size_t i = 0; i < p.around->things.size(); ++i) CHECK(p.around->things[i].x == q.around->things[i].x);
+    }
+
+    // A copy of a part shows the same; without the places the street is gone, the road users keep their direction.
+    const std::string part = f.file("street_part"), bare = f.file("street_bare");
+    CHECK(TripReader::exportCopy(path, part, true, 12.3f, 31) && TripReader::exportCopy(path, bare, false, 0, 1e9f));
+    TripReader p, b;
+    LiveState o;
+    CHECK(p.open(part) && b.open(bare));
+    for (double t = 1.5; t < 18.5; t += 0.7) {
+        CHECK(p.stateAt(t, q) && r.stateAt(t + 12.3, o) && q.around && o.around);
+        if (!q.around || !o.around) continue;
+        CHECK(q.around->things.size() == o.around->things.size() && q.around->ground->surface == o.around->ground->surface);
+        for (size_t i = 0; i < q.around->things.size(); ++i) NEAR(q.around->things[i].x, o.around->things[i].x, 0.05);
+        CHECK(b.stateAt(t, o) && !o.around);
+        NEAR(o.tracks.at(0).heading, 0.1, 0.02);
+    }
+    CHECK(readAll(bare).size() < readAll(path).size());
+}
+
+/// Taken out of a file with its checksums, as an older program would have written it.
+std::string without(const std::string& file, const std::string& types) {
+    std::string out = file.substr(0, kTripHeaderSize);
+    for (size_t at = kTripHeaderSize; at + kChunkHeadSize <= file.size();) {
+        const ChunkHead h = readChunkHead(reinterpret_cast<const uint8_t*>(file.data()) + at);
+        const size_t size = kChunkHeadSize + h.size;
+        if (types.find(static_cast<char>(h.type)) == std::string::npos) out += file.substr(at, size);
+        at += size;
+    }
+    return out;
+}
+
+/// Trips from before there was a street, streets that are switched off on the way, and damage to nothing but the street.
+void streetIsOptional(const Folder& f) {
+    const std::string path = f.file("optional"), old = f.file("old"), bad = f.file("bad_street");
+    TripWriter w;
+    CHECK(w.open(path, "{}"));
+    StreetDrive drive(1);
+    while (drive.t < 30) {
+        drive.shows = drive.t < 8 || drive.t > 16;
+        if (drive.t > 22 && drive.street.axes == 7) drive.street.axes = 8;       // the map began anew
+        w.state(drive.next(0.1));
+    }
+    CHECK(w.close());
+    const std::string all = readAll(path);
+    writeAll(old, without(all, "FW"));
+    TripReader r, o;
+    LiveState p, q;
+    CHECK(r.open(path) && o.open(old));
+    for (double t = 0.5; t < 29.5; t += 0.45) {
+        CHECK(r.stateAt(t, q) && o.stateAt(t, p));
+        CHECK((q.around != nullptr) == (t < 8 || t > 16.2) || (t > 8 && t < 10.1));
+        CHECK(!p.around && p.tracks.size() == q.tracks.size() && p.ego.speed == q.ego.speed && std::isinf(p.tracks.at(0).heading_sigma));
+    }
+    // One wrong bit behind a right checksum: the street of these seconds is missing, nothing else.
+    std::string broken = all.substr(0, kTripHeaderSize);
+    for (size_t at = kTripHeaderSize; at + kChunkHeadSize <= all.size();) {
+        const uint8_t* c = reinterpret_cast<const uint8_t*>(all.data()) + at;
+        const ChunkHead h = readChunkHead(c);
+        Bytes content(c + kChunkHeadSize, c + kChunkHeadSize + h.size), chunk;
+        if (h.type == CHUNK_AROUND || h.type == CHUNK_FACING) content.resize(content.size() / 2);
+        appendChunk(chunk, static_cast<ChunkType>(h.type), h.begin, h.end, content);
+        broken.append(chunk.begin(), chunk.end());
+        at += kChunkHeadSize + h.size;
+    }
+    writeAll(bad, broken);
+    CHECK(o.open(bad));
+    for (double t = 0.5; t < 29.5; t += 0.45) CHECK(o.stateAt(t, p) && p.tracks.size() == 4 && r.stateAt(t, q) && p.tracks[0].x == q.tracks[0].x);
+    CHECK(TripReader::exportCopy(bad, f.file("bad_copy"), true, 0, 1e9f));
+}
+
+/// The whole hour in the town must stay below 6 MB.
+void streetStaysSmall(const Folder& f) {
+    const std::string path = f.file("street_hour");
+    TripWriter w;
+    CHECK(w.open(path, "{}"));
+    StreetDrive drive(1);
+    const auto a = std::chrono::steady_clock::now();
+    while (drive.t < 120) w.state(drive.next(0.1));
+    CHECK(w.close());
+    const double megabytes = static_cast<double>(std::filesystem::file_size(path)) / 1e6 * 30;
+    TripReader r;
+    CHECK(r.open(path));
+    LiveState q;
+    double slowest = 0;
+    const auto b = std::chrono::steady_clock::now();
+    for (int i = 0; i < 6000; ++i) {
+        const auto c = std::chrono::steady_clock::now();
+        r.stateAt(i / 60.0, q);
+        slowest = std::max(slowest, ms(c));
+    }
+    std::printf("one hour in a street: %.2f MB, two minutes made and written in %.0f ms, picture at 60 per second %.3f ms, slowest %.1f ms\n", megabytes,
+                std::chrono::duration<double, std::milli>(b - a).count(), ms(b) / 6000, slowest);
+    CHECK(megabytes < 6);
+}
+
 } // namespace
 
 int main() {
@@ -675,5 +882,8 @@ int main() {
     sharesWithoutPlaces(folder);
     copiesParts(folder);
     readsFromSeveralThreads(folder);
+    keepsTheStreet(folder);
+    streetIsOptional(folder);
+    streetStaysSmall(folder);
     return REPORT();
 }

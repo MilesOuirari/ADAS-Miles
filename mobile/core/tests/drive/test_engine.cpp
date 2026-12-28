@@ -60,6 +60,13 @@ struct Bench {
     }
 };
 
+EngineConfig street(bool waits = true) {
+    EngineConfig c = config();
+    c.scene_model = "scene";
+    c.step_by_step = waits;
+    return c;
+}
+
 /// Clock of the phone, as the engine reads it.
 double now() {
     timespec t{};
@@ -253,6 +260,138 @@ void slowPhones() {
     }
 }
 
+/// The street around: with its own pace, in the frame of the car, and gone when it means nothing any more.
+void looksAround() {
+    struct { int tier; float speed; double picture_step; int looks; } paces[] = {
+        {2, 20, 0.05, 25}, {1, 20, 0.05, 14}, {0, 20, 0.05, 0}, {1, 0, 0.05, 5}, {1, 20, 0.5, 10}};
+    for (const auto& c : paces) {
+        fake::clear();
+        fake::knows_lights = true;
+        Bench b;
+        b.speed = c.speed;
+        CHECK(b.engine.start(street()));
+        b.engine.setTier(c.tier);
+        b.run(2);                                         // until the camera is calibrated
+        const int looks = fake::scene_looks, updates = fake::map_updates, seen = fake::looks;
+        b.run(5, c.picture_step);
+        if (std::abs(fake::scene_looks - looks - c.looks) > 1) std::printf("    tier %d: %d looks\n", c.tier, fake::scene_looks - looks);
+        CHECK(std::abs(fake::scene_looks - looks - c.looks) <= 1);
+        CHECK(fake::map_updates - updates == fake::looks - seen);       // lights and movement of every picture
+        CHECK(fake::map_lights == fake::map_updates && fake::map_disorder == 0);
+        CHECK(b.s.around && b.s.t - b.s.around->t < 0.6);
+    }
+    {   // Everything belongs to the middle of the car, though the map works with what the lens sees.
+        fake::clear();
+        Bench b;
+        EngineConfig c = street();
+        c.car.lens_offset = -0.35f;
+        c.facing_model = "good";
+        c.closer_looks = 3;
+        b.engine.start(c);
+        CHECK(fake::closer == 3);
+        b.run(2);
+        CHECK(b.s.around && b.s.around->things.size() == 1);
+        NEAR(b.s.around->things[0].y, 4.65, 1e-4);
+        NEAR(b.s.around->ground->y, -0.35, 1e-4);
+        NEAR(fake::map_line, -1.5, 1e-4);
+        NEAR(fake::map_y, 0.35, 1e-4);
+        CHECK(b.s.cam.width == 640 && b.s.cam.fx == b.camera.at(0).cam.fx);
+    }
+    {   // Another camera, a new calibration, another drive: nothing of before is left.
+        fake::clear();
+        Bench b;
+        b.engine.start(street());
+        b.run(2);
+        CHECK(b.s.around);
+        b.camera = Camera(480, 640);
+        b.run(0.02);
+        CHECK(!b.s.around && b.s.cam.width == 480);
+        const int resets = fake::map_resets;
+        b.run(2);
+        CHECK(b.s.around && fake::map_resets == resets + 1);
+        NEAR(b.s.around->things[0].x + 20 * static_cast<float>(b.s.around->t - b.t), 30 - 20 * 1.6, 3);        // begun anew
+        b.engine.recalibrate();
+        b.run(0.12);
+        CHECK(!b.s.around);
+        b.run(2);
+        CHECK(b.s.around);
+        b.engine.start(street());                         // the camera has not moved, but the street is another one
+        b.run(0.02);
+        CHECK(b.s.around && fake::map_resets == resets + 3);
+        NEAR(b.s.around->things[0].x, 30, 0.3);
+    }
+    {   // Switched off, and on again.
+        fake::clear();
+        Bench b;
+        b.engine.start(street());
+        b.run(2);
+        b.engine.setSurroundings(false);
+        const int updates = fake::map_updates;
+        b.run(1);
+        CHECK(!b.s.around && fake::map_updates == updates && b.s.tracks.size() == 2);
+        b.engine.setSurroundings(true);
+        b.run(1);
+        CHECK(b.s.around);
+        b.pictures = false;                               // no camera: nothing old
+        b.run(1.5);
+        CHECK(!b.s.around);
+    }
+    for (const char* model : {"", "missing", "scene"}) {  // Without the network, or when it fails: the warnings go on.
+        fake::clear();
+        fake::gap = 25; fake::closing = 14;
+        fake::scene_works = false;
+        Bench b;
+        EngineConfig c = street();
+        c.scene_model = model;
+        CHECK(b.engine.start(c));
+        b.run(2);
+        CHECK(b.s.alert.kind == AlertKind::CLOSING_IN && b.s.alert.level == AlertLevel::CRITICAL);
+        CHECK(fake::map_looks == 0 && !(model[0] == 0 && b.s.around));
+    }
+}
+
+/// A scene network that takes half a second: no picture, no state and no warning waits for it.
+void warningsNeverWait() {
+    fake::clear();
+    fake::scene_ms = 500;
+    fake::detector_ms = 5;
+    fake::gap = 25; fake::closing = 14;
+    fake::knows_lights = true;
+    const Camera camera;
+    auto engine = std::make_unique<Engine>();
+    engine->start(street(false));
+    CameraPose saved;
+    saved.valid = true; saved.progress = 1;
+    engine->restorePose(saved);
+    engine->setTier(2);
+    double longest = 0, first_warning = 0;
+    LiveState s;
+    const double begin = now();
+    while (now() < begin + 2.5) {
+        engine->imu(now(), {0, 0, -9.8f}, {});
+        engine->gps(fix(now(), 20));
+        const double a = now();
+        engine->picture(camera.at(a));
+        engine->stateAt(now(), s);
+        longest = std::max(longest, now() - a);
+        if (first_warning == 0 && s.alert.kind == AlertKind::CLOSING_IN) first_warning = now() - begin;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    CHECK(fake::scene_looks >= 1 && fake::scene_looks <= 3);              // one look, then it rests
+    CHECK(longest < 0.25 && first_warning > 0 && first_warning < 0.8);
+    CHECK(s.perf.vision_fps > 10 && fake::map_disorder == 0);
+    CHECK(s.around);
+    // A look that is under way when everything is forgotten does not come back.
+    const int looks = fake::scene_looks;
+    while (fake::scene_looks == looks && now() < begin + 8) { engine->gps(fix(now(), 20)); engine->picture(camera.at(now())); std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
+    engine->setSurroundings(false);
+    engine->setSurroundings(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    engine->stateAt(now(), s);
+    CHECK(!s.around);
+    engine.reset();                                       // ends in the middle of the work
+}
+
 void worksWithMissingParts() {
     LiveState s;
     {   // No detector: speed, lanes and signs go on, and the driver is told that nobody watches the traffic.
@@ -267,6 +406,19 @@ void worksWithMissingParts() {
         CHECK(s.view.sight == Sight::BLIND && s.alert.kind == AlertKind::LIMITED_VIEW);
         CHECK(s.lanes.valid && s.limit.kmh == 50);
         NEAR(s.ego.speed, 13, 1e-3);
+    }
+    {   // The network gives no answer any more: the road is not empty, nobody looks at it.
+        fake::clear();
+        Bench b;
+        b.engine.start(config());
+        b.run(2);
+        CHECK(b.s.view.sight == Sight::GOOD && b.s.tracks.size() == 2);
+        fake::sees = false;
+        b.run(8);
+        CHECK(b.s.view.sight == Sight::BLIND && b.s.alert.kind == AlertKind::LIMITED_VIEW);
+        fake::sees = true;
+        b.run(2);
+        CHECK(b.s.view.sight == Sight::GOOD && b.s.tracks.size() == 2);
     }
     {   // No signs.
         Bench b;
@@ -439,7 +591,7 @@ void recordsTheTrip() {
     for (const bool display : {true, false}) {            // also when no screen is on
         Bench b;
         b.display = display;
-        b.engine.start(config());
+        b.engine.start(street());
         b.run(1);
         CHECK(!b.engine.stopTrip());                      // none is running
         CHECK(b.engine.startTrip(path, "{\"car\":1}"));
@@ -457,6 +609,10 @@ void recordsTheTrip() {
         CHECK(r.stateAt(2, s) && s.tracks.size() == 2);
         NEAR(s.ego.speed, 20, 0.02);
         NEAR(s.tracks[0].x, 40, 0.2);
+        CHECK(s.around && s.around->things.size() == 1 && s.around->ground);
+        const float lamp = s.around ? s.around->things[0].x : 0;
+        CHECK(r.stateAt(3, s) && s.around);
+        NEAR(lamp - (s.around ? s.around->things[0].x : 0), 20, 0.4);      // a second further on
         CHECK(r.moments().size() == 1 && r.moments()[0].kind == AlertKind::CLOSING_IN);
         CHECK(r.moments().size() == 1 && r.moments()[0].t > 4 && r.moments()[0].t < 5.5f);
         std::filesystem::remove(path);
@@ -489,7 +645,11 @@ void manyThreads() {
     fake::gap = 60;
     const std::string path = (std::filesystem::temp_directory_path() / ("miles_threads_" + std::to_string(::getpid()))).string();
     Engine engine;
-    CHECK(engine.start(config("good", "signs")));
+    EngineConfig c = config("good", "signs");
+    c.scene_model = "scene";
+    fake::scene_ms = 15;
+    fake::knows_lights = true;
+    CHECK(engine.start(c));
     CHECK(engine.startTrip(path, "{}"));
     std::atomic<bool> stop{false};
     std::atomic<int>  backwards{0}, torn{0}, states[2] = {};
@@ -534,6 +694,7 @@ void manyThreads() {
             p = engine.pose();
             if (i % 7 == 3) engine.restorePose(p);
             if (i % 11 == 5) engine.recalibrate();
+            if (i % 5 == 2) engine.setSurroundings(i % 2 == 0);
             if (i % 13 == 6) { engine.stopTrip(); std::filesystem::remove(path); engine.startTrip(path, "{}"); }
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
@@ -567,6 +728,8 @@ int main() {
     effortFollowsTier();
     learnsQuicklyOnSlowPhones();
     slowPhones();
+    looksAround();
+    warningsNeverWait();
     worksWithMissingParts();
     calibrationIsKept();
     warnsOnce();

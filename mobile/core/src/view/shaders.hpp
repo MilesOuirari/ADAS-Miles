@@ -32,6 +32,19 @@ layout(std140) uniform Frame {
     vec4 left_edge;      // cubic of the leftmost and rightmost known line
     vec4 right_edge;
     vec4 edge_reach;     // seen up to, softness
+    vec4 field_row;      // place in the ground map: x and y factor, offset; w = how fast a border changes [1/m]
+    vec4 field_col;      // w = 1 if there is a map
+    vec4 street;         // how far the surroundings step back for an alert, seen from above, street lamps on
+    vec4 pavement;
+    vec4 kerb;           // w = darkness of the gutter beside it
+    vec4 apron;
+    vec4 green;
+    vec4 building;       // w = contrast of the windows
+    vec4 building_edge;  // w = strength
+    vec4 tree;
+    vec4 barrier;
+    vec4 post;
+    vec4 plate;          // w = darkness of its border
 };
 )";
 
@@ -80,7 +93,6 @@ vec2 alongPath(vec2 p) {
     float t = clamp(k * p.x * r, -1.5, 1.5);
     return vec2(p.x * r * (1.0 - t * t / 3.0), d);
 }
-float cubic(vec4 c, float x) { return c.x + x * (c.y + x * (c.z + x * c.w)); }
 
 void main() {
     vec3  dir = normalize(v_ray);
@@ -96,9 +108,30 @@ void main() {
 
         // Surface between the outermost known lines.
         float w     = max(fwidth(p.y), 1e-3);
-        float inner = min(p.y - cubic(left_edge, p.x), cubic(right_edge, p.x) - p.y);
+        float inner = min(p.y - edgeCubic(left_edge, p.x), edgeCubic(right_edge, p.x) - p.y);
         float lane  = smoothstep(-0.5 * w, 0.5 * w + 0.02, inner + 0.10) * (1.0 - smoothstep(edge_reach.x * 0.6, edge_reach.x, p.x))
                     * smoothstep(-14.0, -6.0, p.x) * road.w;
+
+        // The map: every border lies where a share crosses one half.
+        float known = 0.0;
+        if (field_col.w > 0.5) {
+            vec2  uv = fieldAt(p);
+            vec4  f  = texture(u_field, uv);
+            known = smoothstep(0.05, 0.60, f.a) * insideField(uv) * (1.0 - smoothstep(55.0, 82.0, length(p)));
+            vec3  wide = max(fwidth(f.rgb), vec3(0.03));         // of a flat place 8 bits show steps
+            vec3  is = clamp((f.rgb - 0.5) / wide + 0.5, 0.0, 1.0);
+            mediump vec3 k = mix(green.rgb, pavement.rgb, is.b);
+            k = mix(k, apron.rgb, is.g);
+            // A kerb between road and pavement: the stone catches light, the gutter below it lies in shade.
+            float d  = (f.r - 0.5) / field_row.w, wd = wide.r / field_row.w;
+            float beside = smoothstep(0.70, 0.95, f.b) * (1.0 - smoothstep(0.35, 0.65, f.g - f.r));
+            float stone  = clamp((0.09 - abs(d + 0.09)) / wd + 0.5, 0.0, 1.0) * min(1.0, 0.18 / wd);
+            float gutter = exp(-max(d, 0.0) / 0.22) * is.r / (1.0 + 2.0 * wd);
+            k = mix(k, road.rgb * (1.0 - kerb.w * gutter * beside), is.r);
+            k = mix(k, kerb.rgb, 0.85 * stone * beside * (1.0 - lane));
+            k = mix(mix(ground.rgb, road.rgb, is.g), k, 1.0 - 0.65 * street.x);
+            g = mix(g, k, known);
+        }
         g = mix(g, road.rgb, lane);
 
         // Grid of 4 m, only where no road is known.
@@ -106,7 +139,7 @@ void main() {
         vec2  fw = max(fwidth(s), vec2(1e-3));
         float grid = max(ticks(m.x, 4.0, 0.05, fw.x) * (1.0 - smoothstep(0.7, 2.2, fw.x)),
                          ticks(m.y, 4.0, 0.05, fw.y) * (1.0 - smoothstep(0.7, 2.2, fw.y)));
-        g += ground.w * grid * (1.0 - lane) * exp(-length(p) / 38.0);
+        g += ground.w * grid * (1.0 - max(lane, known)) * exp(-length(p) / 38.0);
 
         vec2  q = (p - vec2(3.0, 0.0)) / vec2(1.5, 1.0) / pool.w;
         g += pool.rgb * exp(-dot(q, q));
@@ -292,7 +325,8 @@ flat out mediump vec4 v_shape;
 flat out mediump vec4 v_color;
 void main() {
     vec2 corner = vec2((gl_VertexID & 1) == 0 ? -1.0 : 1.0, (gl_VertexID & 2) == 0 ? -1.0 : 1.0);
-    v_local = corner * i_shape.xy;
+    // Bars and crossings get a margin for their soft border.
+    v_local = corner * (i_shape.xy + (i_shape.z > 4.5 ? 0.12 : 0.0));
     v_uv    = vec2(0.5 + 0.5 * corner.y, 0.5 + 0.5 * corner.x);
     vec2 p  = i_place.xy + v_local.x * vec2(i_place.w, i_place.z) + v_local.y * vec2(-i_place.z, i_place.w);
     v_shape = i_shape;
@@ -334,6 +368,19 @@ void main() {
         float body = 0.55 * pow(t, 2.2);
         float a = max(body, bar) * ends * v_color.a;
         frag = vec4(mix(v_color.rgb, vec3(1.0), 0.25 * bar) * a, a);
+    } else if (kind == 5) {                // zebra crossing: bars across the way people walk
+        float w = max(fwidth(v_local.x), 1e-3), wy = max(fwidth(v_local.y), 1e-3);
+        vec2  e = (vec2(v_local.x + 0.5 * w, v_local.x - 0.5 * w) + v_shape.x - 0.25);
+        vec2  i = floor(e) * 0.5 + min(fract(e), vec2(0.5));
+        float bars = clamp((i.x - i.y) / w, 0.0, 1.0);
+        vec2  end = clamp((v_shape.xy - abs(v_local)) / vec2(w, wy) + 0.5, 0.0, 1.0);
+        float a = bars * end.x * end.y * v_color.a;
+        frag = vec4(v_color.rgb * a, a);
+    } else if (kind == 6) {                // painted bar: never thinner than a pixel, but fainter
+        vec2  w = max(fwidth(v_local), vec2(1e-3)), h = max(v_shape.xy, 0.5 * w);
+        vec2  c = clamp((h - abs(v_local)) / w + 0.5, 0.0, 1.0) * v_shape.xy / h;
+        float a = c.x * c.y * v_color.a;
+        frag = vec4(v_color.rgb * a, a);
     } else {                               // ring around a person or a crossing road user
         float d = roundedBox(v_local, v_shape.xy - 0.25, min(v_shape.x, v_shape.y) - 0.25);
         float w = max(fwidth(d), 1e-3);

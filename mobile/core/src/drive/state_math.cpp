@@ -63,6 +63,13 @@ void mixTrack(const Track& a, const Track& b, float u, Track& o) {
     o.length = mix(a.length, b.length, u);
     o.age = mix(a.age, b.age, u);
     o.unseen = mix(a.unseen, b.unseen, u);
+    if (std::isfinite(a.heading_sigma) && std::isfinite(b.heading_sigma)) {
+        o.heading = std::remainder(a.heading + std::remainder(b.heading - a.heading, 2 * kPi) * u, 2 * kPi);
+        o.heading_sigma = mix(a.heading_sigma, b.heading_sigma, u);
+    }
+    if (a.body.length > 0 && b.body.length > 0)
+        o.body = {mix(a.body.ahead, b.body.ahead, u), mix(a.body.right, b.body.right, u), mix(a.body.length, b.body.length, u),
+                  mix(a.body.width, b.body.width, u), mix(a.body.height, b.body.height, u)};
     o.box = {mix(a.box.x0, b.box.x0, u), mix(a.box.y0, b.box.y0, u), mix(a.box.x1, b.box.x1, u), mix(a.box.y1, b.box.y1, u)};
 }
 
@@ -119,6 +126,8 @@ void interpolate(const LiveState& a, const LiveState& b, float share, LiveState&
     out.demo = near.demo;
     out.ego = near.ego;
     out.pose = near.pose;
+    out.cam = near.cam;
+    out.around = near.around;
     out.lanes = near.lanes;
     out.view = near.view;
     out.limit = near.limit;

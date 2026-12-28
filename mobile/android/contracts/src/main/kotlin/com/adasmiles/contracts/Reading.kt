@@ -23,6 +23,41 @@ data class SeenRoadUser(
     val reliable: Boolean, val inPath: Boolean,
     /** Box in the camera picture, each value 0..1. */
     val left: Float, val top: Float, val rightEdge: Float, val bottom: Float,
+    /** Direction it faces, clockwise [rad]; 0 = like our own car. null = not known. */
+    val heading: Float? = null,
+    /** The camera is sure of the direction. Otherwise it is drawn pale and dashed. */
+    val headingSure: Boolean = false,
+    /** As a box on the road; null = only the flat one above is known. */
+    val solid: SolidBox? = null,
+)
+
+/** A place in the camera picture, as shares of its width and height. May lie outside of it. */
+data class Spot(val x: Float, val y: Float)
+
+/**
+ * `corners`: on the road behind left, behind right, front right and front left as the road user faces, then the same four
+ * above. `arrow`: two places on the road, from the front on.
+ */
+data class SolidBox(val corners: List<Spot>, val arrow: List<Spot>)
+
+/** Same order as in the core. */
+enum class LightColour { UNKNOWN, RED, RED_YELLOW, YELLOW, GREEN, OFF }
+
+/** A traffic light in the camera picture, each edge 0..1. */
+data class SeenLight(
+    val left: Float, val top: Float, val right: Float, val bottom: Float, val colour: LightColour,
+    /** Meant for our lane, as far as can be seen. */
+    val ours: Boolean,
+    val sure: Boolean,
+)
+
+/** A point of the edge of the road. */
+data class EdgeSpot(
+    val at: Spot,
+    /** 0..1 */
+    val sure: Float,
+    /** A side road or junction lies between this point and the next one. */
+    val open: Boolean,
 )
 
 /** One moment of a drive in SI units. null = not known; the display must then stay empty. */
@@ -52,4 +87,8 @@ data class Reading(
     val headway: Float? = null,
     val fps: Float = 0f, val latencyMs: Float = 0f, val tier: Int = 1,
     val roadUsers: List<SeenRoadUser> = emptyList(),
+    /** For the camera view only, nearest first. No warning comes from it. */
+    val lights: List<SeenLight> = emptyList(),
+    /** Edges of the road left and right in the camera picture, from near to far. */
+    val leftEdge: List<EdgeSpot> = emptyList(), val rightEdge: List<EdgeSpot> = emptyList(),
 )

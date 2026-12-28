@@ -21,6 +21,8 @@ public:
     M4 view_proj;
     V3 eye;
     float own_car = 1;           ///< Opacity of the own car: it gives way when the eye moves inside
+    float above = 0;             ///< 1 = seen from above like a map
+    float narrow = 0.3f;         ///< Tangent of half the opening angle along the short side of the picture
     V3 ray_x, ray_y, ray_z;      ///< Direction of a picture position (-1..1): x ray_x + y ray_y + ray_z
 
 private:

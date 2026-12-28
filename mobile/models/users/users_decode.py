@@ -110,9 +110,11 @@ def shows_lamp(picture, box, colour):
     b, g, r = part[..., 0], part[..., 1], part[..., 2]
     bright, rows, green = part.max(2), len(part), colour == 'green'
     tint = {'green': g - r, 'red': r - g, 'red_yellow': r - np.minimum(g, b), 'yellow': np.minimum(r, g) - b}[colour] / np.maximum(bright, 40)
+    if colour == 'yellow' and np.median((r - g) / np.maximum(bright, 40)) > 0.55:      # the middle of a bright red lamp looks yellow at night
+        return False
     lamp = slice(2 * rows // 5, rows) if green else slice(0, rows if colour == 'yellow' else (3 * rows + 4) // 5)
     count = max(2, tint.size // 20)
-    stands_out = np.sort(tint[lamp].ravel())[-count:].mean() - min(np.median(tint), 0.3)
+    stands_out = np.sort(tint[lamp].ravel())[-count:].mean() - min(max(np.median(tint), 0.0), 0.3)   # inside a red glow white is not green
     brighter = (np.sort(bright[lamp].ravel())[-count:].mean() - np.median(bright)) / 255
     return bool(stands_out >= 0.35 or (stands_out >= (0.18 if green else 0.12) and brighter >= (0.35 if green else 0.25)))
 

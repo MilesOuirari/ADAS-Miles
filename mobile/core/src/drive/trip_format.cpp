@@ -1,5 +1,5 @@
 #include "trip_format.hpp"
-#include "range_coder.hpp"
+#include "trip_fields.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -18,102 +18,6 @@ uint32_t get(const uint8_t* p, int bytes) {
     for (int i = 0; i < bytes; ++i) v |= static_cast<uint32_t>(p[i]) << (8 * i);
     return v;
 }
-
-/// Stored numbers stay below 2^38, so sums and differences fit the number code.
-constexpr int64_t kLargest = int64_t{1} << 38;
-
-/// The last value of a field and how it changed, to predict the next one.
-struct Cell { int64_t last = 0, change = 0; bool known = false; };
-
-/**
- * Walks through the fields of a record in a fixed order. Every field has its own
- * learned model; only the difference to the prediction is stored. While reading,
- * the members are filled in instead.
- */
-template <class Coder>
-class Fields {
-public:
-    Fields(Coder& coder, std::vector<NumberModel>& models) : c_(coder), models_(models) {}
-
-    /// `cells` holds the record to compare with, and afterwards the new one.
-    void begin(std::vector<Cell>& cells) { cells_ = &cells; at_ = 0; }
-
-    void whole(int64_t& v, bool steady_change = false) {
-        if (models_.size() <= at_) models_.resize(at_ + 1);
-        if (cells_->size() <= at_) cells_->resize(at_ + 1);
-        Cell& cell = (*cells_)[at_];
-        // First values are large. A common model for them keeps the others tuned to changes.
-        NumberModel& m = cell.known ? models_[at_] : first_values_;
-        ++at_;
-        const int64_t expected = steady_change ? limit(cell.last + cell.change) : cell.last;
-        int64_t difference = v - expected;
-        codeNumber(c_, m, difference);
-        if (Coder::kReading) v = limit(expected + difference);
-        cell.change = cell.known ? v - cell.last : 0;
-        cell.known = true;
-        cell.last = v;
-    }
-    /// A finite number, rounded to multiples of `step`.
-    template <class Real>
-    void number(Real& v, double step, bool steady_change = false) {
-        int64_t q = Coder::kReading ? 0 : quantised(static_cast<double>(v) / step);
-        whole(q, steady_change);
-        if (Coder::kReading) v = static_cast<Real>(static_cast<double>(q) * step);
-    }
-    /// A number that may be infinite = unknown.
-    void maybe(float& v, double step) {
-        bool known = std::isfinite(v);
-        flag(known);
-        if (known) number(v, step);
-        else { skip(); if (Coder::kReading) v = kInf; }
-    }
-    /// Stored as 1/v: exact when small, unknown when very large.
-    void inverse(float& v, double step) {
-        float i = !Coder::kReading && std::isfinite(v) ? 1.0f / std::max(v, 0.01f) : 0.0f;
-        number(i, step);
-        if (Coder::kReading) v = i > 0 ? 1.0f / i : kInf;
-    }
-    void flag(bool& v) {
-        int64_t q = v;
-        whole(q);
-        if (Coder::kReading) { if (q < 0 || q > 1) c_.fail(); v = q == 1; }
-    }
-    template <class Enum>
-    void choice(Enum& v, int count) {
-        int64_t q = static_cast<int64_t>(v);
-        whole(q);
-        if (Coder::kReading) { if (q < 0 || q >= count) { c_.fail(); q = 0; } v = static_cast<Enum>(q); }
-    }
-    void count(uint32_t& v) {
-        int64_t q = v;
-        whole(q);
-        if (Coder::kReading) { if (q < 0 || q > UINT32_MAX) { c_.fail(); q = 0; } v = static_cast<uint32_t>(q); }
-    }
-    void integer(int& v, int lowest, int highest) {
-        int64_t q = std::clamp(v, lowest, highest);
-        whole(q);
-        if (Coder::kReading) { if (q < lowest || q > highest) { c_.fail(); q = lowest; } v = static_cast<int>(q); }
-    }
-    /// Seconds in whole milliseconds after `begin`.
-    void time(Time& t, int64_t begin = 0, bool steady_change = false) {
-        int64_t q = Coder::kReading || !std::isfinite(t) ? 0 : toMs(std::clamp(t, -1e8, 1e8)) - begin;
-        whole(q, steady_change);
-        if (Coder::kReading) t = static_cast<double>(begin + q) / 1000.0;
-    }
-
-private:
-    void skip() { ++at_; if (cells_->size() < at_) cells_->resize(at_); }
-    static int64_t limit(int64_t v) { return std::clamp(v, -kLargest, kLargest); }
-    static int64_t quantised(double v) {
-        return std::isfinite(v) ? static_cast<int64_t>(std::llround(std::clamp(v, -1e11, 1e11))) : 0;
-    }
-
-    Coder& c_;
-    std::vector<NumberModel>& models_;
-    NumberModel first_values_;
-    std::vector<Cell>* cells_ = nullptr;
-    size_t at_ = 0;
-};
 
 template <class F>
 void visitLine(F& f, LaneLine& l) {
@@ -249,6 +153,40 @@ void codeStates(Coder& c, int64_t begin, std::vector<LiveState>& states) {
             road.begin(now[i].cells);
             visitTrack(road, o);
             now[i].id = o.id;
+        }
+        before.swap(now);
+    }
+}
+
+/// Where the road users look to and how large they are, for every second state of a block in their order.
+/// Both change slowly, so the states between take over what the one before says.
+template <class Coder>
+void codeFacing(Coder& c, std::vector<LiveState>& states) {
+    std::vector<NumberModel> models;
+    Fields<Coder> f(c, models);
+    std::vector<TrackMemory> before, now;
+    for (size_t n = 0; n < states.size() && c.ok(); ++n) {
+        LiveState& s = states[n];
+        if (n % 2) {
+            if (Coder::kReading) for (Track& o : s.tracks) for (const Track& b : states[n - 1].tracks)
+                if (b.id == o.id) { o.heading = b.heading; o.heading_sigma = b.heading_sigma; o.body = b.body; break; }
+            continue;
+        }
+        now.assign(std::min(s.tracks.size(), kMaxTracks), TrackMemory{});
+        for (size_t i = 0; i < now.size() && c.ok(); ++i) {
+            Track& o = s.tracks[i];
+            for (const TrackMemory& m : before) if (m.id == o.id) { now[i].cells = m.cells; break; }
+            now[i].id = o.id;
+            f.begin(now[i].cells);
+            f.maybe(o.heading_sigma, 0.1);
+            if (std::isfinite(o.heading_sigma)) {            // the other way round after a jump over the half circle costs little
+                o.heading = std::remainder(o.heading, 6.2831853f);
+                f.calm(o.heading, 0.03);
+            } else f.skip();
+            bool body = o.body.length > 0;
+            f.flag(body);
+            for (float* v : {&o.body.ahead, &o.body.right, &o.body.length, &o.body.width, &o.body.height})
+                if (body) f.calm(*v, 0.1); else f.skip();
         }
         before.swap(now);
     }
@@ -414,6 +352,26 @@ Bytes encodeSensors(const TripBlock& block, int64_t begin) {
     return w.finish();
 }
 
+Bytes encodeFacing(const TripBlock& block) {
+    const auto facing = [](const LiveState& s) {
+        return std::any_of(s.tracks.begin(), s.tracks.end(), [](const Track& o) { return std::isfinite(o.heading_sigma) || o.body.length > 0; });
+    };
+    if (std::none_of(block.states.begin(), block.states.end(), facing)) return {};
+    std::vector<LiveState> states = block.states;
+    RangeWriter w;
+    codeFacing(w, states);
+    return w.finish();
+}
+
+bool decodeFacing(const Bytes& content, TripBlock& block) {
+    std::vector<LiveState> states = block.states;
+    RangeReader r(content.data(), content.size());
+    codeFacing(r, states);
+    if (!r.complete()) return false;
+    block.states.swap(states);
+    return true;
+}
+
 bool decodeSensors(const Bytes& content, const ChunkHead& head, TripBlock& block) {
     RangeReader r(content.data(), content.size());
     codeSensors(r, head.begin, block);
@@ -425,6 +383,8 @@ void appendBlock(Bytes& out, const TripBlock& block) {
     const uint32_t begin = static_cast<uint32_t>(toMs(block.states.front().t));
     const uint32_t end = static_cast<uint32_t>(toMs(block.states.back().t));
     if (block.sensors()) appendChunk(out, CHUNK_SENSORS, begin, end, encodeSensors(block, begin));
+    const Bytes facing = encodeFacing(block);
+    if (!facing.empty()) appendChunk(out, CHUNK_FACING, begin, end, facing);
     appendChunk(out, CHUNK_STATES, begin, end, encodeStates(block));
 }
 

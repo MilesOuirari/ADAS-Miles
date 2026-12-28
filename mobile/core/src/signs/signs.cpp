@@ -64,9 +64,11 @@ struct SignReader::Impl {
             if (c == kOtherClass || p[c] < 0.5f) continue;
             const Disc&  d = discs[i];
             SignSighting s;
-            s.kmh = c == kEndClass ? -1 : kLimits[c];
+            const float  half = (d.board() ? d.w : d.d) / 2;
+            s.kmh = limitOf(c);
+            s.town = d.board();
             s.score = p[c];
-            s.box = {d.x - d.d / 2, d.y - d.d / 2, d.x + d.d / 2, d.y + d.d / 2};
+            s.box = {d.x - half, d.y - d.d / 2, d.x + half, d.y + d.d / 2};
             s.wet_plate = readings[i].plate[PLATE_WET] > 0.5f;
             seen.push_back(s);
         }
@@ -95,8 +97,9 @@ SpeedLimit SignReader::update(const Image& image, const EgoMotion& ego, const Ca
 
     // Without a trustworthy speed nobody can tell a sign from a sticker on the car ahead.
     const bool moving_known = ego.speed_sigma < kSpeedKnown && std::isfinite(ego.speed) && std::isfinite(ego.yaw_rate);
+    // A sign was ahead when the pictures stopped: it may be behind us now, and nobody has read it.
+    if (dt > kMissedSign || (dt > kLongestGap && m.tracker.following())) m.keeper.reset();
     if (!moving_known || dt > kLongestGap) m.tracker.reset();
-    if (dt > kMissedSign) m.keeper.reset();
     if (moving_known) m.car.speed = ego.speed;
     if (moving_known && ego.speed > kSlowest) {
         const double way = static_cast<double>(ego.speed) * dt;

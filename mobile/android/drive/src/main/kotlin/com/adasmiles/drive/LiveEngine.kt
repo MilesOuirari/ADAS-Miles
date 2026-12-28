@@ -5,6 +5,7 @@ import com.adasmiles.contracts.Reading
 import com.adasmiles.contracts.Settings
 import com.adasmiles.drive.camera.Frame
 import com.adasmiles.engine.Demo
+import com.adasmiles.engine.DriveNets
 import com.adasmiles.engine.Engine
 import com.adasmiles.engine.Source
 import java.io.Closeable
@@ -18,9 +19,9 @@ internal interface LiveSource : Closeable {
 
 /** The part of [Engine] the services use. An interface, so tests run without the native library. */
 internal interface LiveEngine : LiveSource {
-    fun start(detector: String, signs: String, threads: Int): Boolean
+    fun start(nets: DriveNets, threads: Int): Boolean
     fun configure(car: CarProfile, settings: Settings)
-    fun tier(tier: Int)
+    fun tier(tier: Int, street: Int)
     fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float)
     fun gps(nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float, heading: Float, accuracy: Float, speedAccuracy: Float)
     fun pressure(nanos: Long, hpa: Float)
@@ -35,9 +36,9 @@ internal interface LiveEngine : LiveSource {
 internal class NativeEngine(private val engine: Engine = Engine()) : LiveEngine {
     override val scene: Source get() = engine
     override fun reading(seconds: Double) = engine.reading(seconds)
-    override fun start(detector: String, signs: String, threads: Int) = engine.start(detector, signs, threads)
+    override fun start(nets: DriveNets, threads: Int) = engine.start(nets, threads)
     override fun configure(car: CarProfile, settings: Settings) = engine.configure(car, settings)
-    override fun tier(tier: Int) = engine.tier(tier)
+    override fun tier(tier: Int, street: Int) = engine.tier(tier, street)
     override fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float) = engine.imu(nanos, ax, ay, az, gx, gy, gz)
     override fun gps(nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float, heading: Float, accuracy: Float, speedAccuracy: Float) =
         engine.gps(nanos, lat, lon, altitude, speed, heading, accuracy, speedAccuracy)

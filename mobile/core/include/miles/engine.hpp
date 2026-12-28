@@ -13,7 +13,14 @@ namespace miles {
 struct EngineConfig {
     std::string  detector_model;      ///< File paths
     std::string  sign_model;          ///< Empty = no sign reading
+    std::string  facing_model;        ///< Closer look at single road users: direction and size. Empty = none
+    std::string  scene_model;         ///< Road surface and what stands beside it. Empty = only traffic lights, if the detector knows them
     int          threads = 2;         ///< For the neural networks
+    int          scene_threads = 1;   ///< For the scene network on the processor; it works beside the others
+    int          closer_looks = 8;    ///< Road users per picture for the facing network
+    /// For recorded drives, whose pictures come faster or slower than the clock: picture() returns when the street
+    /// around is finished too. On the phone nothing waits for that.
+    bool         step_by_step = false;
     VehicleShape car;
     WarningSettings warnings;
 };
@@ -38,10 +45,14 @@ public:
     Engine();
     ~Engine() override;
 
-    /// False if a named model could not be loaded. Everything that does not need it works all the same.
+    /// False if the detector or the signs could not be loaded. Everything that does not need them works all the same.
+    /// The scene network opens in the background; without it or the facing network only their part is missing.
     bool start(const EngineConfig& config);
     void configure(const VehicleShape& car, const WarningSettings& warnings);
-    void setTier(int tier);           ///< 0..2, chosen from phone temperature and speed
+    /// 0..2, chosen from phone temperature and speed. `street`: a lower one for the scene network, which is the first to
+    /// step back. At 0 it rests.
+    void setTier(int tier, int street = 2);
+    void setSurroundings(bool on);    ///< The street around: computed and shown, or nothing of it. On by default
 
     void imu(Time t, const Vec3& accel, const Vec3& gyro);
     void gps(const GpsFix& fix);

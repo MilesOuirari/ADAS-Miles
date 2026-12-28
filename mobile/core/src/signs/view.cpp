@@ -9,7 +9,6 @@ void cutView(const Image& image, float x0, float y0, float step, int width, int 
     const int points = std::clamp(static_cast<int>(std::ceil(step - 0.25f)), 1, 16);
     const float fine = step / static_cast<float>(points), share = 1.0f / static_cast<float>(points * points);
     const uint8_t* rgb = image.rgb.data();
-    float* plane[3] = {out, out + width * height, out + 2 * width * height};
     for (int j = 0; j < height; ++j) {
         for (int i = 0; i < width; ++i) {
             float sum[3] = {0, 0, 0};
@@ -30,36 +29,26 @@ void cutView(const Image& image, float x0, float y0, float step, int width, int 
                     }
                 }
             }
-            for (int c = 0; c < 3; ++c) *plane[c]++ = sum[c] * share;
+            for (int c = 0; c < 3; ++c) *out++ = sum[c] * share;
         }
     }
 }
 
-void copyRows(const Image& image, int first_row, int reduce, int width, int height, float* out) {
-    const size_t line = 3 * static_cast<size_t>(image.width());
-    float* r = out;
-    float* g = out + width * height;
-    float* b = g + width * height;
-    for (int j = 0; j < height; ++j, r += width, g += width, b += width) {
-        const uint8_t* p = image.rgb.data() + static_cast<size_t>(first_row + j * reduce) * line;
+void copyPart(const Image& image, int x0, int y0, int reduce, int width, int height, float* out, int line) {
+    const size_t across = 3 * static_cast<size_t>(image.width());
+    const float  share = 1.0f / static_cast<float>(reduce * reduce);
+    for (int j = 0; j < height; ++j) {
+        const uint8_t* p = image.rgb.data() + static_cast<size_t>(y0 + j * reduce) * across + 3 * x0;
+        float*         o = out + 3 * static_cast<size_t>(j) * static_cast<size_t>(line);
         if (reduce == 1) {
-            for (int i = 0; i < width; ++i) {
-                r[i] = p[3 * i];
-                g[i] = p[3 * i + 1];
-                b[i] = p[3 * i + 2];
-            }
+            std::copy(p, p + 3 * width, o);
             continue;
         }
-        const float share = 1.0f / static_cast<float>(reduce * reduce);
-        for (int i = 0; i < width; ++i) {
+        for (int i = 0; i < width; ++i, p += 3 * reduce, o += 3) {
             int sum[3] = {0, 0, 0};
-            for (int y = 0; y < reduce; ++y) {
-                const uint8_t* q = p + static_cast<size_t>(y) * line + 3 * i * reduce;
-                for (int x = 0; x < reduce; ++x, q += 3) for (int c = 0; c < 3; ++c) sum[c] += q[c];
-            }
-            r[i] = static_cast<float>(sum[0]) * share;
-            g[i] = static_cast<float>(sum[1]) * share;
-            b[i] = static_cast<float>(sum[2]) * share;
+            for (int y = 0; y < reduce; ++y)
+                for (int x = 0; x < reduce; ++x) for (int c = 0; c < 3; ++c) sum[c] += p[static_cast<size_t>(y) * across + static_cast<size_t>(3 * x + c)];
+            for (int c = 0; c < 3; ++c) o[c] = static_cast<float>(sum[c]) * share;
         }
     }
 }

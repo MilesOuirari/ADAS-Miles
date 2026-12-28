@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <memory>
 #include <vector>
 
 namespace miles {
@@ -68,6 +69,12 @@ struct Detection {
     Box      box;                   ///< Pixels of the upright picture
     bool     truncated = false;     ///< Touches the picture border: width is not usable
     bool     from_crop = false;     ///< Found in the enlarged view of the road ahead
+    float    heading       = 0;     ///< Direction it faces, relative to the line of sight, clockwise; 0 = away from us [rad]
+    float    heading_sigma = kInf;  ///< One standard deviation, infinite = not known [rad]
+    float    length = 0, width = 0, height = 0;    ///< Real size as far as the network can tell, 0 = not known [m]
+    /// Probability of 16 directions in equal steps, clockwise from "away from us", all 0 = not known. Front and rear of
+    /// a parked car look alike: then two opposite ones are large, and `heading` is only the larger one.
+    std::array<float, 16> facing{};
 };
 
 /// How the camera sits in the car, estimated while driving.
@@ -137,6 +144,11 @@ struct Track {
     bool     in_path  = false;     ///< Overlaps the own path
     bool     reliable = false;     ///< Independent distance cues agree
     bool     ttc_reliable = false; ///< Enough is known to warn: growth in the picture shows ttc on hilly roads and for any size
+    float    heading       = 0;    ///< Direction it faces in the vehicle frame, clockwise; 0 = same as ours [rad]
+    float    heading_sigma = kInf; ///< One standard deviation, infinite = not known: draw it along the road [rad]
+    /// The whole road user as a solid box on the road, turned by `heading`: its corners fill `box` in the picture.
+    /// ahead, right: from the point (x, y) to the middle of its footprint. length 0 = not known.
+    struct Body { float ahead = 0, right = 0, length = 0, width = 0, height = 0; } body;     ///< [m]
     Box      box;                  ///< Last measured, for the camera view
 };
 
@@ -178,12 +190,16 @@ struct Performance {
     float age        = 0;          ///< Of the newest analysed picture right now, from its exposure [s]
 };
 
+struct Surroundings;               // miles/surroundings.hpp
+
 /// Everything the display, the recorder and the user interface need at one moment.
 struct LiveState {
     Time       t = 0;
     bool       demo = false;       ///< Invented by the demo drive, not measured
     EgoMotion  ego;
     CameraPose pose;
+    Intrinsics cam;                ///< Of the upright picture to which the boxes belong, width 0 = not known
+    float      lens_to_bumper = 1.7f, lens_offset = 0;     ///< Where the lens is, see VehicleShape [m]
     LaneState  lanes;              ///< Relative to the middle of the own car, like the tracks
     std::vector<Track> tracks;     ///< Nearest first
     uint32_t   lead_id  = 0;       ///< Vehicle that limits our speed, 0 = none
@@ -191,6 +207,7 @@ struct LiveState {
     SpeedLimit limit;
     Visibility view;
     Alert      alert;              ///< Most urgent one
+    std::shared_ptr<const Surroundings> around;    ///< Road surface and standing things, null = nothing known
     Performance perf;
 
     const Track* lead() const {

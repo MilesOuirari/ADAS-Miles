@@ -1,7 +1,9 @@
 /// The demo drive over many minutes: what it shows must be possible, smooth, varied and cheap.
 #include "check.hpp"
 #include "miles/demo.hpp"
+#include "miles/surroundings.hpp"
 #include <algorithm>
+#include <array>
 #include <ctime>
 #include <map>
 #include <set>
@@ -85,14 +87,92 @@ struct Watch {
     }
 };
 
+/// The street beside the drive: complete, standing still and never in the way.
+struct Street {
+    std::set<ThingKind> kinds;
+    std::set<LightColour> colours;
+    std::shared_ptr<const Surroundings> last;
+    int maps = 0, jumps = 0, compared = 0, in_the_way = 0, off_road = 0, bad = 0, arms = 0, crossings = 0, ran_red = 0, walkers = 0, headings = 0;
+    double age = 0;
+
+    static Surface under(const GroundMap& g, float x, float y) {
+        const float c = std::cos(g.heading), s = std::sin(g.heading), dx = x - g.x, dy = y - g.y;
+        const int row = static_cast<int>((c * dx + s * dy) / g.cell), column = static_cast<int>((c * dy - s * dx) / g.cell);
+        return row < 0 || column < 0 || row >= g.rows || column >= g.columns ? Surface::OTHER : static_cast<Surface>(g.surface[static_cast<size_t>(row * g.columns + column)]);
+    }
+
+    /// Where something lies in the axes that do not move.
+    static std::array<double, 3> lies(const Surroundings& a, const Thing& o) {
+        const double h = static_cast<double>(a.turned), x = static_cast<double>(o.x), y = static_cast<double>(o.y);
+        return {a.u + std::cos(h) * x - std::sin(h) * y, a.v + std::sin(h) * x + std::cos(h) * y, h + static_cast<double>(o.heading)};
+    }
+
+    void look(const LiveState& s) {
+        CHECK(s.around != nullptr);
+        if (!s.around) return;
+        age = std::max(age, s.t - s.around->t);
+        for (const Track& o : s.tracks) {
+            headings += o.heading_sigma < 1;
+            walkers  += o.cls == ObjClass::PERSON && std::fabs(o.y) > 5;
+            bad += !std::isfinite(o.heading) || (o.cls == ObjClass::CAR && (o.body.length < 3 || o.body.length > 7));
+        }
+        if (s.around == last) return;
+        const Surroundings& a = *s.around;
+        ++maps;
+        const GroundMap& g = *a.ground;
+        bad += g.surface.size() != static_cast<size_t>(g.rows * g.columns) || g.sure.size() != g.surface.size() || (last && g.version == last->ground->version);
+        for (float x : {0.0f, 5.0f, 15.0f}) {
+            const Surface u = under(g, x, 0);
+            off_road += u != Surface::ROAD && u != Surface::MARKING && u != Surface::CROSSING;
+            crossings += u == Surface::CROSSING;
+        }
+        arms += static_cast<int>(a.arms.size());
+        for (const RoadEdge* e : {&a.left, &a.right}) {
+            bad += e->points.size() < 15 || e->points.size() != e->open.size();
+            for (size_t i = 0; i < e->points.size(); ++i) if (std::fabs(e->points[i].x) < 3) in_the_way += e == &a.left ? e->points[i].y > -1 : e->points[i].y < 1;
+        }
+        std::set<uint32_t> ids;
+        for (const Thing& o : a.things) {
+            kinds.insert(o.kind);
+            if (o.kind == ThingKind::TRAFFIC_LIGHT) colours.insert(o.colour);
+            bad += !ids.insert(o.id).second || !std::isfinite(o.x + o.y + o.heading + o.width + o.height) || o.confidence < 0 || o.confidence > 1;
+            in_the_way += std::fabs(o.x) < 6 && std::fabs(o.y) < 1.5f;
+        }
+        if (last) {
+            const Surroundings& before = *last;
+            const double way = std::hypot(a.u - before.u, a.v - before.v), speed = static_cast<double>(s.ego.speed);
+            jumps += std::fabs(way - speed * (a.t - before.t)) > 0.4;
+            for (const Thing& o : a.things) for (const Thing& b : before.things) {
+                if (o.id != b.id) continue;
+                ++compared;
+                const auto [u0, v0, h0] = lies(before, b);
+                const auto [u1, v1, h1] = lies(a, o);
+                jumps += std::hypot(u1 - u0, v1 - v0) > 0.05 || std::fabs(std::remainder(h1 - h0, 6.283185307)) > 0.01;
+                ran_red += o.kind == ThingKind::TRAFFIC_LIGHT && o.y > 0 && o.colour == LightColour::RED && b.x > 1 && o.x < -1.5f && s.ego.speed > 3;
+            }
+        }
+        last = s.around;
+    }
+};
+
 void longDrive(uint32_t seed, double seconds) {
     DemoDrive demo(seed);
     Watch w;
+    Street street;
     LiveState s;
     for (double t = 0; t < seconds; t += kPicture) {
         if (!demo.stateAt(t, s)) { CHECK(!"the demo ended"); return; }
         w.look(s, kPicture);
+        street.look(s);
     }
+    std::printf("street: %d maps, %d things compared, %d jumps, %d in the way, %d off the road, %d wrong, %d arms, %d walkers\n", street.maps, street.compared, street.jumps,
+                street.in_the_way, street.off_road, street.bad, street.arms, street.walkers);
+    CHECK(street.maps > 4.5 * seconds && street.age < 0.22);
+    CHECK(street.jumps == 0 && street.compared > 10000);
+    CHECK(street.in_the_way == 0 && street.off_road == 0 && street.bad == 0 && street.ran_red == 0);
+    CHECK(street.arms > 200 && street.crossings > 3 && street.walkers > 1000 && street.headings > 10000);
+    CHECK(street.kinds.size() == 6);                                            // all but bare posts
+    CHECK(street.colours.count(LightColour::RED) && street.colours.count(LightColour::GREEN));
     CHECK(w.bad_number == 0);
     CHECK(w.not_demo == 0);
     CHECK(w.unsorted == 0);

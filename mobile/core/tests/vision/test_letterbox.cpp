@@ -27,7 +27,7 @@ int main() {
     std::vector<float> t(static_cast<size_t>(w * h * 3) + 1, -7.0f);
     NEAR(box.fill(i, {0, 0, 200, 100}, w, h, 1, t.data()), 2.5, 1e-6);
     CHECK(t.back() == -7.0f);                                  // stays inside its memory
-    auto at = [&](int plane, int x, int y) { return t[static_cast<size_t>((plane * h + y) * w + x)]; };
+    auto at = [&](int colour, int x, int y) { return t[static_cast<size_t>((y * w + x) * 3 + colour)]; };
     for (int x : {1, 20, 41, 78}) for (int y : {1, 17, 38}) {
         NEAR(at(0, x, y), 40, 0.01);                           // blue comes first
         NEAR(at(1, x, y), 2 * ((y + 0.5) * 2.5 - 0.5), 0.6);

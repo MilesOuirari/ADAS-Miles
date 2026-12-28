@@ -18,8 +18,8 @@ int main() {
 
     Engine engine;
     EngineConfig config;
-    config.detector_model = "no_such_file.onnx";
-    config.sign_model = "no_such_file_either.onnx";
+    config.detector_model = "no_such_file.tflite";
+    config.sign_model = "no_such_file_either.tflite";
     CHECK(!engine.start(config));
     CHECK(engine.startTrip(path, "{}"));
     LiveState s;

@@ -46,7 +46,7 @@
     <string name="ask_settings">Handy-Einstellungen öffnen</string>
     <string name="ask_without">Ohne diese Erlaubnis</string>
     <string name="ask_camera">Kamera</string>
-    <string name="ask_camera_why">Sie sieht die Straße: Fahrzeuge, Menschen, Spuren und Schilder. Die Bilder werden auf dem Handy ausgewertet und nicht gespeichert.</string>
+    <string name="ask_camera_why">Sie sieht die Straße: Fahrzeuge, Menschen, Spuren, Schilder und die Umgebung. Die Bilder werden auf dem Handy ausgewertet und nicht gespeichert.</string>
     <string name="ask_camera_without">Ohne Kamera gibt es keine Warnungen und keine anderen Fahrzeuge in 3D. Tempo und Fahrten funktionieren trotzdem.</string>
     <string name="ask_location">Genauer Standort</string>
     <string name="ask_location_why">Daraus kommen Tempo, Strecke und Route. Wähl bitte „Genau“: Ein ungefährer Standort hat kein Tempo.</string>
@@ -585,6 +585,8 @@
     <string name="units_km">Kilometer</string>
     <string name="units_miles">Meilen</string>
     <string name="set_currency">Währung</string>
+    <string name="set_surroundings">Umgebung</string>
+    <string name="set_surroundings_text">Kreuzungen, Ampeln, Häuser und Bäume in der 3D-Ansicht. Ohne sie bleibt das Handy kühler, die Warnungen sind dieselben.</string>
     <string name="set_saving">Strom sparen</string>
     <string name="set_saving_text">Die Kamera schaut seltener hin. Warnungen können später kommen.</string>
     <string name="set_flipped">Head-up-Display spiegeln</string>
@@ -609,6 +611,19 @@
     <string name="set_app">App</string>
     <string name="set_diagnosis">Messwerte zeigen</string>
     <string name="set_diagnosis_text">Zahlen in der Kameraansicht, um die Halterung zu prüfen</string>
+    <string name="chips">Chips dieses Handys</string>
+    <string name="chips_row">Welcher Chip Autos und Schilder findet und wie schnell</string>
+    <string name="chips_text">Die Kamerabilder wertet die NPU aus, der Chip für neuronale Netze, wenn dieses Handy eine hat, die richtig rechnet. Sonst übernimmt der Grafikchip oder der Prozessor. Die App findet das nach der Installation selbst heraus.</string>
+    <string name="chips_now">Im Moment</string>
+    <string name="chips_idle">Gerade läuft nichts. Während der Fahrt siehst du hier, welcher Chip arbeitet.</string>
+    <!-- Netz, Chip, Millisekunden, Durchläufe pro Sekunde -->
+    <string name="chips_line">%1$s: %2$s, %3$s\u00A0ms, %4$s pro Sekunde</string>
+    <string name="chips_measure">Dieses Handy messen</string>
+    <string name="chips_measure_text">Dauert etwa 15 Minuten und macht das Handy warm. Lass die App offen. Das Ergebnis enthält Daten über das Handy und seine Chips, nichts über dich.</string>
+    <string name="chips_running">Misst %1$s</string>
+    <string name="chips_all">alles zugleich</string>
+    <string name="chips_result">Ergebnis</string>
+    <string name="chips_copy">Text kopieren</string>
     <string name="incident_video">Unfallvideo</string>
     <string name="incident_keep">Video bei Vorfall sichern</string>
     <string name="incident_about">Nach einer Vollbremsung oder auf Tippen werden die letzten Sekunden gesichert. Anfangs aus.</string>
@@ -683,6 +698,11 @@
     <string name="about_version">Version %1$s</string>
     <string name="about_provider">Anbieter</string>
     <string name="about_knows">Wie genau sie ist</string>
+    <string name="about_sees">Was die Kamera erkennt</string>
+    <string name="about_sees_text">Autos, Lkw, Busse, Motorräder, Fahrräder und Menschen, bei vielen auch, wohin sie schauen oder fahren. Spuren, den Straßenrand, Gehwege und Zebrastreifen. Ampeln mit ihrer Farbe, Laternen, Häuser und Bäume. Schilder mit Tempolimits.</string>
+    <string name="about_misses">Was sie nicht erkennt</string>
+    <string name="about_misses_text">Sie übersieht manches, vor allem bei Dunkelheit, Regen, Gegenlicht und in der Ferne: viele Kreuzungen und Seitenstraßen, kleine Ampeln und wohin Menschen gehen. Sie kann eine Mauer für ein Haus halten oder eine Ampel in der falschen Farbe zeigen. Tiere, Gegenstände auf der Fahrbahn, Straßenbahnen, Vorfahrt und Zeichen der Polizei kennt sie nicht. Eine Ampel, eine Kreuzung oder eine leere Straße in der Anzeige heißt nie, dass du fahren darfst.</string>
+    <string name="about_street">Ampeln, Kreuzungen, Häuser und Bäume dienen nur der Orientierung. Keine Warnung hängt davon ab, und vor einer roten Ampel warnt die App nicht.</string>
     <string name="about_limits">Tempo und Strecke kommen aus GPS und den Bewegungssensoren. Abstände zu anderen werden aus einer Kamera geschätzt und nur gezeigt, wenn sie verlässlich sind. Tempolimits stammen von Schildern, die die Kamera gelesen hat: Ein übersehenes oder verdecktes Schild fehlt auch hier. Der Verbrauch wird aus deinem Auto berechnet und mit jeder eingetragenen Tankfüllung genauer.</string>
     <string name="licences">Lizenzen</string>
     <string name="licences_text">In der App steckt Arbeit von anderen. Danke dafür.</string>

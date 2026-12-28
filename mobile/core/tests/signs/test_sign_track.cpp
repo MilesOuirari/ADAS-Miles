@@ -180,6 +180,113 @@ void uncertainPlate() {
     }
 }
 
+Board board(int kmh, float right = 5.0f, float size = 0.7f, float height = 2.0f) {
+    return Board{60, right, height, size, kmh, PLATE_NONE, 0, true};
+}
+
+void townSigns() {
+    for (unsigned seed = 1; seed <= 20; ++seed) {
+        for (const int kmh : {50, -1}) {
+            Drive d;
+            const auto p = d.passed({board(kmh)}, seed);
+            CHECK(p.size() == 1);
+            if (p.empty()) continue;
+            CHECK(p[0].sure && p[0].town && p[0].kmh == kmh && p[0].confidence > 0.9f && p[0].plate == PLATE_NONE && p[0].plate_sure);
+            NEAR(p[0].right, 5.0, 0.7);
+            NEAR(p[0].height, 2.0, 0.4);
+            NEAR(p[0].driven, 60, 4);
+        }
+    }
+    Drive d;
+    CHECK(d.passed({board(0)}).empty());                     // a direction sign
+    // Right below a limit, both of one size: they must not be mixed up.
+    const auto both = d.passed({Board{60, 5.0f, 2.8f, 0.6f, 70}, board(50)});
+    CHECK(both.size() == 2);
+    for (const PassedSign& s : both) CHECK(s.sure && s.town == (s.kmh == 50));
+
+    // The same if only one of them is found in every picture.
+    SignTracker tracker;
+    std::vector<PassedSign> turns;
+    bool upper = false;
+    d.run({Board{60, 5.0f, 2.5f, 0.6f, 70}, board(50)}, [&](const Spot& car, const std::vector<Disc>& discs, const std::vector<Reading>& readings) {
+        std::vector<Disc> one;
+        std::vector<Reading> its;
+        upper = !upper;
+        for (size_t i = 0; i < discs.size(); ++i) {
+            if (discs[i].board() == upper) continue;
+            one.push_back(discs[i]);
+            its.push_back(readings[i]);
+        }
+        for (const auto& p : tracker.update(d.cam, d.pose, 0, car, one, its)) turns.push_back(p);
+    });
+    CHECK(turns.size() == 2);
+    for (const PassedSign& s : turns) CHECK(s.sure && s.town == (s.kmh == 50));
+
+    // Real heights: toys, stickers and advertising next to the real thing.
+    for (const float size : {0.6f, 0.75f, 1.0f}) CHECK(anySure(d.passed({board(50, 5, size)})));
+    d.first_size = 8;
+    CHECK(!anySure(d.passed({board(50, 5, 0.25f)})));
+    CHECK(!anySure(d.passed({board(50, 5, 2.2f)})));
+
+    // On a van that drives ahead.
+    Drive follow;
+    follow.speed = 22;
+    follow.seconds = 20;
+    CHECK(!anySure(follow.passed({Board{18, 1.5f, 1.5f, 0.7f, 50, PLATE_NONE, 21, true}})));
+}
+
+/// From afar every yellow board may be a town sign.
+void smallTownSign() {
+    Drive d;
+    for (const auto& [largest, sure] : {std::pair{18.0f, false}, std::pair{27.0f, true}}) {
+        SignTracker tracker;
+        std::vector<PassedSign> all;
+        d.run({board(50)}, [&](const Spot& car, std::vector<Disc> discs, std::vector<Reading> readings) {
+            if (!discs.empty() && discs[0].d > largest) { discs.clear(); readings.clear(); }
+            for (const auto& p : tracker.update(d.cam, d.pose, 0, car, discs, readings)) all.push_back(p);
+        });
+        CHECK(anySure(all) == sure);
+    }
+}
+
+/// Few pictures, and a speed and a heading that are only roughly right: a town sign is still followed.
+void townSignWithPoorMotion() {
+    int seen = 0;
+    for (unsigned seed = 1; seed <= 40; ++seed) {
+        Drive d;
+        d.speed = 14;
+        d.rate = 1.2f;                                       // a look every 12 m
+        d.seconds = 6;
+        SignTracker tracker;
+        std::vector<PassedSign> all;
+        std::mt19937 rng(seed);
+        std::normal_distribution<double> error;
+        double true_way = 0, way = 0;
+        d.run({board(-1, -5)}, [&](Spot car, const std::vector<Disc>& discs, const std::vector<Reading>& readings) {
+            way += (car.driven - true_way) * std::max(0.2, 1 + 0.4 * error(rng));
+            true_way = car.driven;
+            car.x = car.driven = way;
+            car.heading += static_cast<float>(0.06 * error(rng));
+            for (const auto& p : tracker.update(d.cam, d.pose, 0, car, discs, readings)) all.push_back(p);
+        }, seed);
+        seen += anySure(all);
+    }
+    CHECK(seen >= 35);
+}
+
+/// While pictures are missing only a sign that means something can be missed.
+void followingMeansSomething() {
+    const Drive d;
+    for (const int kmh : {0, 50, -1}) {
+        SignTracker tracker;
+        CHECK(!tracker.following());
+        tracker.update(d.cam, d.pose, 0, {}, {{800, 400, 25, 0.9f}}, {readingOf(kmh, PLATE_NONE, 0.8f)});
+        CHECK(tracker.following() == (kmh != 0));
+        tracker.reset();
+        CHECK(!tracker.following());
+    }
+}
+
 } // namespace
 
 int main() {
@@ -191,5 +298,9 @@ int main() {
     waitingInFrontOfASign();
     oneGoodLook();
     uncertainPlate();
+    townSigns();
+    smallTownSign();
+    townSignWithPoorMotion();
+    followingMeansSomething();
     return REPORT();
 }

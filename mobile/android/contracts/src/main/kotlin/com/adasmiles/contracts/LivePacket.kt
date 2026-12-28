@@ -13,16 +13,25 @@ object LivePacket {
         ALERT_KIND, ALERT_LEVEL, ALERT_SERIAL, ALERT_TRACK,
         LEAD_ID, LEAD_DISTANCE, LEAD_SPEED, LEAD_TTC, HEADWAY, LEAD_RELIABLE,
         FPS, LATENCY, TIER,
-        TRACK_COUNT,
+        TRACK_COUNT, LIGHT_COUNT, LEFT_COUNT, RIGHT_COUNT,
     }
 
-    enum class T { ID, CLASS, X, Y, VX, RELIABLE, IN_PATH, X0, Y0, X1, Y1 }
+    /** The last two are lists of places, two numbers each. */
+    enum class T { ID, CLASS, X, Y, VX, RELIABLE, IN_PATH, X0, Y0, X1, Y1, HEADING, SURE, CORNERS, ARROW }
+    enum class L { X0, Y0, X1, Y1, COLOUR, OURS, SURE }
+    enum class E { U, V, SURE, OPEN }
 
-    const val VERSION = 1
+    const val VERSION = 2
     const val TRACKS = 24
+    const val LIGHTS = 8
+    const val EDGE = 24
+    private const val CORNERS = 8
+    private const val ARROW = 2
     val HEAD = F.entries.size
-    val TRACK = T.entries.size
-    val SIZE = HEAD + TRACKS * TRACK
+    val TRACK = T.CORNERS.ordinal + 2 * (CORNERS + ARROW)
+    private val LIGHTS_AT = HEAD + TRACKS * TRACK
+    private val EDGES_AT = LIGHTS_AT + LIGHTS * L.entries.size
+    val SIZE = EDGES_AT + 2 * EDGE * E.entries.size
 
     fun read(p: DoubleArray): Reading? {
         if (p.size < SIZE || p[0] != VERSION.toDouble()) return null
@@ -33,6 +42,10 @@ object LivePacket {
         fun i(f: F) = d(f)?.toInt() ?: 0
         val lead = i(F.LEAD_ID) != 0
         val limit = i(F.LIMIT)
+        fun edge(count: F, side: Int) = List(i(count).coerceIn(0, EDGE)) { k ->
+            val at = EDGES_AT + (side * EDGE + k) * E.entries.size
+            EdgeSpot(Spot(p[at + E.U.ordinal].toFloat(), p[at + E.V.ordinal].toFloat()), p[at + E.SURE.ordinal].toFloat(), p[at + E.OPEN.ordinal] > 0.5)
+        }
         return Reading(
             time = p[F.TIME.ordinal], demo = on(F.DEMO),
             speed = f(F.SPEED), acceleration = n(F.ACCEL), lateral = n(F.LATERAL),
@@ -68,8 +81,20 @@ object LivePacket {
                     ahead = t(T.X), right = t(T.Y), relativeSpeed = t(T.VX),
                     reliable = t(T.RELIABLE) > 0.5f, inPath = t(T.IN_PATH) > 0.5f,
                     left = t(T.X0), top = t(T.Y0), rightEdge = t(T.X1), bottom = t(T.Y1),
+                    heading = t(T.HEADING).takeUnless { it.isNaN() }, headingSure = t(T.SURE) > 0.5f,
+                    solid = solid(p, HEAD + k * TRACK + T.CORNERS.ordinal),
                 )
             },
+            lights = List(i(F.LIGHT_COUNT).coerceIn(0, LIGHTS)) { k ->
+                fun l(l: L) = p[LIGHTS_AT + k * L.entries.size + l.ordinal].toFloat()
+                SeenLight(l(L.X0), l(L.Y0), l(L.X1), l(L.Y1), LightColour.entries.getOrElse(l(L.COLOUR).toInt()) { LightColour.UNKNOWN }, l(L.OURS) > 0.5f, l(L.SURE) > 0.5f)
+            },
+            leftEdge = edge(F.LEFT_COUNT, 0), rightEdge = edge(F.RIGHT_COUNT, 1),
         )
+    }
+
+    private fun solid(p: DoubleArray, at: Int): SolidBox? {
+        val all = List(CORNERS + ARROW) { Spot(p[at + 2 * it].toFloat(), p[at + 2 * it + 1].toFloat()) }
+        return if (all.all { it.x.isFinite() && it.y.isFinite() }) SolidBox(all.take(CORNERS), all.drop(CORNERS)) else null
     }
 }

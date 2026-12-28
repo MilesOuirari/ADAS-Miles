@@ -52,10 +52,10 @@ fun DriveHost(deps: UiDeps, night: Boolean, small: Boolean, destination: String?
 
     val shape by deps.views.cameraShape.collectAsStateWithLifecycle()
     val picture: @Composable (Covered, Modifier) -> Unit = { covered, modifier ->
-        if (settings.view == ViewMode.CAMERA && !small && !ui.demo) CameraScreen(state.reading?.roadUsers.orEmpty(), shape, { deps.views.CameraPicture(it) }, covered, modifier)
+        if (settings.view == ViewMode.CAMERA && !small && !ui.demo) CameraScreen(state.reading, shape, { deps.views.CameraPicture(it) }, covered, modifier)
         else deps.views.Scene(
             Scene.Live,
-            SceneLook(if (settings.view == ViewMode.CAMERA) ViewMode.CHASE else settings.view, night, car.paint, simple = small || settings.powerSaving || state.waiting, covered = covered), modifier,
+            SceneLook(if (settings.view == ViewMode.CAMERA) ViewMode.CHASE else settings.view, night, car.paint, simple = small || settings.powerSaving || state.waiting, surroundings = settings.surroundings, covered = covered), modifier,
         )
     }
     if (small) { SmallScreen(ui, picture); return }
@@ -95,7 +95,7 @@ fun DriveHost(deps: UiDeps, night: Boolean, small: Boolean, destination: String?
                     ),
                     notice = if (refused == DriveViewModel.Refusal.NOT_WHILE_DRIVING) stringResource(R.string.drive_not_moving) else null,
                     onNoticeSeen = model::refusalSeen,
-                    extra = if (settings.view == ViewMode.CAMERA && !ui.demo) ({ s -> CameraTools(state.reading, settings.showDiagnostics, model::recalibrate, s) }) else null,
+                    extra = if (settings.view == ViewMode.CAMERA && !ui.demo) ({ s -> CameraTools(state.reading, settings.showDiagnostics, model::recalibrate, s, deps.chips) }) else null,
                     picture = picture,
                 )
             }

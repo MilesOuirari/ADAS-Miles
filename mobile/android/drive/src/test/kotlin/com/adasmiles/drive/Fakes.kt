@@ -10,6 +10,7 @@ import com.adasmiles.drive.alerts.Speaker
 import com.adasmiles.drive.camera.Frame
 import com.adasmiles.drive.camera.RoadCamera
 import com.adasmiles.drive.sensors.MountTurn
+import com.adasmiles.engine.DriveNets
 import com.adasmiles.engine.Source
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
@@ -62,13 +63,19 @@ internal class FakeEngine(private val steps: Steps) : LiveEngine {
     @Volatile var signsLoad = true
     @Volatile var pose: FloatArray? = null
     @Volatile var tier = -1
+    @Volatile var street = -1
+    @Volatile var nets = DriveNets()
     @Volatile var lat = 48.0
     override val scene: Source? get() = null
 
     override fun reading(seconds: Double): Reading = now.copy(time = seconds)
-    override fun start(detector: String, signs: String, threads: Int): Boolean { calls += "start:$detector"; return loads(detector) && (signsLoad || signs.isEmpty()) }
+    override fun start(nets: DriveNets, threads: Int): Boolean {
+        this.nets = nets
+        calls += "start:${nets.users}"
+        return loads(nets.users) && (signsLoad || nets.signs.isEmpty())
+    }
     override fun configure(car: CarProfile, settings: Settings) { calls += "configure:${settings.sensitivity}" }
-    override fun tier(tier: Int) { this.tier = tier }
+    override fun tier(tier: Int, street: Int) { this.tier = tier; this.street = street }
     override fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float) = Unit
     override fun gps(nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float, heading: Float, accuracy: Float, speedAccuracy: Float) { calls += "gps" }
     override fun pressure(nanos: Long, hpa: Float) = Unit

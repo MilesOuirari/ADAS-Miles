@@ -22,7 +22,7 @@ float nightGamma(float brightness);
  */
 class Letterbox {
 public:
-    /// `tensor` holds the planes B, G, R of width x height values 0..255.
+    /// `tensor` holds width x height pixels of three values 0..255 in the order B, G, R.
     /// Values become 255 (v / 255)^gamma. Returns picture pixels per network pixel,
     /// 0 if there is nothing to copy.
     float fill(const Image& image, const Part& part, int width, int height, float gamma, float* tensor);

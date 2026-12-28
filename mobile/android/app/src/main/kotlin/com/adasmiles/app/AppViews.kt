@@ -52,7 +52,7 @@ class AppViews(private val services: DriveServices) : ViewSlots {
 
 internal fun SceneLook.native() = ViewLook(
     angle = when (angle) { ViewMode.TOP -> 1; ViewMode.DRIVER -> 2; ViewMode.CHASE, ViewMode.CAMERA -> 0 },
-    night = night, paint = paint, detail = if (simple) 0 else 1,
+    night = night, paint = paint, detail = if (simple) 0 else 1, surroundings = surroundings,
     coverLeft = covered.left, coverTop = covered.top, coverRight = covered.right, coverBottom = covered.bottom,
 )
 

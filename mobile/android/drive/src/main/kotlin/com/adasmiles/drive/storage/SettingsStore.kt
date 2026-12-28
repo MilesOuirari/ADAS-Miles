@@ -71,6 +71,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
         val headUpFlipped = booleanPreferencesKey("headUpFlipped")
         val headUpBrightness = floatPreferencesKey("headUpBrightness")
         val powerSaving = booleanPreferencesKey("powerSaving")
+        val surroundings = booleanPreferencesKey("surroundings")
         val showDiagnostics = booleanPreferencesKey("showDiagnostics")
         val remindBreak = booleanPreferencesKey("remindBreak")
         val secondPhone = booleanPreferencesKey("secondPhone")
@@ -89,7 +90,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
                 p[recordTrips] ?: d.recordTrips, p[keepReplayDays] ?: d.keepReplayDays,
                 p[incidentVideo] ?: d.incidentVideo, p[savePlaces] ?: d.savePlaces, p[autoStartDevice] ?: d.autoStartDevice,
                 p[headUpFlipped] ?: d.headUpFlipped, p[headUpBrightness] ?: d.headUpBrightness,
-                p[powerSaving] ?: d.powerSaving, p[showDiagnostics] ?: d.showDiagnostics,
+                p[powerSaving] ?: d.powerSaving, p[surroundings] ?: d.surroundings, p[showDiagnostics] ?: d.showDiagnostics,
                 p[remindBreak] ?: d.remindBreak,
                 p[secondPhone] ?: d.secondPhone, p[holderPhone] ?: d.holderPhone,
             ))
@@ -106,7 +107,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
             p[recordTrips] = s.recordTrips; p[keepReplayDays] = s.keepReplayDays
             p[incidentVideo] = s.incidentVideo; p[savePlaces] = s.savePlaces; p[autoStartDevice] = s.autoStartDevice
             p[headUpFlipped] = s.headUpFlipped; p[headUpBrightness] = s.headUpBrightness
-            p[powerSaving] = s.powerSaving; p[showDiagnostics] = s.showDiagnostics
+            p[powerSaving] = s.powerSaving; p[surroundings] = s.surroundings; p[showDiagnostics] = s.showDiagnostics
             p[remindBreak] = s.remindBreak
             p[secondPhone] = s.secondPhone; p[holderPhone] = s.holderPhone
         }

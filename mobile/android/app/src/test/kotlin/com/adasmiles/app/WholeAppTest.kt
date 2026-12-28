@@ -222,7 +222,8 @@ class WholeAppTest {
         tap("Fahren")
         tap("Fahrt starten")
         until("start") { state.phase == DrivePhase.STARTING }
-        assertEquals(DriveService::class.java.name, shadowOf(phone).nextStartedService.component?.className)
+        // The trial of the chips has its own service.
+        assertTrue(generateSequence { shadowOf(phone).nextStartedService }.any { it.component?.className == DriveService::class.java.name })
         val service = Robolectric.buildService(DriveService::class.java, Intent("com.adasmiles.drive.action.START")).create().startCommand(0, 1)
         until("driving", 60) { state.phase == DrivePhase.DRIVING }
         assertFalse("the bundled networks load", Problem.MODEL_FAILED in state.problems)

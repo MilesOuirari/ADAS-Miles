@@ -3,9 +3,15 @@
 Inter | rsms.me/inter | SIL Open Font License 1.1 | The Inter Project Authors
 Kotlin, kotlinx.coroutines, kotlinx.serialization | kotlinlang.org | Apache License 2.0 | JetBrains s.r.o. and contributors
 Android Jetpack: Activity, CameraX, Compose, Core, DataStore, ExifInterface, Lifecycle, Navigation, Room | developer.android.com/jetpack | Apache License 2.0 | The Android Open Source Project
-ONNX Runtime | onnxruntime.ai | MIT License | Microsoft Corporation
-YOLOX (recognises vehicles and people; changed: other picture size, weights with 16 bits) | github.com/Megvii-BaseDetection/YOLOX | Apache License 2.0 | Megvii Inc.
+LiteRT with its parts for GPU and NPU (runs the neural networks) | ai.google.dev/edge/litert | Apache License 2.0, parts under other free licences: see assets/notices in the installed package | The TensorFlow Authors, Google LLC and contributors
+Qualcomm AI Runtime (runs the neural networks on the NPU of Qualcomm chips) | qualcomm.com/developer | Qualcomm AI Stack License | Qualcomm Technologies, Inc.
+YOLOX (recognises vehicles and people; changed: other picture size and file format, weights with 16 and 8 bits, added parts for lights, directions and surfaces) | github.com/Megvii-BaseDetection/YOLOX | Apache License 2.0 | Megvii Inc.
+Protocol Buffers (part of DataStore) | protobuf.dev | BSD 3-Clause License | Google Inc.
+Okio (used by DataStore) | square.github.io/okio | Apache License 2.0 | Square, Inc.
 Google Play Billing Library | developer.android.com/google/play/billing | Android Software Development Kit License | Google LLC
+A2D2, Audi Autonomous Driving Dataset (street pictures for training the networks for road, buildings, lights and directions; no picture is part of the app) | a2d2.audi | CC BY-ND 4.0 | Audi AG
+comma10k (street pictures for training the network for the road; no picture is part of the app) | github.com/commaai/comma10k | MIT License | comma.ai
+comma2k19 (street pictures as backgrounds for training the sign reader; no picture is part of the app) | github.com/commaai/comma2k19 | MIT License | comma.ai
 Panoramax (street pictures as backgrounds for training the sign reader; no picture is part of the app) | panoramax.xyz | Open Licence 2.0 (Etalab) | Panoramax and its contributors
 
 == Apache License 2.0
@@ -211,26 +217,496 @@ Panoramax (street pictures as backgrounds for training the sign reader; no pictu
    See the License for the specific language governing permissions and
    limitations under the License.
 
-== MIT License (ONNX Runtime)
-Copyright (c) Microsoft Corporation
+== BSD 2-Clause License (parts of LiteRT)
+Some of TensorFlow's code is derived from Caffe, which is subject to the following copyright notice:
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+COPYRIGHT
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+All contributions by the University of California:
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Copyright (c) 2014, The Regents of the University of California (Regents)
+All rights reserved.
+
+All other contributions:
+
+Copyright (c) 2014, the respective contributors
+All rights reserved.
+
+Caffe uses a shared copyright model: each contributor holds copyright over
+their contributions to Caffe. The project versioning records all such
+contribution and copyright details. If a contributor wants to further mark
+their specific copyright on a particular contribution, they should indicate
+their copyright solely in the commit message of the change when it is
+committed.
+
+LICENSE
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+   ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+   WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+   DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+   ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+   (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+   LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+   ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+   (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+   SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+CONTRIBUTION AGREEMENT
+
+By contributing to the BVLC/caffe repository through pull-request, comment,
+or otherwise, the contributor releases their content to the
+license and copyright terms herein.
+
+== BSD 3-Clause License (Protocol Buffers)
+Copyright 2008 Google Inc. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+    * Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+== Qualcomm AI Stack License
+TERMS AND CONDITIONS OF USE
+
+AI Stack License
+THESE TERMS AND CONDITIONS OF USE (THE “AGREEMENT”) ARE A LEGALLY BINDING AGREEMENT BETWEEN QUALCOMM
+TECHNOLOGIES, INC. ("QTI") AND YOU (AS AN INDIVIDUAL) OR, WHERE APPLICABLE, THE LEGAL ENTITY YOU REPRESENT (“YOU”
+OR “YOUR”). QTI IS WILLING TO LICENSE THIS SOFTWARE, SOFTWARE TOOL, AND/OR ANY ASSOCIATED DOCUMENTATION
+(COLLECTIVELY REFERRED TO AS THE “SOFTWARE”) TO YOU ONLY ON THE CONDITION THAT YOU ACCEPT AND AGREE TO ALL OF
+THE TERMS AND CONDITIONS IN THIS AGREEMENT. BY DOWNLOADING AND/OR USING THE SOFTWARE, YOU ACKNOWLEDGE THAT
+YOU HAVE READ THIS AGREEMENT, UNDERSTAND IT AND AGREE TO BE BOUND BY ITS TERMS AND CONDITIONS. IF YOU DO NOT
+AGREE TO THESE TERMS, QTI IS UNWILLING TO AND DOES NOT LICENSE THE SOFTWARE TO YOU. IF YOU DO NOT AGREE TO THESE
+TERMS YOU MUST DISCONTINUE THE DOWNLOAD PROCESS AND YOU SHALL NOT USE THE SOFTWARE OR RETAIN ANY COPIES OF
+THE SOFTWARE. ANY USE OR POSSESSION OF THE SOFTWARE BY YOU IS SUBJECT TO THE TERMS AND CONDITIONS SET FORTH IN
+
+THIS AGREEMENT.
+1. GRANT OF LICENSE. Subject to and conditioned upon Your
+compliance with the terms and conditions of this Agreement, QTI
+grants to You a non-exclusive, non-transferable, revocable,
+limited royalty-and-fee-free license solely under QTI’s and/or its
+Affiliates’ copyrights and trade secrets in the Software to (i) use
+and copy the Software solely to develop Your software
+applications; (ii) demonstrate portions of the Software provided in
+object code format to showcase AI related use cases; (iii) modify
+those portions of the Software provided in source code format
+solely to develop Your software applications (“Modifications”); (iv)
+distribute and sublicense the Software solely in object code format
+and as incorporated in Your software application, and (v) use the
+Software for benchmarking purposes (the “Purpose”). For the
+avoidance of doubt, nothing herein grants You a license to
+distribute or sublicense the Software on a standalone basis.
+2. LICENSE RESTRICTIONS.
+a. QTI has devoted significant resources to the development of the
+Software and the Software contains trade secret information of
+QTI and/or its Affiliates, therefore You shall not, nor assist any
+third party to, take apart, reverse engineer, reverse assemble,
+decompile or disassemble the Software delivered in object code
+or compiled format.
+b. Proprietary Notices. You shall not remove or alter any copyright
+notices, proprietary information notices or restricted rights notices
+contained in or on the Software.
+c. You are solely responsible for Your activities related to or in
+connection with the Software and any content, including training
+data, inputs, prompts or outputs (or filtering thereof), created by
+or used with such Software, including but not limited to, whether
+Your use of such Software (a) complies with any applicable laws
+and regulations, (b) adheres to ethical principles and values, (c)
+cause any harm, (d) infringes the intellectual property rights or
+other rights of any third party, (e) are fit for any use case, and/or
+(f) have adequate privacy or security. You shall comply with all
+applicable third party licenses, read-me files, laws, administrative
+orders, rules, and regulations as such relate to Your activities
+related to or in connection with the Software.
+d. Prohibited Use Cases. You agree not to use the Software or
+derivatives of the Software for or in connection with any of the
+following applications (“Unacceptable Risk Applications”):
+•
+Unfair, manipulative or deceptive acts;
+•
+Exploit vulnerabilities of age, disability or social or economic
+situation;
+•
+Predictive policing;
+•
+Social scoring;
+•
+Emotion recognition in workplace and education;
+•
+Real-time remote biometric identification in publicly
+accessible spaces for law enforcement;
+•
+Biometric categorization system (sensitive characteristics);
+and/or
+•
+Generating facial recognition databases by scraping images
+from the internet or CCTV footage.
+e. High-Risk Use Cases. The following applications are considered
+high-risk (the “High-Risk Applications”): (1) biometric identification
+(not otherwise considered an Unacceptable Risk Application); (2)
+critical infrastructure; (3) education and vocational training; (4)
+employment; (5) access to and enjoyment of essential private
+services and essential public services and benefits; (6) law
+
+enforcement; (7) migration, asylum, and border control
+management; (8) recommender systems of social media platforms;
+(9) administration of justice and democratic processes; and/or (10)
+any other AI system that when deployed, makes, or is a substantial
+factor in making, a consequential decision. QuIC (and its Affiliates)
+advise against using the Software or derivatives of the Software for
+or in connection with High-Risk Applications.
+3. OWNERSHIP.
+a. QTI retains all of its right, title and interest in and to the Software
+This is a license, nothing contained herein shall be construed as the
+sale or offer for sale of the Software, or any part thereof, to You.
+Subject to QTI’s, its Affiliates’ and their respective licensors’
+underlying ownership in the Software, You will be the sole owner of
+all right, title and interest, including all the intellectual property
+rights, in and to Modifications made by or for You.
+b. No Grant of Patent or Certain Other Rights. Except for the express
+copyright and trade secret license rights granted to You in Section
+1 for the Purpose, no other rights under any intellectual property are
+granted by QTI under or as a result of this Agreement (whether
+expressly, impliedly, by virtue of estoppel or exhaustion, or
+otherwise). You acknowledge and agree, on behalf of Yourself and
+Your subsidiaries, that neither the delivery of the Software nor any
+provision of this Agreement (including, without limitation, any
+provision in any exhibit, etc. forming a part thereof) will be deemed
+or construed to grant (whether expressly, by implication or by way
+of estoppel or otherwise) any right, license, authority to infringe, or
+immunity from infringement liability under or to: (i) any patents of
+QUALCOMM Incorporated or any of its Affiliates, (ii) any other
+intellectual property rights of QUALCOMM Incorporated, or (iii) any
+intellectual property rights of QTI or its Affiliates covering or relating
+to any technology (including, without limitation, any product or
+invention) not embodied solely in the Software, and You agree not
+to contend such in any context that, as a result of the provision,
+making available, or use of the Software, either QTI or any QTI
+Affiliate has any obligation to extend, or that You or any other party
+has obtained any right to, any license, whether express or implied,
+with respect to any patent of QTI or its Affiliates for any purpose.
+c. Other Obligations. You acknowledge and agree, on behalf of
+Yourself and Your Affiliates, that (a) this Agreement does not
+modify or abrogate any obligations that You or any of Your Affiliates
+have under any license or other agreement with QUALCOMM
+Incorporated, including, without limitation, any obligation to pay any
+royalties, and (b) You will not, and will ensure that each of Your
+subsidiaries do not, contend that You have obtained any right,
+license, authority to infringe, or immunity from infringement liability
+with respect to any patents of QUALCOMM Incorporated or any of
+its Affiliates under or as a result of this Agreement (whether
+expressly, impliedly, by virtue of estoppel or exhaustion, or
+otherwise).
+d. “Affiliate” means any person or entity which directly or indirectly
+Controls, is Controlled by, or is under common Control with such
+entity. The term “Control” means the possession, directly or
+indirectly, of the power to direct or cause the direction of the
+management and policies of a person or entity, whether through
+the ownership of more than fifty percent (50%) of voting securities,
+by contract or otherwise.
+4. COVENANT NOT TO ASSERT. You hereby agree that (i) You
+shall not use the Software made available by QTI to You under this
+Agreement for the purpose of identifying or providing evidence to
+
+support any potential intellectual property infringement claim
+against QTI, its Affiliates, or any of QTI’s or its Affiliates’ suppliers
+or direct or indirect customers, and (ii) neither You nor any of
+your Affiliates, will assert any action for the infringement of Your
+or any of Your Affiliates’ intellectual property rights against QTI
+or its Affiliates for making (or having made), importing, using,
+selling, licensing or otherwise disposing of the Software provided
+hereunder.
+5. SUGGESTIONS. QTI may from time to time receive
+suggestions, feedback or other information (“Feedback”) from
+You concerning the Software. Any Feedback provided by You is
+and shall be entirely voluntary on Your part. Notwithstanding any
+other term in this Agreement, QTI and its Affiliates shall be free
+to use, disclose, reproduce, modify, license or otherwise
+distribute, and exploit the Feedback as it sees fit, entirely without
+any obligations, payments, or restrictions of any kind on account
+of intellectual property rights, confidentiality, or otherwise.
+6. WARRANTY. THE SOFTWARE IS PROVIDED “AS IS”
+WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. TO THE MAXIMUM EXTENT PERMITTED UNDER
+APPLICABLE LAWS, QTI AND QTI’S AFFILIATES EXPRESSLY
+DISCLAIM ALL WARRANTIES, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO IMPLIED WARRANTIES
+OF MERCHANTABILITY, TITLE, FITNESS FOR A
+PARTICULAR PURPOSE AND WARRANTIES THAT THE
+SOFTWARE IS FREE FROM THE RIGHTFUL CLAIM OF ANY
+THIRD PARTY, BY WAY OF INFRINGEMENT OR THE LIKE.
+NO ORAL OR WRITTEN INFORMATION OR ADVICE GIVEN
+BY QTI, ITS AFFILIATES, OR QTI'S OR ITS AFFILIATES’
+AUTHORIZED REPRESENTATIVES SHALL CREATE OR
+EXTEND ANY WARRANTY.
+7. LIMITATION OF LIABILITY. IN NO EVENT SHALL QTI OR
+ANY OF ITS AFFILIATES BE LIABLE TO YOU FOR ANY
+INCIDENTAL, CONSEQUENTIAL OR SPECIAL DAMAGES,
+INCLUDING, BUT NOT LIMITED TO, ANY LOST PROFITS,
+LOST SAVINGS, OR OTHER INCIDENTAL DAMAGES
+ARISING OUT OF OR IN CONNECTION WITH THIS
+AGREEMENT OR THE USE OR INABILITY TO USE, OR THE
+DELIVERY OF OR FAILURE TO DELIVER THE SOFTWARE
+EVEN IF QTI OR ITS AFFILIATES HAVE BEEN ADVISED OF
+THE POSSIBILITY OF SUCH DAMAGES. QTI’S AND ITS
+AFFILIATES TOTAL, CUMULATIVE LIABILITY FOR DIRECT
+DAMAGES ARISING FROM OR IN CONNECTION WITH THIS
+AGREEMENT, WILL BE LIMITED TO A TOTAL AMOUNT OF
+ONE HUNDRED UNITED STATES DOLLARS (US $100).
+MULTIPLE CLAIMS WILL BE AGGREGATED TO DETERMINE
+THE SATISFACTION OF THIS LIMIT.
+8. TERM AND TERMINATION. This Agreement shall be effective
+upon acceptance by You and shall continue until terminated. You
+may terminate the Agreement at any time by deleting and
+destroying all copies of the Software and the Documentation.
+This Agreement terminates immediately and automatically, with
+or without notice, if You fail to comply with any provision hereof.
+Additionally, QTI may at any time terminate this Agreement,
+without cause, upon notice to You. Upon termination You must
+delete or destroy all copies of the Software and the license
+granted to You in this Agreement shall terminate immediately.
+9. INDEMNIFICATION.
+a. You agree to defend, indemnify and hold QTI, its Affiliates,
+employees, directors, agents, licensors, successors and
+assignees (each an “Indemnified Party”) harmless from any and
+all claims, penalties, demands, causes of action, liabilities,
+lawsuits, or damages, including attorneys’ fees and costs, that
+arise from, result from, or relate to Your use of the Software,
+including but not limited to, Your development, use, or
+distribution of any Modifications or Your posting of any software
+applications on one (1) or more application download websites
+or stores for end user download.
+b. If any third party asserts a claim or initiates an action against an
+Indemnified Party for which You are responsible under this
+Section, QTI shall promptly notify You when it becomes aware
+of such claim or action, provided, however, that any delay in
+
+notification shall not relieve You from your indemnification
+obligations under this Agreement. QTI shall have the right to
+participate in the defense of such claim or action, including any
+related settlement negotiations. No such claim or action may be
+settled or compromised without QTI’s express written consent,
+which may be conditioned upon the execution of a release of all
+claims against the Indemnified Parties by the party bringing such
+claim or action.
+10. GENERAL.
+a. Assignment. You may not assign Your rights or delegate Your
+obligations under this Agreement, either in whole or in part, whether
+by operation of law or otherwise, without the prior written consent of
+QTI. For purposes of this Section, an “assignment” by You shall be
+deemed to include, without limitation, any merger, consolidation,
+sale of all or substantially all of its assets, or any substantial change
+in the management or control of You. Any attempted assignment or
+delegation in contravention of this Section without such written
+consent shall be void.
+b. Entire Agreement; Modifications. This Agreement constitutes the
+entire agreement and understanding between You and QTI and
+supersedes all previous communications, representations or
+agreements, whether written or oral, with respect to the subject
+matter hereof. Any waiver, modification or amendment of any
+provisions of this Agreement will be effective only if in writing and
+signed by the duly authorized representatives of both You and QTI.
+c. Governing Law. This Agreement shall be governed by the laws of
+the State of California excluding that body of laws known as conflict
+of laws and the United Nations Convention on Contracts for the
+International Sale of Goods. You agree to refer all disputes arising
+under this Agreement to the courts of San Diego County, California.
+You hereby consent to the exclusive jurisdiction of such courts and
+expressly waive any objections or defenses based upon lack of
+personal jurisdiction or venue. The prevailing party shall be entitled
+to recover its reasonable attorney fees and costs incurred in
+connection with any action or proceeding between QTI and You
+arising related to this Agreement.
+d. Severability. If for any reason a court of competent jurisdiction finds
+any provision of this Agreement invalid or unenforceable, that
+provision of this Agreement will be enforced to the maximum extent
+permissible and the other provisions of this Agreement will remain in
+full force and effect.
+e. Waiver. The failure by either You or QTI to enforce any provision of
+this Agreement will not constitute a waiver of future enforcement of
+that or any other provision.
+f. Export Control. You (and Your Affiliates as permitted under the
+terms herein) acknowledge(s) that the hardware, software,
+technology, and certain services obtained from QTI and its Affiliates
+(collectively, "Qualcomm Products") may be subject to U.S. export
+control and economic sanctions laws, orders, and regulations,
+including, without limitation, the Export Administration Regulations
+("EAR"), 15 CFR Parts 730-774, and the Foreign Assets Control
+Regulations, 31 CFR Parts 500-599, as well as similar laws and
+regulations of other applicable jurisdictions (collectively “Export and
+Sanctions Laws”). In connection with the performance of its/their
+obligations under this Agreement, You and Your Affiliates (as
+applicable) (i) will comply with all Export and Sanctions Laws,
+including by obtaining any required U.S. or other country licenses,
+authorizations, or approvals; and (ii) will not engage in any activity
+that would reasonably be expected to cause QTI or its Affiliates to
+violate any Export and Sanctions Laws. You agree that neither You,
+nor Your Affiliates (as applicable), will directly or indirectly export,
+re-export, transfer or release (collectively, "Export") any Qualcomm
+Products (whether or not incorporated into another item), or any
+direct product thereof, to any country or territory, its government,
+any entity located in or organized under the laws of such country or
+territory, or any individual located or resident in such country or
+territory, if, at the time of Export, the U.S. government maintains
+comprehensive economic sanctions or an embargo with respect to
+such country or territory (“Embargoed Country”), without prior
+government authorization. The U.S. government currently maintains
+comprehensive economic sanctions or an embargo against Cuba,
+Iran, North Korea, Syria, and the Crimea and so-called Donetsk
+
+People’s Republic and Luhansk People’s Republic regions of
+Ukraine. The U.S. government also has imposed extensive export
+control and economic sanctions on, inter alia, Belarus, the
+Russian Federation, and Venezuela. The list of impacted
+countries may be amended over time. You agree not to directly or
+indirectly employ any Qualcomm Products in, or Export any
+Qualcomm Products for, end uses or for end users that would
+violate the controls in Part 744 of the EAR, without prior U.S.
+government authorization, including those related to prohibited
+missile or unmanned aerial vehicle ("UAV") technology; prohibited
+nuclear, chemical, or biological weapons activities; prohibited
+supercomputer and semiconductor manufacturing end uses; or for
+any prohibited military end use or end user. If You are a person or
+entity located in Belarus, Cambodia, the People's Republic of
+China, the Russian Federation, Venezuela, or Myanmar, You
+certify that You are not a "military end-user" as that term is defined
+in section 744.21 of the EAR. You acknowledge that the foregoing
+certifications are conditions to Your access to Qualcomm
+Products. You warrant that neither You, nor Your Affiliates (as
+applicable), are: (i) listed on a prohibited or restricted party list
+published by the U.S. government, including but not limited to the
+U.S. Department of Treasury’s “List of Specially Designated
+Nationals and Blocked Persons” and “Consolidated Sanctions
+List”, and the U.S. Department of Commerce’s Entity List,
+Unverified List, and Denied Persons List, or any similar list
+maintained by the United Kingdom, the European Union or its
+Member States, or other applicable local authority; (ii) located,
+organized or resident in an Embargoed Country; (iii) owned (50%
+or more in the aggregate) or controlled, directly or indirectly, by a
+person or entity described in clauses (i) or (ii); or (iv) otherwise the
+target of U.S. sanctions (collectively, “Restricted Parties”). You
+shall not Export any Qualcomm Product to any Restricted Parties
+without prior government authorization, to the extent required by
+regulation. If QTI or a QTI Affiliate is required under applicable
+trade laws to obtain any export license or other government
+authorization to license, sell and/or otherwise supply the
+Qualcomm Products to You, You agree to provide in a timely
+manner all necessary documentation to QTI, to support QTI's
+application for that export license or other government
+authorization, as QTI shall request. That documentation may
+include, but is not limited to, an end use statement, an import
+license, or any other required information. QTI and its Affiliates
+reserve the right to suspend the performance of its obligations
+under this Agreement until any required export license or other
+government authorization is granted by the competent
+government regulatory authority, without incurring any liability to
+You. QTI and its Affiliates shall have no further obligation
+whatsoever under this Agreement in the event that the competent
+government regulatory authority fails or declines to issue any such
+required export license or other authorization. You agree to
+comply with all the terms, conditions, and restrictions of any
+required export license, as notified by QTI. You agree that it bears
+sole responsibility for any violation of Export and Sanctions Laws
+in connection with Your activities under this Agreement, and
+further agrees to protect, indemnify and hold harmless QTI and its
+Affiliates from any claim, damages, liability costs, fees and
+expenses incurred by QTI and its Affiliates as a result of Your
+violation of such laws. In the event that any of Your foregoing
+
+certifications is, or hereafter becomes, incorrect, or You breaches
+any of its covenants under this Section, all licenses to any
+Qualcomm Product accessed by You hereunder shall automatically
+be terminated, and any further use of any Qualcomm Product by
+You will constitute a breach of this Agreement and an infringement
+of the relevant intellectual property rights of QTI, its Affiliates, and
+their respective licensors, if any.
+g. Compliance with Anti-Corruption Laws. You represent and warrant
+to QTI that, in connection with the transactions contemplated by this
+Agreement or in connection with any other business transactions
+involving QTI, You, and everyone acting on Your behalf, will comply
+with and will not violate any anti-corruption law or international anticorruption standards, including but not limited to the U.S. Foreign
+Corrupt Practices Act. You represent and warrant to QTI that You
+have not, and covenant and agree that You will not, in connection
+with the transactions contemplated by this Agreement or in
+connection with any other business transactions involving QTI,
+make, promise, or offer to make any payment or transfer anything
+of value, directly or indirectly, to any individual to secure an
+improper advantage. It is the intent of the parties that no payments
+or transfer of value will be made which have the purpose or effect
+of public or commercial bribery, acceptance of or acquiescence in
+extortion, kickbacks, or other unlawful or improper means of
+obtaining or retaining business.
+h. Third Party Notices. The Software may contain or link to certain
+software code and/or materials, including, without limitation, open
+source software components, that are written or owned by third
+parties (“Third Party Software”), in which case QTI may provide You
+with any of the following: a separate document; a digital file; release
+notes; a QTI support website; or software code (“Notice File”) that
+may contain notices pertaining to such Third Party Software. Except
+where expressly prohibited by a third party license contained in the
+Notice File, including, without limitation, any open source license
+included therein, the content of such Notice File is provided solely to
+satisfy QTI’s attribution and notice requirement and Your use of such
+Third Party Software together with the Software is subject to the
+terms and conditions of this Agreement. You further acknowledge
+and agree that: (a) compliance with all copyright laws and third party
+license(s) included in the Notice File are the responsibility of You
+and You shall indemnify QTI and/or its Affiliates for any breach of
+such terms; (b) You must not remove or alter any such Notice File;
+(c) except as may be granted by separate express written
+agreement, the Notice File provides no license to (i) any patents,
+trademarks, copyrights, or other intellectual property of QTI or its
+Affiliates or (ii) any patents, trademarks, copyrights, or other
+intellectual property of any acquirer of QTI or any affiliate of such
+acquirer; (d) any Software provided to You is NOT A
+CONTRIBUTION to any open source project; and (e) in the event of
+any conflict between the terms and conditions of this Agreement and
+any third party license included in the Notice File, this Agreement
+shall control except as otherwise expressly provided for in the Notice
+File.
+i.
+
+Survival. The following Sections of this Agreement survive any
+expiration or termination of this Agreement: 2 (License Restrictions),
+3 (Ownership), 4 (Covenant Not to Assert), 5 (Suggestions), 6
+(Warranty), 7 (Limitation of Liability), 8 (Term and Termination), 9
+(Indemnity) and 10 (General).
+
+BY DOWNLOADING AND/OR USING THE SOFTWARE, YOU REPRESENT, WARRANT AND CERTIFY THAT: YOU ARE OVER
+EIGHTEEN YEARS OLD, AN AUTHORIZED REPRESENTATIVE OF THE LEGAL ENTITY YOU REPRESENT; YOU HAVE READ THIS
+AGREEMENT AND UNDERSTAND IT; YOU HAVE THE AUTHORITY TO BIND THE LEGAL ENTITY YOU REPRESENT TO THE TERMS
+AND CONDITIONS OF THIS AGREEMENT; AND YOU AGREE TO BE BOUND BY ITS TERMS AND CONDITIONS.
 
 == SIL Open Font License 1.1
 Copyright 2016-2023 The Inter Project Authors (https://github.com/rsms/inter)
@@ -464,3 +940,299 @@ This licence is version 2.0 of the Open Licence.
 Etalab reserves the right to propose new versions of the Open Licence.
 Nevertheless, "Reusers" may continue to reuse information obtained under this
 licence should they so wish.
+
+== CC BY-ND 4.0
+Creative Commons Attribution-NoDerivatives 4.0 International
+
+ Creative Commons Corporation (“Creative Commons”) is not a law firm and does not provide legal services or
+ legal advice. Distribution of Creative Commons public licenses does not create a lawyer-client or other
+ relationship. Creative Commons makes its licenses and related information available on an “as-is” basis.
+ Creative Commons gives no warranties regarding its licenses, any material licensed under their terms and
+ conditions, or any related information. Creative Commons disclaims all liability for damages resulting from
+ their use to the fullest extent possible.
+
+Using Creative Commons Public Licenses
+
+Creative Commons public licenses provide a standard set of terms and conditions that creators and other rights
+holders may use to share original works of authorship and other material subject to copyright and certain
+other rights specified in the public license below. The following considerations are for informational
+purposes only, are not exhaustive, and do not form part of our licenses.
+
+Considerations for licensors: Our public licenses are intended for use by those authorized to give the public
+permission to use material in ways otherwise restricted by copyright and certain other rights. Our licenses
+are irrevocable. Licensors should read and understand the terms and conditions of the license they choose
+before applying it. Licensors should also secure all rights necessary before applying our licenses so that the
+public can reuse the material as expected. Licensors should clearly mark any material not subject to the
+license. This includes other CC-licensed material, or material used under an exception or limitation to
+copyright. More considerations for licensors.
+
+Considerations for the public: By using one of our public licenses, a licensor grants the public permission to
+use the licensed material under specified terms and conditions. If the licensor’s permission is not necessary
+for any reason–for example, because of any applicable exception or limitation to copyright–then that use is
+not regulated by the license. Our licenses grant only permissions under copyright and certain other rights
+that a licensor has authority to grant. Use of the licensed material may still be restricted for other
+reasons, including because others have copyright or other rights in the material. A licensor may make special
+requests, such as asking that all changes be marked or described. Although not required by our licenses, you
+are encouraged to respect those requests where reasonable. More considerations for the public.
+
+Creative Commons Attribution-NoDerivatives 4.0 International Public License
+
+By exercising the Licensed Rights (defined below), You accept and agree to be bound by the terms and
+conditions of this Creative Commons Attribution-NoDerivatives 4.0 International Public License ("Public
+License"). To the extent this Public License may be interpreted as a contract, You are granted the Licensed
+Rights in consideration of Your acceptance of these terms and conditions, and the Licensor grants You such
+rights in consideration of benefits the Licensor receives from making the Licensed Material available under
+these terms and conditions.
+
+Section 1 – Definitions.
+
+     a. Adapted Material means material subject to Copyright and Similar Rights that is derived from or based
+     upon the Licensed Material and in which the Licensed Material is translated, altered, arranged,
+     transformed, or otherwise modified in a manner requiring permission under the Copyright and Similar
+     Rights held by the Licensor. For purposes of this Public License, where the Licensed Material is a
+     musical work, performance, or sound recording, Adapted Material is always produced where the Licensed
+     Material is synched in timed relation with a moving image.
+
+     b. Copyright and Similar Rights means copyright and/or similar rights closely related to copyright
+     including, without limitation, performance, broadcast, sound recording, and Sui Generis Database Rights,
+     without regard to how the rights are labeled or categorized. For purposes of this Public License, the
+     rights specified in Section 2(b)(1)-(2) are not Copyright and Similar Rights.
+
+     c. Effective Technological Measures means those measures that, in the absence of proper authority, may
+     not be circumvented under laws fulfilling obligations under Article 11 of the WIPO Copyright Treaty
+     adopted on December 20, 1996, and/or similar international agreements.
+
+     d. Exceptions and Limitations means fair use, fair dealing, and/or any other exception or limitation to
+     Copyright and Similar Rights that applies to Your use of the Licensed Material.
+
+     e. Licensed Material means the artistic or literary work, database, or other material to which the
+     Licensor applied this Public License.
+
+     f. Licensed Rights means the rights granted to You subject to the terms and conditions of this Public
+     License, which are limited to all Copyright and Similar Rights that apply to Your use of the Licensed
+     Material and that the Licensor has authority to license.
+
+     g.	Licensor means the individual(s) or entity(ies) granting rights under this Public License.
+
+     h. Share means to provide material to the public by any means or process that requires permission under
+     the Licensed Rights, such as reproduction, public display, public performance, distribution,
+     dissemination, communication, or importation, and to make material available to the public including in
+     ways that members of the public may access the material from a place and at a time individually chosen by
+     them.
+
+     i. Sui Generis Database Rights means rights other than copyright resulting from Directive 96/9/EC of the
+     European Parliament and of the Council of 11 March 1996 on the legal protection of databases, as amended
+     and/or succeeded, as well as other essentially equivalent rights anywhere in the world.
+
+     j. You means the individual or entity exercising the Licensed Rights under this Public License. Your has
+     a corresponding meaning.
+
+Section 2 – Scope.
+
+     a.	License grant.
+
+          1. Subject to the terms and conditions of this Public License, the Licensor hereby grants You a
+          worldwide, royalty-free, non-sublicensable, non-exclusive, irrevocable license to exercise the
+          Licensed Rights in the Licensed Material to:
+
+               A. reproduce and Share the Licensed Material, in whole or in part; and
+
+               B. produce and reproduce, but not Share, Adapted Material.
+
+          2. Exceptions and Limitations. For the avoidance of doubt, where Exceptions and Limitations apply to
+          Your use, this Public License does not apply, and You do not need to comply with its terms and
+          conditions.
+
+          3. Term. The term of this Public License is specified in Section 6(a).
+
+          4. Media and formats; technical modifications allowed. The Licensor authorizes You to exercise the
+          Licensed Rights in all media and formats whether now known or hereafter created, and to make
+          technical modifications necessary to do so. The Licensor waives and/or agrees not to assert any
+          right or authority to forbid You from making technical modifications necessary to exercise the
+          Licensed Rights, including technical modifications necessary to circumvent Effective Technological
+          Measures. For purposes of this Public License, simply making modifications authorized by this
+          Section 2(a)(4) never produces Adapted Material.
+
+          5. Downstream recipients.
+
+               A. Offer from the Licensor – Licensed Material. Every recipient of the Licensed Material
+               automatically receives an offer from the Licensor to exercise the Licensed Rights under the
+               terms and conditions of this Public License.
+
+               B. No downstream restrictions. You may not offer or impose any additional or different terms or
+               conditions on, or apply any Effective Technological Measures to, the Licensed Material if doing
+               so restricts exercise of the Licensed Rights by any recipient of the Licensed Material.
+
+          6. No endorsement. Nothing in this Public License constitutes or may be construed as permission to
+          assert or imply that You are, or that Your use of the Licensed Material is, connected with, or
+          sponsored, endorsed, or granted official status by, the Licensor or others designated to receive
+          attribution as provided in Section 3(a)(1)(A)(i).
+
+     b.	Other rights.
+
+          1. Moral rights, such as the right of integrity, are not licensed under this Public License, nor are
+          publicity, privacy, and/or other similar personality rights; however, to the extent possible, the
+          Licensor waives and/or agrees not to assert any such rights held by the Licensor to the limited
+          extent necessary to allow You to exercise the Licensed Rights, but not otherwise.
+
+          2. Patent and trademark rights are not licensed under this Public License.
+
+          3. To the extent possible, the Licensor waives any right to collect royalties from You for the
+          exercise of the Licensed Rights, whether directly or through a collecting society under any
+          voluntary or waivable statutory or compulsory licensing scheme. In all other cases the Licensor
+          expressly reserves any right to collect such royalties.
+
+Section 3 – License Conditions.
+
+Your exercise of the Licensed Rights is expressly made subject to the following conditions.
+
+     a.	Attribution.
+
+          1. If You Share the Licensed Material, You must:
+
+               A. retain the following if it is supplied by the Licensor with the Licensed Material:
+
+                    i. identification of the creator(s) of the Licensed Material and any others designated to
+                    receive attribution, in any reasonable manner requested by the Licensor (including by
+                    pseudonym if designated);
+
+                    ii.	a copyright notice;
+
+                    iii. a notice that refers to this Public License;
+
+                    iv.	a notice that refers to the disclaimer of warranties;
+
+                    v.	a URI or hyperlink to the Licensed Material to the extent reasonably practicable;
+
+               B. indicate if You modified the Licensed Material and retain an indication of any previous
+               modifications; and
+
+               C. indicate the Licensed Material is licensed under this Public License, and include the text
+               of, or the URI or hyperlink to, this Public License.
+
+          2. For the avoidance of doubt, You do not have permission under this Public License to Share Adapted Material.
+
+          3. You may satisfy the conditions in Section 3(a)(1) in any reasonable manner based on the medium,
+          means, and context in which You Share the Licensed Material. For example, it may be reasonable to
+          satisfy the conditions by providing a URI or hyperlink to a resource that includes the required
+          information.
+
+          4. If requested by the Licensor, You must remove any of the information required by Section
+          3(a)(1)(A) to the extent reasonably practicable.
+
+Section 4 – Sui Generis Database Rights.
+
+Where the Licensed Rights include Sui Generis Database Rights that apply to Your use of the Licensed Material:
+
+     a. for the avoidance of doubt, Section 2(a)(1) grants You the right to extract, reuse, reproduce, and
+     Share all or a substantial portion of the contents of the database, provided You do not Share Adapted
+     Material;
+
+     b. if You include all or a substantial portion of the database contents in a database in which You have
+     Sui Generis Database Rights, then the database in which You have Sui Generis Database Rights (but not its
+     individual contents) is Adapted Material; and
+
+     c. You must comply with the conditions in Section 3(a) if You Share all or a substantial portion of the
+     contents of the database.
+For the avoidance of doubt, this Section 4 supplements and does not replace Your obligations under this Public
+License where the Licensed Rights include other Copyright and Similar Rights.
+
+Section 5 – Disclaimer of Warranties and Limitation of Liability.
+
+     a. Unless otherwise separately undertaken by the Licensor, to the extent possible, the Licensor offers
+     the Licensed Material as-is and as-available, and makes no representations or warranties of any kind
+     concerning the Licensed Material, whether express, implied, statutory, or other. This includes, without
+     limitation, warranties of title, merchantability, fitness for a particular purpose, non-infringement,
+     absence of latent or other defects, accuracy, or the presence or absence of errors, whether or not known
+     or discoverable. Where disclaimers of warranties are not allowed in full or in part, this disclaimer may
+     not apply to You.
+
+     b. To the extent possible, in no event will the Licensor be liable to You on any legal theory (including,
+     without limitation, negligence) or otherwise for any direct, special, indirect, incidental,
+     consequential, punitive, exemplary, or other losses, costs, expenses, or damages arising out of this
+     Public License or use of the Licensed Material, even if the Licensor has been advised of the possibility
+     of such losses, costs, expenses, or damages. Where a limitation of liability is not allowed in full or in
+     part, this limitation may not apply to You.
+
+     c. The disclaimer of warranties and limitation of liability provided above shall be interpreted in a
+     manner that, to the extent possible, most closely approximates an absolute disclaimer and waiver of all
+     liability.
+
+Section 6 – Term and Termination.
+
+     a. This Public License applies for the term of the Copyright and Similar Rights licensed here. However,
+     if You fail to comply with this Public License, then Your rights under this Public License terminate
+     automatically.
+
+     b.	Where Your right to use the Licensed Material has terminated under Section 6(a), it reinstates:
+
+          1. automatically as of the date the violation is cured, provided it is cured within 30 days of Your
+          discovery of the violation; or
+
+          2. upon express reinstatement by the Licensor.
+
+     c. For the avoidance of doubt, this Section 6(b) does not affect any right the Licensor may have to seek
+     remedies for Your violations of this Public License.
+
+     d. For the avoidance of doubt, the Licensor may also offer the Licensed Material under separate terms or
+     conditions or stop distributing the Licensed Material at any time; however, doing so will not terminate
+     this Public License.
+
+     e.	Sections 1, 5, 6, 7, and 8 survive termination of this Public License.
+
+Section 7 – Other Terms and Conditions.
+
+     a. The Licensor shall not be bound by any additional or different terms or conditions communicated by You
+     unless expressly agreed.
+
+     b. Any arrangements, understandings, or agreements regarding the Licensed Material not stated herein are
+     separate from and independent of the terms and conditions of this Public License.
+
+Section 8 – Interpretation.
+
+     a. For the avoidance of doubt, this Public License does not, and shall not be interpreted to, reduce,
+     limit, restrict, or impose conditions on any use of the Licensed Material that could lawfully be made
+     without permission under this Public License.
+
+     b. To the extent possible, if any provision of this Public License is deemed unenforceable, it shall be
+     automatically reformed to the minimum extent necessary to make it enforceable. If the provision cannot be
+     reformed, it shall be severed from this Public License without affecting the enforceability of the
+     remaining terms and conditions.
+
+     c. No term or condition of this Public License will be waived and no failure to comply consented to
+     unless expressly agreed to by the Licensor.
+
+     d. Nothing in this Public License constitutes or may be interpreted as a limitation upon, or waiver of,
+     any privileges and immunities that apply to the Licensor or You, including from the legal processes of
+     any jurisdiction or authority.
+
+Creative Commons is not a party to its public licenses. Notwithstanding, Creative Commons may elect to apply
+one of its public licenses to material it publishes and in those instances will be considered the “Licensor.”
+Except for the limited purpose of indicating that material is shared under a Creative Commons public license
+or as otherwise permitted by the Creative Commons policies published at creativecommons.org/policies, Creative
+Commons does not authorize the use of the trademark “Creative Commons” or any other trademark or logo of
+Creative Commons without its prior written consent including, without limitation, in connection with any
+unauthorized modifications to any of its public licenses or any other arrangements, understandings, or
+agreements concerning use of licensed material. For the avoidance of doubt, this paragraph does not form part
+of the public licenses.
+
+Creative Commons may be contacted at creativecommons.org.
+
+== MIT License (comma10k, comma2k19)
+Copyright (c) 2020, Comma.ai, Inc.
+Copyright (c) 2018 comma.ai
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without
+limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
+Software, and to permit persons to whom the Software is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.

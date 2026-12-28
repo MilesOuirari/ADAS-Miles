@@ -4,12 +4,12 @@ project(MilesCore VERSION 1.0.0 LANGUAGES CXX)
 # Driving assistant core. The same sources run on the phone and, for tests with
 # recorded drives, on the desktop.
 #
-#   cmake -S mobile/core -B build -DMILES_ORT_DIR=<folder with include/ and lib/>
+#   cmake -S mobile/core -B build -DMILES_LITERT_DIR=<folder with lib/libLiteRt.so>
 
 option(MILES_TESTS "Build tests and desktop tools" ON)
 option(MILES_VIEW  "Build the 3D view (OpenGL ES 3.0)" ON)
 option(MILES_JNI   "Build libmiles.so for tests of the app on the desktop" OFF)
-set(MILES_ORT_DIR "" CACHE PATH "ONNX Runtime: include/onnxruntime_c_api.h and lib/libonnxruntime.so")
+set(MILES_LITERT_DIR "" CACHE PATH "LiteRT 2.5.0 for the desktop: lib/libLiteRt.so")
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -21,15 +21,15 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(REPO ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 find_package(Threads REQUIRED)
 
-add_library(ort INTERFACE)
-if(ANDROID AND MILES_ORT_PACKAGE)                # unpacked .aar, set by Gradle
-    target_include_directories(ort SYSTEM INTERFACE ${MILES_ORT_PACKAGE}/headers)
-    target_link_libraries(ort INTERFACE ${MILES_ORT_PACKAGE}/jni/${ANDROID_ABI}/libonnxruntime.so)
-elseif(MILES_ORT_DIR)
-    target_include_directories(ort SYSTEM INTERFACE ${MILES_ORT_DIR}/include)
-    target_link_libraries(ort INTERFACE ${MILES_ORT_DIR}/lib/libonnxruntime.so)
+# LiteRT runs the networks. Headers of version 2.5.0 are in third_party.
+add_library(litert INTERFACE)
+target_include_directories(litert SYSTEM INTERFACE third_party/litert)
+if(ANDROID AND MILES_LITERT_PACKAGE)             # unpacked .aar, set by Gradle
+    target_link_libraries(litert INTERFACE ${MILES_LITERT_PACKAGE}/jni/${ANDROID_ABI}/libLiteRt.so)
+elseif(MILES_LITERT_DIR)
+    target_link_libraries(litert INTERFACE ${MILES_LITERT_DIR}/lib/libLiteRt.so)
 else()
-    message(FATAL_ERROR "Set MILES_ORT_DIR, see mobile/README.md")
+    message(FATAL_ERROR "Set MILES_LITERT_DIR, see mobile/README.md")
 endif()
 
 # Every part collects its own sources, so parts can grow independently.
@@ -41,11 +41,12 @@ function(miles_part name)
     target_link_libraries(miles_${name} PUBLIC ${ARGN} Threads::Threads)
 endfunction()
 
-miles_part(base)                              # log, packet, picture conversion
-miles_part(vision  miles_base ort)            # detector, tracker
+miles_part(base    litert)                    # log, packet, picture conversion, networks
+miles_part(vision  miles_base)                # detector, tracker
 miles_part(road    miles_base)                # motion, lanes, calibration, sight
-miles_part(signs   miles_base ort)            # speed limit signs
-miles_part(drive   miles_base miles_vision miles_road miles_signs)   # engine, warnings, trips
+miles_part(signs   miles_base)                # speed limit signs
+miles_part(world   miles_base)                # map of the surroundings
+miles_part(drive   miles_base miles_vision miles_road miles_signs miles_world)   # engine, warnings, trips
 
 # Demo drive: traffic of the simulator in this repository.
 add_library(miles_sim STATIC
@@ -79,7 +80,7 @@ if(ANDROID OR MILES_JNI)
 elseif(MILES_TESTS)
     enable_testing()
     # tests/<part>/test_*.cpp -> one program each, linked with that part.
-    foreach(part base vision road signs drive demo view)
+    foreach(part base vision road signs world drive demo view)
         if(TARGET miles_${part})
             file(GLOB tests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/${part}/test_*.cpp)
             foreach(t ${tests})

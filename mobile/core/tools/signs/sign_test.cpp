@@ -2,12 +2,12 @@
  * Runs the sign reader over a sequence of pictures and writes what it saw and decided.
  *
  *   ffmpeg -i <video> -f rawvideo -pix_fmt rgb24 - |
- *     sign_test --model signs.onnx --motion motion.csv --out result.csv --size 1280x720 --focal 930
+ *     sign_test --model signs.tflite --motion motion.csv --out result.csv --size 1280x720 --focal 930
  *               [--pose pitch,yaw,roll,height] [--threads 1]
  *
  * motion.csv: a header line, then t,speed,yaw_rate for every picture (seconds, m/s, rad/s).
  * Without --pose the mount counts as unknown. The last column of the result lists the signs
- * of the picture as kmh:score:x0:y0:x1:y1:wet, separated by semicolons.
+ * of the picture as kmh:score:x0:y0:x1:y1:wet:town, separated by semicolons.
  */
 #include "miles/signs.hpp"
 #include <algorithm>
@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
         ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count());
         std::fprintf(out, "%.3f,%d,%.2f,%.1f,%d,", ego.t, limit.kmh, limit.confidence, limit.distance, limit.wet_only);
         for (const SignSighting& s : reader.sightings())
-            std::fprintf(out, "%d:%.2f:%.0f:%.0f:%.0f:%.0f:%d;", s.kmh, s.score, s.box.x0, s.box.y0, s.box.x1, s.box.y1, s.wet_plate);
+            std::fprintf(out, "%d:%.2f:%.0f:%.0f:%.0f:%.0f:%d:%d;", s.kmh, s.score, s.box.x0, s.box.y0, s.box.x1, s.box.y1, s.wet_plate, s.town);
         std::fprintf(out, "\n");
     }
     std::fclose(out);

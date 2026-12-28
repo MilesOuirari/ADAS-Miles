@@ -22,6 +22,8 @@ import com.adasmiles.contracts.AlertKind
 import com.adasmiles.contracts.AlertLevel
 import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.DriveState
+import com.adasmiles.contracts.EdgeSpot
+import com.adasmiles.contracts.LightColour
 import com.adasmiles.contracts.Limit
 import com.adasmiles.contracts.Look
 import com.adasmiles.contracts.ProKind
@@ -29,12 +31,15 @@ import com.adasmiles.contracts.ProStatus
 import com.adasmiles.contracts.Problem
 import com.adasmiles.contracts.Receiving
 import com.adasmiles.contracts.RoadUser
+import com.adasmiles.contracts.SeenLight
 import com.adasmiles.contracts.SeenRoadUser
 import com.adasmiles.contracts.Sending
 import com.adasmiles.contracts.Settings
 import com.adasmiles.contracts.SharedMoment
 import com.adasmiles.contracts.Sight
 import com.adasmiles.contracts.SightReason
+import com.adasmiles.contracts.SolidBox
+import com.adasmiles.contracts.Spot
 import com.adasmiles.contracts.ViewMode
 import com.adasmiles.ui.sample.FakeApp
 import com.adasmiles.ui.sample.Samples
@@ -62,7 +67,8 @@ class Steps(private val rule: ComposeTestRule, val app: FakeApp) {
     fun tap(what: String, last: Boolean = false) { (if (last) find(what).onLast() else find(what).onFirst()).let { n -> runCatching { n.performScrollTo() }; n.performClick() }; rule.waitForIdle() }
     fun down(times: Int = 1) { repeat(times) { rule.onAllNodes(hasScrollAction()).onLast().performTouchInput { swipeUp(startY = height * 0.9f, endY = height * 0.12f, durationMillis = 900) } }; rule.waitForIdle() }
     fun type(text: String) { rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput(text); rule.waitForIdle() }
-    fun slide(what: String, share: Float) { rule.onNodeWithContentDescription(what).performSemanticsAction(SemanticsActions.SetProgress) { it(share) }; rule.waitForIdle() }
+    /** Trips are read from the disk in the background: the slider may come a moment later. */
+    fun slide(what: String, share: Float) { rule.waitUntil(10_000) { rule.onAllNodes(hasContentDescription(what)).fetchSemanticsNodes().isNotEmpty() }; rule.onNodeWithContentDescription(what).performSemanticsAction(SemanticsActions.SetProgress) { it(share) }; rule.waitForIdle() }
     fun later(ms: Long) { rule.mainClock.advanceTimeBy(ms); rule.waitForIdle() }
 }
 
@@ -102,9 +108,19 @@ class ScreensTest(private val shot: Shot) {
         private val waits = Samples.driving.copy(reading = Samples.following.copy(speed = 0f, sight = Sight.BLIND, leadDistance = null, leadReliable = false, headway = null, roadUsers = emptyList()), energyNow = null, waiting = true)
         private val near = Samples.following.copy(leadDistance = 15f, leadRelativeSpeed = -9f, headway = 0.5f)
         private val seen = listOf(
-            SeenRoadUser(1, RoadUser.CAR, 41f, -0.4f, -1f, reliable = true, inPath = true, left = 0.354f, top = 0.45f, rightEdge = 0.442f, bottom = 0.535f),
-            SeenRoadUser(2, RoadUser.CAR, 68f, 3.2f, 2f, reliable = true, inPath = false, left = 0.513f, top = 0.462f, rightEdge = 0.56f, bottom = 0.51f),
+            // What lies over camera.jpg: the first is surely seen from behind, the second probably, the third only as a flat box.
+            SeenRoadUser(1, RoadUser.CAR, 41f, -0.4f, -1f, reliable = true, inPath = true, left = 0.354f, top = 0.45f, rightEdge = 0.442f, bottom = 0.535f, heading = 0f, headingSure = true, solid = solid(19.5f, 2.54f)),
+            SeenRoadUser(2, RoadUser.CAR, 68f, 3.2f, 2f, reliable = true, inPath = false, left = 0.513f, top = 0.462f, rightEdge = 0.56f, bottom = 0.51f, heading = 0f, solid = solid(33f, -1.56f)),
             SeenRoadUser(3, RoadUser.CAR, 11f, -5.8f, 3f, reliable = false, inPath = false, left = 0f, top = 0.455f, rightEdge = 0.137f, bottom = 0.6f),
+        )
+        private val lights = listOf(SeenLight(0.60f, 0.30f, 0.613f, 0.345f, LightColour.RED, ours = true, sure = true), SeenLight(0.30f, 0.34f, 0.31f, 0.375f, LightColour.GREEN, ours = false, sure = false))
+        private val rightEdge = listOf(6f, 8f, 11f, 15f, 21f, 30f, 45f).map { x -> EdgeSpot(spot(x, -5.2f, 0f), if (x < 30) 0.9f else 0.4f, open = x == 15f) }
+
+        /** A place on the road or above it in camera.jpg: lens 1.22 m high, looking straight ahead. */
+        private fun spot(x: Float, y: Float, z: Float) = Spot(0.5f - 0.782f * y / x, 0.47f + 1.041f * (1.22f - z) / x)
+        private fun solid(x: Float, y: Float) = SolidBox(
+            listOf(0f, 1.5f).flatMap { z -> listOf(spot(x, y + 0.9f, z), spot(x, y - 0.9f, z), spot(x + 4.4f, y - 0.9f, z), spot(x + 4.4f, y + 0.9f, z)) },
+            listOf(spot(x + 4.4f, y, 0f), spot(x + 7.4f, y, 0f)),
         )
 
         private val arrived = SharedMoment(speed = 118 / 3.6f, limit = Limit.Kmh(120, false), headway = 1.8f, leadReliable = true, calibrated = true)
@@ -130,7 +146,7 @@ class ScreensTest(private val shot: Shot) {
             add(Shot("free", Device.Wide, { app(Samples.driving, pro = free) }, driving = true))
             add(Shot("demo", Device.Tall, { app(Samples.driving.copy(phase = DrivePhase.DEMO, reading = Samples.following.copy(demo = true))) }, driving = true))
             add(Shot("top", Device.Tall, { app(Samples.driving, Samples.settings.copy(view = ViewMode.TOP)) }, driving = true))
-            for (l in listOf(Device.Tall, Device.Wide)) add(Shot("camera", l, { app(Samples.driving.copy(reading = Samples.following.copy(roadUsers = seen)), Samples.settings.copy(view = ViewMode.CAMERA, showDiagnostics = l == Device.Tall)) }, driving = true))
+            for (l in listOf(Device.Tall, Device.Wide)) add(Shot("camera", l, { app(Samples.driving.copy(reading = Samples.following.copy(roadUsers = seen, lights = lights, rightEdge = rightEdge)), Samples.settings.copy(view = ViewMode.CAMERA, showDiagnostics = l == Device.Tall)) }, driving = true))
             for (l in listOf(Device.Pip, Device.Pip.copy(name = "pipday", qualifiers = "en-rGB-w240dp-h135dp-land-notnight-xhdpi"), Device.Pip.copy(name = "pip43", qualifiers = "de-rDE-w200dp-h150dp-land-night-xhdpi"))) {
                 add(Shot("drive", l, { app(Samples.driving) }, pip = true))
                 add(Shot("critical", l, { app(Samples.with(AlertKind.CLOSING_IN, AlertLevel.CRITICAL, near)) }, pip = true, moment = if (l.name == "pip") "critical" else "drive"))
@@ -187,6 +203,7 @@ class ScreensTest(private val shot: Shot) {
                 add(Shot("pro", l, { app(pro = free) }) { tap(settings); tap("Pro") })
                 add(Shot("pro-1", l, { app(pro = free) }) { tap(settings); tap("Pro"); down(3) })
                 add(Shot("privacy", l, { app() }) { tap(settings); tap(l.t("Datenschutz", "Privacy")) })
+                add(Shot("chips", l, { app() }) { tap(settings); tap(l.t("Chips dieses Handys", "Chips of this phone")) })
                 add(Shot("about", l, { app() }) { tap(settings); tap(l.t("Über die App", "About the app")) })
             }
             add(Shot("replay", Device.SmallWide, { app(DriveState(finishedTrip = 12)) }) { tap("In 3D ansehen"); slide("Stelle in der Fahrt", 1149.5f / 2280) })

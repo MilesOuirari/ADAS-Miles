@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-    <!-- The runtime of the models reports its use to Microsoft: at every start of the app this provider reads the
-         number of the device and opens a store for events. Without it the runtime keeps no statistics at all. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <provider
-            android:name="ai.onnxruntime.TelemetryInitializer"
-            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
-            tools:node="remove" />
+        <!-- Libraries of the phone that the networks need on the GPU. Without these lines Android 12 and later hide them
+             and nothing says so. Those for the NPU stand in the manifests of the packages they belong to. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL-pixel.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL-car.so" android:required="false" />
+        <uses-native-library android:name="libGLES_mali.so" android:required="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
     </application>
 </manifest>

@@ -1,4 +1,5 @@
 import java.util.Properties
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
@@ -18,8 +19,8 @@ android {
         applicationId = "com.adasmiles.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
         // Same list as in :native, otherwise the app would install on phones it cannot run on.
         ndk { abiFilters += (providers.gradleProperty("miles.abis").orNull ?: "arm64-v8a").split(",") }
     }
@@ -42,20 +43,52 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true; buildConfig = true }
-    // Models are read straight from the package, so they must stay uncompressed.
-    androidResources { noCompress += listOf("onnx") }
-    // The Java interface of the runtime is not used, only its C++ library.
-    packaging { jniLibs { excludes += "**/libonnxruntime4j_jni.so" } }
+    packaging { jniLibs {
+        // The NPU loads its part from a file, so the libraries must lie outside of the package.
+        useLegacyPackaging = true
+        // Signed for the NPU, and not ours: they stay as they came.
+        keepDebugSymbols += listOf("**/libQnn*.so", "**/libLiteRt*.so")
+        // Of the package for Qualcomm only what networks on the NPU need: 5 MB for every generation of the NPU.
+        // -Pmiles.hexagon=79 makes a smaller app for one phone. See docs/acceleration.md.
+        val hexagon = (providers.gradleProperty("miles.hexagon").orNull ?: "69,73,75,79,81").split(",")
+        excludes += (listOf(68, 69, 73, 75, 79, 81, 85).filter { "$it" !in hexagon }.flatMap { listOf("HtpV${it}Skel", "HtpV${it}Stub") } +
+            listOf("Dsp", "DspV66Skel", "DspV66Stub", "Gpu")).map { "**/libQnn$it.so" }
+    } }
     // -Pmiles.desktop: see :native. With it the whole app runs in a test.
     testOptions { unitTests {
         isIncludeAndroidResources = true
         isReturnDefaultValues = true
         all { t -> t.maxHeapSize = "1536m"; providers.gradleProperty("miles.desktop").orNull?.let { t.jvmArgs("-Djava.library.path=$it"); t.systemProperty("miles.desktop", it) } }
     } }
-    sourceSets["main"].assets.srcDirs("src/main/assets", "../../models/bundled")
 }
 
+/** The files of a network share their weights: together they take a third of their size. ModelStore unpacks them. */
+abstract class PackNetworks @Inject constructor(private val run: ExecOperations) : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val networks: ConfigurableFileCollection
+    @get:Classpath abstract val packer: ConfigurableFileCollection
+    @get:OutputDirectory abstract val to: DirectoryProperty
+
+    @TaskAction fun pack() {
+        run.javaexec {
+            classpath = packer
+            mainClass = "com.adasmiles.pack.Packer"
+            maxHeapSize = "768m"
+            args(to.get().asFile.path)
+            args(networks.map { it.path })
+        }
+    }
+}
+
+val packer = configurations.create("packer") { isCanBeConsumed = false }
+val packNetworks = tasks.register<PackNetworks>("packNetworks") {
+    // yolox_s is a part of users and lies there only to compare them.
+    networks.from(fileTree(layout.projectDirectory.dir("../../models/bundled")) { include("*.tflite"); exclude("yolox_s.*") })
+    packer.from(configurations["packer"])
+}
+androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(packNetworks, PackNetworks::to) }
+
 dependencies {
+    packer(project(":pack"))
     implementation(project(":drive"))
     implementation(project(":native"))
     implementation(project(":ui"))

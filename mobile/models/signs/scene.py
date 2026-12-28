@@ -75,7 +75,7 @@ class SceneMaker:
         self.rng, self.np = random.Random(seed), np.random.default_rng(seed)
         self.shop = Shop(svg_dir, font_dir, seed + 1)
         self.back = Backgrounds(background_dirs, self.rng, holes)
-        self.size = size
+        self.size, self.palest = size, 0.3                     # share of the colour that a pale camera leaves
         self.noise = self.np.standard_normal((1024, 1024, 3), np.float32)
 
     # -- composition ---------------------------------------------------------------------
@@ -289,7 +289,7 @@ class SceneMaker:
         m = np.clip((m - mean) * r.uniform(0.75, 1.25) + mean * r.uniform(0.85, 1.15), 0, 255)
         if r.random() < 0.25:
             grey = m.mean(2, keepdims=True)
-            m = grey + (m - grey) * r.uniform(0.3, 1.4)
+            m = grey + (m - grey) * r.uniform(self.palest, 1.4)
         return np.clip(m, 0, 255).astype(np.uint8)
 
     def make(self, signs=None):

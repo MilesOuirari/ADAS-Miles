@@ -1,8 +1,13 @@
+#include "../../src/base/net_state.hpp"
 #include "check.hpp"
 #include "miles/detector.hpp"
 #include "miles/road.hpp"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <filesystem>
 #include <string>
+#include <thread>
 
 using namespace miles;
 
@@ -33,17 +38,91 @@ const Detection* near(const std::vector<Detection>& d, float x, float y) {
     return nullptr;
 }
 
+std::atomic<int>  passes[2][3];                 // [large][chip]
+std::atomic<bool> chip_ready{false}, chip_broken{false}, all_broken{false};
+
+/// The test network on a made-up chip.
+class OnChip final : public Runner {
+public:
+    OnChip(std::unique_ptr<Runner> real, bool large, Chip chip) : real_(std::move(real)), large_(large), chip_(chip) {
+        inputs = real_->inputs;
+        outputs = real_->outputs;
+        steps = real_->steps;
+    }
+    bool run(const std::vector<std::vector<float>>& in, std::vector<std::vector<float>>& out) override {
+        ++passes[large_][static_cast<size_t>(chip_)];
+        return !all_broken && !(chip_ == Chip::NPU && chip_broken) && real_->run(in, out);
+    }
+private:
+    std::unique_ptr<Runner> real_;
+    bool large_;
+    Chip chip_;
+};
+
+/// On the CPU a network for large pictures is much too slow for warnings. The small one stands in while the chip is not there.
+void testHelper() {
+    char name[] = "/tmp/miles_eyes_XXXXXX";
+    const std::string dir = mkdtemp(name), large = dir + "/eyes_large.tflite";
+    for (const char* file : {"/eyes.tflite", "/eyes_large.tflite"}) std::filesystem::copy_file(kFolder + "blocks.tflite", dir + file);
+    Image i = road(192, 128);
+    paint(i, 32, 48, 16, false);
+    Detector d;
+    const auto right = [&] { return near(d.run(i), 39.5f, 55.5f) != nullptr && d.sees(); };
+    const auto open = [](const std::string& path, Way way, int threads, const NetHost& host, std::string& problem) -> std::unique_ptr<Runner> {
+        while (way.chip == Chip::NPU && !chip_ready) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        auto real = openLiteRt(path, {}, threads, host, problem);
+        if (!real) return nullptr;
+        return std::make_unique<OnChip>(std::move(real), path.find("_large") != std::string::npos, way.chip);
+    };
+    const auto &on_chip = passes[1][static_cast<size_t>(Chip::NPU)], &on_cpu = passes[1][0], &small = passes[0][0];
+    replaceRunner(open);
+
+    // Nothing is known about chips, as on a desktop: what was asked for.
+    setNetHost({"", dir, "b"});
+    CHECK(d.load(large, 1) && right() && on_cpu == 1 && small == 0);
+
+    setNetHost({"/lib", dir, "b"});
+    Known cpu, npu;
+    cpu.ms = 300;
+    npu.way.chip = Chip::NPU;
+    npu.ms = 5;
+    NetState(large, netHost()).save({cpu, npu});
+    NetState(dir + "/eyes.tflite", netHost()).save({cpu, npu});       // could go there too, but must not stand in the way
+    CHECK(d.load(large, 1));
+    for (int k = 0; k < 5; ++k) CHECK(right());
+    CHECK(on_cpu == 1 && small == 5 && on_chip == 0);
+    chip_ready = true;
+    for (int k = 0; k < 500 && on_chip < 3; ++k) { CHECK(right()); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+    const int before = small;
+    for (int k = 0; k < 5; ++k) CHECK(right());
+    CHECK(on_chip >= 8 && small == before && on_cpu == 1);
+    // The chip fails in the middle of the drive: one picture is slow, not all that follow.
+    chip_broken = true;
+    for (int k = 0; k < 10; ++k) CHECK(right());
+    CHECK(on_cpu == 2 && small == before + 9 && passes[0][static_cast<size_t>(Chip::NPU)] == 0);
+
+    // No network answers any more. An empty road looks different.
+    CHECK(d.run(road(192, 128)).empty() && d.sees());
+    all_broken = true;
+    CHECK(d.run(i).empty() && !d.sees());
+    all_broken = false;
+    CHECK(right());
+    replaceRunner({});
+    setNetHost({});
+    std::filesystem::remove_all(dir);
+}
+
 } // namespace
 
 int main() {
     Detector d;
     CHECK(!d.loaded());
     CHECK(d.run(road(192, 128)).empty());                       // not loaded: no result, no crash
-    CHECK(!d.load(kFolder + "missing.onnx", 2));
+    CHECK(!d.load(kFolder + "missing.tflite", 2));
     CHECK(!d.load(kFolder + "test_detector.cpp", 2));           // not a model at all
-    CHECK(!d.load(kFolder + "wrong.onnx", 2));                  // a model, but not this kind
+    CHECK(!d.load(kFolder + "wrong.tflite", 2));                  // a model, but not this kind
     CHECK(!d.loaded());
-    CHECK(d.load(kFolder + "blocks.onnx", 2));
+    CHECK(d.load(kFolder + "blocks.tflite", 2));
     CHECK(d.loaded());
 
     // The picture is twice the input: one cell is 16 pixels, a box 32.
@@ -92,5 +171,6 @@ int main() {
     const Box extreme = Detector::roadCrop(cam, pose, -0.5f);
     CHECK(extreme.x0 >= 0 && extreme.x1 <= 1280);
     CHECK(Detector::roadCrop(Intrinsics{}, pose, 0).width() == 0);
+    testHelper();
     return REPORT();
 }

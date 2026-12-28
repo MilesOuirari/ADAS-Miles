@@ -71,10 +71,34 @@ int main() {
     for (size_t i = 0; i < 30; ++i) { s.tracks[i].id = static_cast<uint32_t>(i + 1); s.tracks[i].x = static_cast<float>(i); }
     s.lead_id = 3;
     std::vector<double> out(static_cast<size_t>(kPacketSize) + 1, 77.0);
-    pack(s, 100, 100, out.data());
+    Overlay over;
+    over.bodies.resize(30);
+    for (Overlay::Body& b : over.bodies) { b.solid = b.sure = true; b.corners[7] = {0.3f, 0.4f}; b.arrow[1] = {0.5f, 0.6f}; }
+    over.bodies[1].solid = false;
+    over.lights.resize(20);
+    over.lights[7] = {{0.1f, 0.2f, 0.3f, 0.4f}, LightColour::GREEN, true, false};
+    over.left.resize(99);
+    over.right.resize(5);
+    over.right[4] = {{0.7f, 0.8f}, 0.9f, true};
+    s.tracks[0].heading = 1;
+    s.tracks[2].heading = 2;
+    s.tracks[2].heading_sigma = 0.1f;
+    pack(s, over, 100, 100, out.data());
     CHECK(out[static_cast<size_t>(kPacketSize)] == 77.0);    // stays inside its memory
     CHECK(out[PK_TRACK_COUNT] == kPacketTracks);
     CHECK(out[PK_LEAD_DISTANCE] == 2);
+    const auto field = [&](int track, int f) { return out[static_cast<size_t>(PK_HEAD_SIZE + track * TF_SIZE + f)]; };
+    CHECK(std::isnan(field(0, TF_HEADING)) && field(2, TF_HEADING) == 2 && field(23, TF_SURE) == 1);
+    NEAR(field(23, TF_CORNERS + 14), 0.3, 1e-6);
+    NEAR(field(23, TF_ARROW + 3), 0.6, 1e-6);
+    CHECK(std::isnan(field(1, TF_CORNERS)) && std::isnan(field(1, TF_ARROW + 3)));
+    CHECK(out[PK_LIGHT_COUNT] == kPacketLights && out[PK_LEFT_COUNT] == kPacketEdge && out[PK_RIGHT_COUNT] == 5);
+    const double* light = out.data() + kPacketLightsAt + 7 * LF_SIZE;
+    CHECK(light[LF_COLOUR] == static_cast<double>(LightColour::GREEN) && light[LF_OURS] == 1 && light[LF_SURE] == 0);
+    NEAR(light[LF_Y1], 0.4, 1e-6);
+    const double* edge = out.data() + kPacketEdgesAt + (kPacketEdge + 4) * EF_SIZE;
+    CHECK(edge[EF_OPEN] == 1);
+    NEAR(edge[EF_V], 0.8, 1e-6);
     CHECK(std::isnan(out[PK_SPEED]) && std::isnan(out[PK_HEADWAY]) && std::isnan(out[PK_LEAD_TTC]));
     return REPORT();
 }

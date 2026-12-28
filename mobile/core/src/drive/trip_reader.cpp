@@ -1,6 +1,7 @@
 #include "miles/trip.hpp"
 #include "miles/log.hpp"
 #include "state_math.hpp"
+#include "trip_around.hpp"
 #include "trip_file.hpp"
 #include "trip_format.hpp"
 #include <algorithm>
@@ -17,13 +18,18 @@ constexpr size_t  kMaxMoments = 20000;
 constexpr int64_t kMaxBytes   = int64_t{1} << 30;
 constexpr double  kGap        = 1.0;             ///< Longer pauses between states are not filled [s]
 constexpr double  kHold       = 0.3;
+constexpr int64_t kLatest     = int64_t{1} << 40;
 
 struct Entry {
     ChunkHead head;                              ///< Of the states
     int64_t   at = 0;                            ///< Position of their content
     ChunkHead sensors;                           ///< Same time span; size 0 = none
     int64_t   sensors_at = 0;
+    ChunkHead facing;                            ///< The same
+    int64_t   facing_at = 0;
 };
+/// Of the street around: a time span of its own.
+struct AroundEntry { ChunkHead head; int64_t at = 0; };
 
 /// Read access to a trip file: finds all good chunks, loads one at a time.
 class TripFile {
@@ -48,6 +54,7 @@ public:
     uint16_t                 flags = 0;
     std::string              info;
     std::vector<Entry>       entries;            ///< By time
+    std::vector<AroundEntry> around;             ///< By time
     std::vector<TimedMoment> moments;
 
 private:
@@ -56,8 +63,8 @@ private:
         int64_t   at = kTripHeaderSize;
         uint8_t   head[kChunkHeadSize];
         Bytes     content;
-        ChunkHead sensors;
-        int64_t   sensors_at = 0;
+        ChunkHead sensors, facing;
+        int64_t   sensors_at = 0, facing_at = 0;
         std::vector<TimedMoment> found;
         for (size_t n = 0; n < kMaxChunks && at < kMaxBytes; ++n) {
             if (std::fread(head, 1, sizeof head, file_) != sizeof head) return;
@@ -72,6 +79,11 @@ private:
             } else if (h.type == CHUNK_SENSORS) {
                 sensors = h;
                 sensors_at = at;
+            } else if (h.type == CHUNK_FACING) {
+                facing = h;
+                facing_at = at;
+            } else if (h.type == CHUNK_AROUND) {
+                if (around.empty() || (h.begin >= around.back().head.end && h.begin > around.back().head.begin)) around.push_back({h, at});
             } else if (h.type == CHUNK_STATES) {
                 size_t used = 0;
                 if (entries.empty() ? h.begin != 0 : h.begin <= entries.back().head.end) return;
@@ -80,6 +92,7 @@ private:
                 e.head = h;
                 e.at = at;
                 if (sensors.size && sensors.begin == h.begin) { e.sensors = sensors; e.sensors_at = sensors_at; }
+                if (facing.size && facing.begin == h.begin) { e.facing = facing; e.facing_at = facing_at; }
                 entries.push_back(e);
                 if (moments.size() < kMaxMoments) moments.insert(moments.end(), found.begin(), found.end());
             }                                    // other types: from a later version, not needed
@@ -115,6 +128,8 @@ struct TripReader::Impl {
     Slot   slots[2];                             ///< Two, because states are mixed across chunk borders
     size_t last_slot = 0;
     Bytes  content;
+    size_t around_chunk = SIZE_MAX;
+    AroundPlayer player;
 
     const std::vector<LiveState>* states(size_t chunk) {
         if (slots[last_slot].chunk != chunk) last_slot = 1 - last_slot;
@@ -123,8 +138,26 @@ struct TripReader::Impl {
             const Entry& e = file->entries[chunk];
             s.chunk = chunk;
             s.good = file->load(e.at, e.head.size, content) && decodeStates(content, e.head, s.block);
+            if (s.good && e.facing.size && file->load(e.facing_at, e.facing.size, content)) decodeFacing(content, s.block);
         }
         return s.good ? &s.block.states : nullptr;
+    }
+    /// The street around at the time `t`.
+    std::shared_ptr<const Surroundings> around(Time t, const EgoMotion& ego) {
+        const int64_t ms = toMs(t);
+        const auto later = std::upper_bound(file->around.begin(), file->around.end(), ms,
+                                            [](int64_t v, const AroundEntry& e) { return v < int64_t{e.head.begin}; });
+        if (later == file->around.begin()) return nullptr;
+        const size_t chunk = static_cast<size_t>(later - file->around.begin()) - 1;
+        const AroundEntry& e = file->around[chunk];
+        if (ms > int64_t{e.head.end} + kAroundKept) return nullptr;
+        if (chunk != around_chunk) {
+            around_chunk = chunk;
+            if (file->load(e.at, e.head.size, content)) player.open(content, e.head); else player.close();
+        }
+        const AroundShot* shot = player.at(ms);
+        if (!shot || ms - shot->ms > kAroundKept) return nullptr;
+        return seenLater(*shot, player.following(), t, ego.speed, ego.yaw_rate);
     }
 };
 
@@ -137,6 +170,8 @@ bool TripReader::open(const std::string& path) {
     const std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->file = good ? std::move(file) : nullptr;
     for (Impl::Slot& s : impl_->slots) s = {};
+    impl_->around_chunk = SIZE_MAX;
+    impl_->player.close();
     return good;
 }
 
@@ -187,8 +222,11 @@ bool TripReader::stateAt(Time t, LiveState& out) {
         out = LiveState();
         out.demo = a.demo;
         out.view.sight = Sight::BLIND;
+        out.t = t;
+        return true;
     }
     out.t = t;
+    out.around = impl_->around(t, out.ego);
     return true;
 }
 
@@ -208,6 +246,18 @@ bool TripReader::exportCopy(const std::string& from, const std::string& to, bool
     Bytes data = tripHeader(keep_places ? in.flags : static_cast<uint16_t>(in.flags | kTripAnonymous));
     appendChunk(data, CHUNK_INFO, 0, 0, Bytes(info.begin(), info.end()));
 
+    // The street is a place that somebody could find again, so it belongs to the places.
+    size_t next_around = keep_places ? 0 : in.around.size();
+    const auto addAround = [&](Bytes& to_data, int64_t start, int64_t until) {
+        for (; next_around < in.around.size() && int64_t{in.around[next_around].head.end} <= until; ++next_around) {
+            const AroundEntry& a = in.around[next_around];
+            Bytes old, content;
+            uint32_t first = 0, last_shot = 0;
+            if (start < 0 || int64_t{a.head.end} < start || int64_t{a.head.begin} > end || !in.load(a.at, a.head.size, old)) continue;
+            if (copyAround(old, a.head, start, end, content, first, last_shot)) appendChunk(to_data, CHUNK_AROUND, first, last_shot, content);
+        }
+    };
+
     int64_t   zero = -1;                         // first copied state becomes the start
     bool      good = true;
     Bytes     content;
@@ -216,6 +266,7 @@ bool TripReader::exportCopy(const std::string& from, const std::string& to, bool
         if (e.head.end < begin || e.head.begin > end) continue;
         block.clear();
         if (!in.load(e.at, e.head.size, content) || !decodeStates(content, e.head, block)) break;
+        if (e.facing.size && in.load(e.facing_at, e.facing.size, content)) decodeFacing(content, block);
         if (keep_places && e.sensors.size)
             if (!in.load(e.sensors_at, e.sensors.size, content) || !decodeSensors(content, e.sensors, block)) break;
         if (zero < 0)
@@ -233,10 +284,13 @@ bool TripReader::exportCopy(const std::string& from, const std::string& to, bool
         for (const TimedMoment& m : block.moments) if (m.ms >= zero && m.ms <= end) moments.push_back({m.ms - zero, m.kind});
         block.moments.swap(moments);
         appendBlock(data, block);
+        addAround(data, zero, e.head.end);
         good = good && out.append(data);
         data.clear();
         if (!good) break;
     }
+    addAround(data, zero, kLatest);
+    if (good && !data.empty() && zero >= 0) good = out.append(data);
     out.close();
     good = good && zero >= 0 && std::rename(part.c_str(), to.c_str()) == 0;
     if (!good) std::remove(part.c_str());

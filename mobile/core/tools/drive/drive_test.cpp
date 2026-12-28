@@ -3,10 +3,11 @@
  * arrived, and writes what the driver would have seen at every camera picture.
  *
  *   ffmpeg -i <drive>/video.hevc -f rawvideo -pix_fmt yuv420p - |
- *     drive_test --drive <folder> --detector <onnx> [--signs <onnx>] --out <csv>
+ *     drive_test --drive <folder> --detector <tflite> [--signs <tflite>] [--facing <tflite>] [--scene <tflite>] --out <csv>
  *                [--size 1164x874] [--focal 910] [--every 2] [--threads 2] [--tier 1]
  *                [--trip <file>] [--car width,lens_to_bumper,lens_offset] [--record <file>]
  *
+ * --facing and --scene add the closer look at road users and the street around; they come into the trip file.
  * --every N analyses every Nth picture (2 = 10 per second for a 20 Hz video).
  * --record keeps what the detector saw, so that replay can repeat tracking and warnings without the pictures.
  * --slower N imitates a phone that needs N times the computing time: pictures that come during the analysis are lost.
@@ -60,6 +61,9 @@ int main(int argc, char** argv) {
     EngineConfig config;
     config.detector_model = o["--detector"];
     config.sign_model = o["--signs"];
+    config.facing_model = o["--facing"];
+    config.scene_model = o["--scene"];
+    config.step_by_step = true;
     config.threads = std::atoi(o["--threads"].c_str());
     std::sscanf(o["--car"].c_str(), "%f,%f,%f", &config.car.width, &config.car.lens_to_bumper, &config.car.lens_offset);
     config.warnings.lane_drift = true;

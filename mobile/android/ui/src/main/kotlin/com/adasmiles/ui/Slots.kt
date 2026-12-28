@@ -9,6 +9,7 @@ import com.adasmiles.contracts.AlertKind
 import com.adasmiles.contracts.CarRepository
 import com.adasmiles.contracts.DriveController
 import com.adasmiles.contracts.Navigation
+import com.adasmiles.contracts.PhoneChips
 import com.adasmiles.contracts.ProAccess
 import com.adasmiles.contracts.Reading
 import com.adasmiles.contracts.SecondPhone
@@ -42,6 +43,8 @@ class UiDeps(
     val now: () -> Long = System::currentTimeMillis,
     /** Link to a second phone; null hides everything about it. */
     val secondPhone: SecondPhone? = null,
+    /** Which chips work for the camera; null hides everything about them. */
+    val chips: PhoneChips? = null,
 )
 
 /** What the activity knows about its window. The size is measured by the screens themselves. */
@@ -99,6 +102,8 @@ data class SceneLook(
     val paint: Int = 0,
     /** Fewer pictures per second and no reflections: small window or power saving. */
     val simple: Boolean = false,
+    /** Junctions, traffic lights, houses and trees too. */
+    val surroundings: Boolean = true,
     val covered: Covered = Covered.Nothing,
 )
 

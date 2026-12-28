@@ -83,6 +83,7 @@ import com.adasmiles.ui.link.ReceiverScreen
 import com.adasmiles.ui.link.SecondPhoneScreen
 import com.adasmiles.ui.pro.ProScreen
 import com.adasmiles.ui.settings.AboutScreen
+import com.adasmiles.ui.settings.ChipsScreen
 import com.adasmiles.ui.settings.IncidentsScreen
 import com.adasmiles.ui.settings.LicencesScreen
 import com.adasmiles.ui.settings.PrivacyScreen
@@ -178,6 +179,7 @@ internal object Routes {
     const val PRIVACY = "privacy"
     const val LICENCES = "licences"
     const val ABOUT = "about"
+    const val CHIPS = "chips"
     const val INCIDENTS = "incidents"
     const val SECOND_PHONE = "secondphone"
     const val HEAD_UP = "headup"
@@ -298,6 +300,7 @@ private fun Graph(deps: UiDeps, nav: NavHostController, night: Boolean, onDestin
         composable(Routes.PRIVACY) { PrivacyScreen(deps, go, back) }
         composable(Routes.LICENCES) { LicencesScreen(back) }
         composable(Routes.ABOUT) { AboutScreen(deps, go, back) }
+        composable(Routes.CHIPS) { ChipsScreen(deps, back) }
         composable(Routes.INCIDENTS) { IncidentsScreen(deps, back) }
         composable(Routes.SECOND_PHONE) { SecondPhoneScreen(deps, go, back) }
         composable(Routes.HEAD_UP) { ReceiverScreen(deps, back) }

@@ -14,6 +14,8 @@ internal data class Heat(
 internal data class HeatPlan(
     /** 0 = saving power, 1 = normal, 2 = full. */
     val tier: Int,
+    /** The same for the network that sees the street around. No warning needs it, so it is the first to step back. */
+    val street: Int,
     /** False = the camera must rest; speed and trip go on. */
     val camera: Boolean,
 )
@@ -21,17 +23,22 @@ internal data class HeatPlan(
 /**
  * Chooses how much the phone may work. Down at once, up again only after a minute with
  * some reserve, so the app does not swing between two states. A phone that is too slow for
- * a tier gets a longer pause before every new attempt.
+ * a tier gets a longer pause before every new attempt. The street around rests before
+ * anything that warnings need.
  */
 internal class HeatGuard(startTier: Int = 1) {
     private var level = startTier.coerceIn(0, 2)
     private var coolSince = -1.0
     private var slowSince = -1.0
+    private var street = level
+    private var streetCoolSince = -1.0
     private var speedCap = 2
+    private var streetCap = 2
     private var nextTry = 0.0
+    private var lastStep = -1e9
     private var pause = FIRST_PAUSE_S
 
-    val plan get() = HeatPlan(level.coerceAtLeast(0), level >= 0)
+    val plan get() = HeatPlan(level.coerceAtLeast(0), street.coerceIn(0, level.coerceAtLeast(0)), level >= 0)
 
     /** Call about once per second. `saving` = the driver asked for low power use. */
     fun update(seconds: Double, heat: Heat, saving: Boolean): HeatPlan {
@@ -50,7 +57,19 @@ internal class HeatGuard(startTier: Int = 1) {
                 coolSince = -1.0
             }
         } else coolSince = -1.0
+        updateStreet(seconds, minOf(later, streetCap), minOf(allowed(heat, 2f), cap, streetCap))
         return plan
+    }
+
+    /** As if the phone were a little warmer than it is: so it goes down earlier. */
+    private fun updateStreet(seconds: Double, now: Int, later: Int) {
+        if (now < street || level < street) {
+            street = minOf(now, level)
+            streetCoolSince = -1.0
+        } else if (later > street) {
+            if (streetCoolSince < 0) streetCoolSince = seconds
+            if (seconds - streetCoolSince >= UP_S && level > street) { street++; streetCoolSince = -1.0 }
+        } else streetCoolSince = -1.0
     }
 
     private fun allowed(h: Heat, reserve: Float): Int {
@@ -71,13 +90,16 @@ internal class HeatGuard(startTier: Int = 1) {
         if (latency == null || !latency.isFinite() || latency < limit || level <= 0) slowSince = -1.0
         else if (slowSince < 0) slowSince = seconds
         else if (seconds - slowSince >= SLOW_FOR_S) {
-            speedCap = level - 1
+            // Perhaps it is enough if the street around takes no time from the rest.
+            if (street > 0) streetCap = street - 1 else speedCap = level - 1
             slowSince = -1.0
             nextTry = seconds + pause
-            pause = (pause * 2).coerceAtMost(LONGEST_PAUSE_S)
+            // Several steps in a row are one attempt.
+            if (seconds - lastStep > UP_S) pause = (pause * 2).coerceAtMost(LONGEST_PAUSE_S)
+            lastStep = seconds
         }
-        if (speedCap < 2 && seconds >= nextTry) {
-            speedCap++
+        if ((speedCap < 2 || streetCap < 2) && seconds >= nextTry) {
+            if (speedCap < 2) speedCap++ else streetCap++
             nextTry = seconds + pause
         }
     }

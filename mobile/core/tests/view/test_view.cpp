@@ -2,6 +2,7 @@
 #include "../../src/view/math.hpp"
 #include "../../tools/view/offscreen.hpp"
 #include "../../tools/view/scenes.hpp"
+#include "../../tools/view/streets.hpp"
 #include "check.hpp"
 #include "miles/live_view.hpp"
 #include <algorithm>
@@ -40,6 +41,8 @@ struct Studio {
         if (state) s = *state;
         for (int i = 1; i <= kPictures; ++i) {
             s.t += static_cast<double>(kStep);
+            // New looks at the same street arrive all the time.
+            if (s.around) { auto a = std::make_shared<Surroundings>(*s.around); a->t = s.t; s.around = a; }
             const bool last = i == kPictures;
             view->draw(state ? &s : nullptr, o, last ? w : 16, last ? h : 16, kStep);
         }
@@ -51,6 +54,25 @@ struct Studio {
         return shoot(&s, o, w, h);
     }
 };
+
+/// A street in which nothing moves: the surroundings of one moment for a standing car.
+LiveState standingStreet(const char* name) {
+    LiveState s = streetNamed(name).at(10);
+    s.ego.speed = 0;
+    s.ego.yaw_rate = 0;
+    for (Track& o : s.tracks) { o.vx = 0; o.vy = 0; }
+    return s;
+}
+/// The same moment without them.
+LiveState bare(LiveState s) { s.around = nullptr; return s; }
+LiveState with(const LiveState& s, std::initializer_list<Thing> things) {
+    LiveState o = s;
+    auto a = std::make_shared<Surroundings>();
+    a->t = s.t;
+    a->things = things;
+    o.around = a;
+    return o;
+}
 
 /// Nothing in it moves, so two pictures of it are the same whatever was shown before.
 LiveState stillLife() {
@@ -277,9 +299,307 @@ struct Strangers {
     }
 };
 
+// ─── Surroundings ──────────────────────────────────────────────────────
+void everyStreetWithoutErrors(Studio& s) {
+    int n = 0;
+    for (const std::string& name : streetNames()) for (int k = 0; k < 2; ++k, ++n) {
+        ViewOptions o;
+        o.angle  = static_cast<ViewAngle>(n % 3);
+        o.night  = k == 0;
+        o.detail = n % 5 % 3;
+        const LiveState state = streetNamed(name).at(10);
+        const Shot shot = s.shoot(&state, o);
+        CHECK(brightness(shot) > 5 && brightness(shot) < 250);
+        const LiveState without = bare(state);
+        if (state.around->ground) CHECK(change(shot, s.shoot(&without, o), 20).count > 3000);
+    }
+    CHECK(s.errors == 0);
+}
+
+void emptySurroundingsShowNothing(Studio& s) {
+    s.renew();
+    const LiveState none = stillLife(), empty = with(none, {});
+    SAME(s.shoot(&none), s.shoot(&empty));
+    LiveState unseen = none;
+    auto a = std::make_shared<Surroundings>();
+    auto g = std::make_shared<GroundMap>();
+    g->rows = 100; g->columns = 80;
+    g->x = -8; g->y = -16;
+    g->surface.assign(8000, static_cast<uint8_t>(Surface::OTHER));
+    g->sure.assign(8000, 0);
+    a->ground = g;
+    a->t = unseen.t;
+    unseen.around = a;
+    SAME(s.shoot(&none), s.shoot(&unseen));
+}
+
+void trafficLights(Studio& s) {
+    const LiveState road = SceneMaker(0).lanes(3.5f).at(10);
+    const auto light = [](LightColour c, bool ours, float heading = 3.1415927f) {
+        Thing t;
+        t.id = 3;
+        t.kind = ThingKind::TRAFFIC_LIGHT;
+        t.x = 25; t.y = 3.2f; t.bottom = 2.4f; t.height = 3.3f;
+        t.heading = heading;
+        t.confidence = 0.95f;
+        t.colour = c;
+        t.ours = ours;
+        return t;
+    };
+    for (const bool night : {true, false}) for (const ViewAngle angle : {ViewAngle::CHASE, ViewAngle::TOP, ViewAngle::DRIVER}) {
+        ViewOptions o;
+        o.night = night;
+        o.angle = angle;
+        const int w = 300, h = 600;
+        const auto shoot = [&](const Thing& t) { const LiveState state = with(road, {t}); return s.shoot(&state, o, w, h); };
+        const Shot dark = shoot(light(LightColour::UNKNOWN, true));
+        /// Colour and height of what a lamp adds to the dark light.
+        struct Lamp { double r = 0, g = 0, b = 0, y = 0; int n = 0; };
+        const auto lamp = [&](LightColour c) {
+            const Shot lit = shoot(light(c, true));
+            Lamp l;
+            for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+                const uint8_t *p = lit.at(x, y), *q = dark.at(x, y);
+                if (distance(p, q) < 150) continue;
+                l.r += p[0]; l.g += p[1]; l.b += p[2]; l.y += y; ++l.n;
+            }
+            l.y /= std::max(l.n, 1);
+            return l;
+        };
+        const Lamp red = lamp(LightColour::RED), yellow = lamp(LightColour::YELLOW), green = lamp(LightColour::GREEN);
+        CHECK(red.n >= 12 && yellow.n >= 12 && green.n >= 12);                              // readable: not just a dot
+        CHECK(red.r > 2 * red.g && red.r > 2 * red.b);
+        CHECK(yellow.r > 1.15 * yellow.g && yellow.g > 1.5 * yellow.b);
+        CHECK(green.g > 1.4 * green.r && green.g > 1.2 * green.b);
+        CHECK(red.y + 2 < yellow.y && yellow.y + 2 < green.y);
+        // Ours is larger than one for other lanes.
+        const Shot none = s.shoot(&road, o, w, h);
+        CHECK(change(none, dark, 60).count > 1.4 * change(none, shoot(light(LightColour::UNKNOWN, false)), 60).count);
+        // From behind there is no colour to see.
+        const Shot back = shoot(light(LightColour::RED, false, 0));
+        int coloured = 0;
+        for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) coloured += distance(back.at(x, y), none.at(x, y)) > 60 && back.at(x, y)[0] > back.at(x, y)[1] + 60;
+        if (angle != ViewAngle::TOP) CHECK(coloured == 0);
+    }
+}
+
+/// Too many signs of the map are none: a post stands there, without a plate.
+void signsAreOnlyPosts(Studio& s) {
+    const LiveState road = SceneMaker(0).lanes(3.5f).at(10);
+    const auto shoot = [&](ThingKind kind, float width, ViewAngle angle) {
+        Thing t;
+        t.id = 3;
+        t.kind = kind;
+        t.x = 14; t.y = 3.2f; t.height = 3; t.width = width; t.depth = 0.1f;
+        t.confidence = 0.95f;
+        if (kind == ThingKind::SIGN) t.bottom = 2;
+        const LiveState state = with(road, {t});
+        ViewOptions o;
+        o.angle = angle;
+        return s.shoot(&state, o, 300, 600);
+    };
+    for (const ViewAngle angle : {ViewAngle::CHASE, ViewAngle::DRIVER}) {
+        const Shot sign = shoot(ThingKind::SIGN, 1.8f, angle), post = shoot(ThingKind::POLE, 0.1f, angle);
+        SAME(sign, post);
+        ViewOptions o;
+        o.angle = angle;
+        const Shot bare = s.shoot(&road, o, 300, 600);
+        CHECK(sign.rgb != bare.rgb);
+    }
+}
+
+void nothingHidesRoadUsers(Studio& s) {
+    // Large things between the eye and a car, a person and the road: what matters is drawn over them or through them.
+    const auto thing = [](ThingKind kind, float x, float y, float width, float height, float heading = 0) {
+        Thing t;
+        t.id = static_cast<uint32_t>(kind) + 1;
+        t.kind = kind;
+        t.x = x; t.y = y; t.width = width; t.depth = kind == ThingKind::BUILDING ? 8.0f : width; t.height = height; t.heading = heading;
+        t.confidence = 1;
+        return t;
+    };
+    for (const bool night : {true, false}) for (const ViewAngle angle : {ViewAngle::CHASE, ViewAngle::TOP, ViewAngle::DRIVER}) {
+        ViewOptions o;
+        o.night = night;
+        o.angle = angle;
+        const LiveState free = SceneMaker(0).lanes(3.5f).at(10);
+        const LiveState used = SceneMaker(0).lanes(3.5f).add(ObjClass::CAR, 18, 4.5f).add(ObjClass::PERSON, 12, 5.0f).at(10);
+        const auto house = {thing(ThingKind::BUILDING, 9, 3.6f, 10, 9), thing(ThingKind::TREE, 10, 4, 5, 8)};
+        const LiveState free_behind = with(free, house), used_behind = with(used, house);
+        const Change alone = change(s.shoot(&free, o), s.shoot(&used, o)), behind = change(s.shoot(&free_behind, o), s.shoot(&used_behind, o));
+        CHECK(alone.count > 150);
+        CHECK(behind.count > 0.8 * alone.count && behind.sum > 0.7 * alone.sum);
+
+        // A mast that the map found beside a light is not drawn a second time.
+        if (angle == ViewAngle::CHASE) {
+            Thing light = thing(ThingKind::TRAFFIC_LIGHT, 16, 3.5f, 0.3f, 3.3f, 3.1415927f), pole = thing(ThingKind::POLE, 16.3f, 4.0f, 0.2f, 3.4f);
+            light.bottom = 2.4f;
+            const LiveState once = with(free, {light}), twice = with(free, {light, pole}), alone = with(free, {pole});
+            SAME(s.shoot(&once, o), s.shoot(&twice, o));
+            CHECK(change(s.shoot(&free, o), s.shoot(&alone, o), 40).count > 15);
+            // A crown right beside the eye does not cover the street, the same one further ahead is a tree like others.
+            const LiveState wood = with(free, {thing(ThingKind::TREE, 0, -4.8f, 14, 14)}), ahead = with(free, {thing(ThingKind::TREE, 14, -7, 8, 14)});
+            CHECK(change(s.shoot(&free, o), s.shoot(&wood, o), 20).count < 0.02 * 200 * 400);
+            CHECK(change(s.shoot(&free, o), s.shoot(&ahead, o), 20).count > 0.02 * 200 * 400);
+            // A house whose foot was hidden has a guessed place: pale, and no line at its edges.
+            Thing guess = thing(ThingKind::BUILDING, 16, 5, 12, 9), known = guess;
+            guess.confidence = 0.45f;
+            const auto sharpest = [&](const Thing& house) {
+                const LiveState state = with(free, {house});
+                const Shot shot = s.shoot(&state, o), without = s.shoot(&free, o);
+                int most = 0;
+                for (int y = 0; y < shot.height; ++y) for (int x = 1; x < shot.width; ++x) {
+                    if (distance(shot.at(x, y), without.at(x, y)) == 0 || distance(shot.at(x - 1, y), without.at(x - 1, y)) == 0) continue;      // inside
+                    int step = 0;
+                    for (int k = 0; k < 3; ++k) step += std::abs((shot.at(x, y)[k] - without.at(x, y)[k]) - (shot.at(x - 1, y)[k] - without.at(x - 1, y)[k]));
+                    most = std::max(most, step);
+                }
+                return most;
+            };
+            if (night) CHECK(sharpest(guess) < 0.5 * sharpest(known));             // by day the lines are hardly brighter than the walls
+        }
+
+        // A house on the place where we stand is a wrong measurement and is not drawn; one beside it is.
+        const LiveState inside = with(free, {thing(ThingKind::BUILDING, 0, -4, 12, 9)}), next = with(free, {thing(ThingKind::BUILDING, 6, 4, 12, 9)});
+        SAME(s.shoot(&free, o), s.shoot(&inside, o));
+        CHECK(change(s.shoot(&free, o), s.shoot(&next, o), 20).count > 150);
+        // The same for the way of the next second. Only the sky is compared, the ground moves on.
+        if (angle == ViewAngle::CHASE) {
+            const LiveState moving = SceneMaker(14).at(10);
+            const Shot clear = s.shoot(&moving, o);
+            const auto sky = [&](float x, float y) {
+                const LiveState with_house = with(moving, {thing(ThingKind::BUILDING, x, y, 12, 9)});
+                const Shot shot = s.shoot(&with_house, o);
+                int n = 0;
+                for (int row = 0; row < shot.height / 3; ++row) for (int k = 0; k < shot.width; ++k) n += distance(shot.at(k, row), clear.at(k, row)) > 20;
+                return n;
+            };
+            CHECK(sky(16, -4) == 0);
+            CHECK(sky(16, 4) > 100);
+        }
+
+        // A traffic light that we have passed is gone, in every look.
+        Thing light = thing(ThingKind::TRAFFIC_LIGHT, -4, 1.5f, 0.3f, 5.6f, 3.1415927f);
+        light.bottom = 4.7f;
+        const LiveState passed = with(free, {light});
+        SAME(s.shoot(&free, o), s.shoot(&passed, o));
+
+        // While we stand a house may be right before us; it leaves the lane and the alert visible.
+        const auto across = {thing(ThingKind::BUILDING, 6, 0, 24, 9, -1.5707963f)};
+        LiveState lead = SceneMaker(0).lanes(3.5f).add(ObjClass::CAR, 22, 0).lead().alert(AlertKind::CLOSING_IN, AlertLevel::CRITICAL).at(10), calm = lead;
+        calm.alert = {};
+        const LiveState lead_blocked = with(lead, across), calm_blocked = with(calm, across);
+        const Shot open_calm = s.shoot(&calm, o), open_lead = s.shoot(&lead, o), hidden_calm = s.shoot(&calm_blocked, o), hidden_lead = s.shoot(&lead_blocked, o);
+        double off_calm = 0, off_lead = 0;
+        int n = 0;
+        for (int y = 0; y < open_calm.height; ++y) for (int x = 0; x < open_calm.width; ++x) {
+            if (distance(open_calm.at(x, y), open_lead.at(x, y)) < 90) continue;            // only the path
+            off_calm += distance(open_calm.at(x, y), hidden_calm.at(x, y));
+            off_lead += distance(open_lead.at(x, y), hidden_lead.at(x, y));
+            ++n;
+        }
+        CHECK(n > 150);
+        CHECK(off_calm < 12.0 * n && off_lead < 12.0 * n);
+    }
+}
+
+/// How far the colour of the path and its marks is from what lies beside them. `calm` and `alert` show an empty road and say where they are.
+double apart(const Shot& calm, const Shot& alert, const Shot& shown) {
+    double path[3] = {}, beside[3] = {};
+    int n = 0, m = 0;
+    for (int y = 0; y < alert.height; ++y) {
+        int x0 = alert.width, x1 = -1;
+        for (int x = 0; x < alert.width; ++x) if (distance(calm.at(x, y), alert.at(x, y)) > 90) { x0 = std::min(x0, x); x1 = std::max(x1, x); }
+        if (x1 < x0) continue;
+        for (int x = x0; x <= x1; ++x, ++n) for (int c = 0; c < 3; ++c) path[c] += shown.at(x, y)[c];
+        for (int k = 4; k < 30; ++k) for (const int x : {x0 - k, x1 + k}) if (x >= 0 && x < alert.width) { ++m; for (int c = 0; c < 3; ++c) beside[c] += shown.at(x, y)[c]; }
+    }
+    CHECK(n > 150 && m > 150);
+    double sum = 0;
+    for (int c = 0; c < 3; ++c) sum += std::fabs(path[c] / std::max(n, 1) - beside[c] / std::max(m, 1));
+    return sum;
+}
+
+void alertsStandOut(Studio& s) {
+    struct Case { const char* street; ViewAngle angle; AlertLevel level; };
+    const Case cases[] = {{"junction-alert", ViewAngle::CHASE, AlertLevel::CRITICAL}, {"junction-alert", ViewAngle::TOP, AlertLevel::CRITICAL},
+                          {"junction-alert", ViewAngle::DRIVER, AlertLevel::CRITICAL}, {"junction-alert", ViewAngle::CHASE, AlertLevel::CAUTION},
+                          {"side-roads", ViewAngle::CHASE, AlertLevel::CAUTION}, {"country", ViewAngle::DRIVER, AlertLevel::CAUTION}};
+    for (const Case& c : cases) for (const bool night : {true, false}) {
+        ViewOptions o;
+        o.night = night;
+        o.angle = c.angle;
+        LiveState calm = standingStreet(c.street);
+        Track ahead;
+        ahead.id = 99;
+        ahead.x = 16;
+        ahead.reliable = true; ahead.score = 0.9f; ahead.age = 5;
+        calm.tracks.assign(1, ahead);
+        calm.lead_id = 99;
+        calm.alert = {};
+        LiveState alert = calm;
+        alert.alert.kind = AlertKind::CLOSING_IN;
+        alert.alert.level = c.level;
+        alert.alert.track = 99;
+        const LiveState bare_calm = bare(calm), bare_alert = bare(alert);
+        const Shot street_calm = s.shoot(&calm, o), street = s.shoot(&alert, o), empty_calm = s.shoot(&bare_calm, o), empty = s.shoot(&bare_alert, o);
+        CHECK(apart(empty_calm, empty, street) > 0.8 * apart(empty_calm, empty, empty));    // as clear as on an empty road
+        // The surroundings step back: less of them than without the alert.
+        CHECK(change(empty, street).sum < 0.8 * change(empty_calm, street_calm).sum);
+    }
+}
+
+/// Outside of traffic lights nothing in a street looks like an alert.
+void noAlertColours(Studio& s) {
+    for (const char* name : {"side-roads", "village", "autobahn", "country", "t-junction"}) for (const bool night : {true, false}) {
+        LiveState state = standingStreet(name);
+        state.tracks.clear();                                                               // rear lamps are red, too
+        state.lead_id = 0;
+        const LiveState without = bare(state);
+        ViewOptions o;
+        o.night = night;
+        o.angle = ViewAngle::DRIVER;                                                        // so are ours
+        const Shot a = s.shoot(&without, o), b = s.shoot(&state, o);
+        int warm = 0;
+        for (int y = 0; y < b.height; ++y) for (int x = 0; x < b.width; ++x) {
+            const uint8_t* p = b.at(x, y);
+            warm += distance(p, a.at(x, y)) > 20 && p[0] > p[2] + 40;
+        }
+        CHECK(warm < 12);
+    }
+}
+
+void nothingPops(Studio& s) {
+    s.renew();
+    // Surroundings appear, are missing in every third look and vanish: from one picture to the next no place changes by more than a little.
+    const LiveState street = standingStreet("side-roads"), none = bare(street);
+    s.shoot(&none);
+    Shot last = s.gl.read();
+    int worst = 0, changed = 0;
+    LiveState now = street;
+    for (int i = 0; i < 150; ++i) {
+        now.t = 20 + i / 60.0;
+        const int look = i / 12;
+        auto a = std::make_shared<Surroundings>();
+        if (i < 100 && look % 3 != 2) *a = *street.around;
+        a->t = now.t;
+        now.around = a;
+        now.tracks = street.tracks;
+        s.view->draw(&now, {}, 200, 400, 1.0f / 60);
+        const Shot shot = s.gl.read();
+        if (i > 1) {
+            changed = std::max(changed, change(last, shot, 1).count);
+            for (int y = 0; y < shot.height; ++y) for (int x = 0; x < shot.width; ++x) worst = std::max(worst, distance(last.at(x, y), shot.at(x, y)));
+        }
+        last = shot;
+    }
+    CHECK(changed > 2000);
+    CHECK(worst < 75);                                                      // of 765; the ground changes in 20 steps per second
+}
+
 void lossOfTheContext(Studio& s) {
     s.renew();
-    const LiveState state = stillLife();
+    const LiveState state = standingStreet("side-roads");
     const Shot before = s.shoot(&state);
     for (int i = 0; i < 3; ++i) {
         s.gl.loseContext();
@@ -315,11 +635,27 @@ void noLeaks(Studio& s) {
     const int without = objects();
     s.renew();
     s.shoot("dense");
+    const LiveState street = standingStreet("junction");
+    s.shoot(&street);
     s.gl.resize(64, 64);
     s.view->draw(nullptr, {}, 64, 64, kStep);
     const int with = objects();
     CHECK(with > without + 20);
     for (int i = 0; i < 12; ++i) s.shoot("city", {}, 40 + 7 * i, 90 - 3 * i);
+    // Maps of another size need another texture; the old one goes.
+    for (const int rows : {40, 200, 90}) {
+        LiveState other = street;
+        auto a = std::make_shared<Surroundings>(*street.around);
+        auto g = std::make_shared<GroundMap>(*a->ground);
+        g->rows = rows;
+        g->surface.resize(static_cast<size_t>(rows * g->columns));
+        g->sure.resize(g->surface.size());
+        g->version += static_cast<uint32_t>(rows);
+        a->ground = g;
+        other.around = a;
+        s.shoot(&other);
+    }
+    s.shoot(&street);
     s.gl.resize(64, 64);
     s.view->draw(nullptr, {}, 64, 64, kStep);
     CHECK(objects() == with);                                               // changing the size leaves nothing behind
@@ -428,6 +764,14 @@ int main() {
     alertColours(s);
     onlyWhatIsMeasured(s);
     groundMoves(s);
+    everyStreetWithoutErrors(s);
+    emptySurroundingsShowNothing(s);
+    trafficLights(s);
+    signsAreOnlyPosts(s);
+    nothingHidesRoadUsers(s);
+    alertsStandOut(s);
+    noAlertColours(s);
+    nothingPops(s);
     lossOfTheContext(s);
     noLeaks(s);
     unusualCalls(s);

@@ -108,6 +108,19 @@ void merging() {
     CHECK(whole[1].cls == ObjClass::TRUCK && !whole[1].from_crop);
     NEAR(whole[1].box.x1, 900, 1e-3);
 
+    // A car right in front reaches below the enlarged view, which shows it shorter than it is. Large networks
+    // even disagree so much that it would become two cars. One further ahead is measured there.
+    for (const float end : {523.0f, 497.0f}) {
+        std::vector<Detection> ahead{found(ObjClass::CAR, 0.9f, {378, 353, 772, 635}), found(ObjClass::CAR, 0.6f, {600, 340, 640, 370})};
+        const std::vector<Detection> cut{found(ObjClass::CAR, 0.92f, {390, 345, 728, end}, true), found(ObjClass::CAR, 0.7f, {601, 341, 641, 371}, true)};
+        yolox::merge(ahead, cut, {373, 246, 418, 306}, 0.87f, 1164, 874);
+        CHECK(ahead.size() == 2 && !ahead[0].from_crop && ahead[0].box.y1 == 635 && ahead[1].from_crop);
+    }
+    // Close to the lower edge the network already places the end too high.
+    std::vector<Detection> close{found(ObjClass::CAR, 0.9f, {472, 358, 701, 540})};
+    yolox::merge(close, {found(ObjClass::CAR, 0.92f, {477, 355, 697, 520}, true)}, {373, 246, 418, 306}, 0.87f, 1164, 874);
+    CHECK(close.size() == 1 && close[0].box.y1 == 540);
+
     // Where the crop ends with the picture nothing is cut.
     std::vector<Detection> edge{found(ObjClass::CAR, 0.8f, {1100, 400, 1199, 500}, true)}, empty;
     yolox::merge(empty, edge, {800, 300, 400, 400}, 1.0f, 1200, 900);
@@ -138,6 +151,10 @@ void finishing() {
     std::vector<Detection> band{found(ObjClass::CAR, 0.9f, {300, 300, 700, 599})};
     yolox::finish(band, {0, 200, 1200, 400}, 1200, 1000);
     CHECK(band.size() == 1 && band[0].truncated);
+    // The own bonnet too, as large networks see it.
+    std::vector<Detection> bonnet{found(ObjClass::CAR, 0.64f, {10, 621, 906, 780}), found(ObjClass::CAR, 0.9f, {200, 380, 900, 785})};
+    yolox::finish(bonnet, {0, 88, 1164, 698}, 1164, 874);
+    CHECK(bonnet.size() == 1 && bonnet[0].score == 0.9f);
 
     // A rider and the bicycle are one, a passer-by is not.
     std::vector<Detection> r{found(ObjClass::BICYCLE, 0.6f, {500, 460, 540, 540}), found(ObjClass::PERSON, 0.8f, {502, 400, 538, 515}),

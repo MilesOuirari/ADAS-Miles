@@ -129,7 +129,7 @@ fun ReplayScreen(deps: UiDeps, id: Long, night: Boolean, go: (String) -> Unit, b
                 else -> Covered(top = sky, left = side(edges.getLeft(this, direction)), bottom = bottom)
             }
         }
-        deps.views.Scene(scene, SceneLook(if (settings.view == ViewMode.CAMERA) ViewMode.CHASE else settings.view, night, car.paint, covered = covered), Modifier.fillMaxSize())
+        deps.views.Scene(scene, SceneLook(if (settings.view == ViewMode.CAMERA) ViewMode.CHASE else settings.view, night, car.paint, surroundings = settings.surroundings, covered = covered), Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to p.scrim.copy(alpha = 0.7f), 0.3f to p.scrim.copy(alpha = 0f), 0.6f to p.scrim.copy(alpha = 0f), 0.82f to p.scrim.copy(alpha = 0.85f))))
         Column(Modifier.fillMaxSize(), Arrangement.SpaceBetween) {
             Column(Modifier.then(if (wide) Modifier else Modifier.onSizeChanged { numbers = it }).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {

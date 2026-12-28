@@ -27,8 +27,18 @@ struct Look {
     float shadow;                        ///< Darkness below vehicles
     float mirror;                        ///< Reflection on the road
     float lamps;                         ///< Rear and head lamps switched on
+    // The street around: quieter than everything that moves
+    V3    pavement, kerb; float gutter;
+    V3    apron, green;                  ///< apron: asphalt that goes on behind the edge of our road
+    float paint;                         ///< Marks on the road that are not lane lines
+    V3    building; float windows;
+    V3    building_edge; float edge;
+    V3    tree, barrier, post;
+    V3    plate; float plate_rim;
+    float street_lamps;
     // Display colours
     V3    line;   float line_halo;
+    V3    road_edge;                     ///< Where the road ends
     V3    calm;                          ///< Path and distance band without an alert
     V3    caution, critical;
 };
@@ -47,7 +57,13 @@ inline Look nightLook() {
     l.traffic = linear(0x8F98A6);   l.lead = linear(0xC9D1DC);
     l.people = linear(0xD6DDE7);
     l.shadow = 0.85f;               l.mirror = 0.30f;     l.lamps = 1.0f;
-    l.line = rgb(0xDCE6F2);         l.line_halo = 1.0f;
+    l.pavement = linear(0x333C48);  l.kerb = linear(0x707C8B);    l.gutter = 0.40f;
+    l.apron = linear(0x252C36);   l.green = linear(0x1A2723);   l.paint = 0.42f;
+    l.building = linear(0x566173);  l.windows = -0.22f;
+    l.building_edge = linear(0x8FA3BC); l.edge = 0.16f;
+    l.tree = linear(0x3F5A50);      l.barrier = linear(0x5A6472); l.post = linear(0x76808D);
+    l.plate = linear(0x7C8794);     l.plate_rim = 0.55f;  l.street_lamps = 1.0f;
+    l.line = rgb(0xDCE6F2);         l.line_halo = 1.0f;   l.road_edge = rgb(0x8493A6);
     l.calm = rgb(0x3D8BFF);         l.caution = rgb(0xFFB020); l.critical = rgb(0xFF3B30);
     return l;
 }
@@ -66,7 +82,13 @@ inline Look dayLook() {
     l.traffic = linear(0x98A2AF);   l.lead = linear(0xF2F4F7);
     l.people = linear(0x5E6A7A);
     l.shadow = 0.72f;               l.mirror = 0.10f;     l.lamps = 0.25f;
-    l.line = rgb(0xFFFFFF);         l.line_halo = 0.0f;
+    l.pavement = linear(0xD9DEE4);  l.kerb = linear(0xF7F9FB);    l.gutter = 0.16f;
+    l.apron = linear(0xBAC2CB);   l.green = linear(0xC0D0C2);   l.paint = 0.55f;
+    l.building = linear(0xC6CDD6);  l.windows = -0.10f;
+    l.building_edge = linear(0xFFFFFF); l.edge = 0.25f;
+    l.tree = linear(0x9DB8A4);      l.barrier = linear(0xAEB6C0); l.post = linear(0x8C96A3);
+    l.plate = linear(0xAAB3BE);     l.plate_rim = 0.70f;  l.street_lamps = 0.0f;
+    l.line = rgb(0xFFFFFF);         l.line_halo = 0.0f;   l.road_edge = rgb(0x7E8A98);
     l.calm = rgb(0x1F6FEB);         l.caution = rgb(0xE88A00); l.critical = rgb(0xE0291F);
     return l;
 }

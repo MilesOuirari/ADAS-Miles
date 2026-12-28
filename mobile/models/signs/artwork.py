@@ -416,19 +416,25 @@ PLATE_RULES = [('wet', r'_1053-35|_1052-36'),
                ('info', r'_100[1-8]-|_1012-|_1013-|_1053-3[0-4]')]
 
 
-def load_official(folder):
-    """-> list of Art; `plates` of them carry the index into PLATES as value."""
+def official_pictures(folder, width):
+    """The SVG files of a folder -> (file name, RGBA picture)."""
     import resvg_py
-    signs, plates = [], []
     for f in sorted(os.listdir(folder)):
         try:
-            data = resvg_py.svg_to_bytes(svg_string=open(os.path.join(folder, f), encoding='utf-8').read(), width=SIZE)
+            data = resvg_py.svg_to_bytes(svg_string=open(os.path.join(folder, f), encoding='utf-8').read(), width=width)
         except (ValueError, UnicodeDecodeError, OSError):
             continue
         m = cv2.imdecode(np.frombuffer(bytes(data), np.uint8), cv2.IMREAD_UNCHANGED)
-        if m is None or m.ndim != 3 or m.shape[2] != 4 or not 0.3 < m.shape[0] / m.shape[1] < 2.2:
+        if m is not None and m.ndim == 3 and m.shape[2] == 4 and m.shape[0] > 0.1 * m.shape[1]:
+            yield f, cv2.cvtColor(m, cv2.COLOR_BGRA2RGBA)
+
+
+def load_official(folder):
+    """-> list of Art; `plates` of them carry the index into PLATES as value."""
+    signs, plates = [], []
+    for f, m in official_pictures(folder, SIZE):
+        if not 0.3 < m.shape[0] / m.shape[1] < 2.2:
             continue
-        m = cv2.cvtColor(m, cv2.COLOR_BGRA2RGBA)
         if f.startswith('Zusatz'):
             kind = next((k for k, rule in PLATE_RULES if re.search(rule, f)), None)
             if kind:

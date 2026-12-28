@@ -136,6 +136,79 @@ void directions() {
     NEAR(heading(bend, 1), 0.01 * 21.7, 0.1);
 }
 
+/// The measured heading of a road user, with small errors, dropouts and turns.
+void measuredHeadings() {
+    const auto facing = [](ObjClass cls, float heading, float sigma, float vx = 0, float vy = 0, float speed = 0) {
+        LiveState s = road(speed).add(cls, 15, -6, vx, vy).at(0);
+        s.tracks[0].heading = heading;
+        s.tracks[0].heading_sigma = sigma;
+        return s;
+    };
+    const auto shown = [](const LiveState& s, float seconds = 2) {
+        Player p;
+        p.run(s, seconds);
+        return static_cast<double>(p.only().heading);
+    };
+    // Standing across the road, and people who stand still: only the camera knows.
+    NEAR(shown(facing(CAR, 1.4f, 0.2f)), 1.4, 0.02);
+    NEAR(shown(facing(PERSON, -2.3f, 0.3f)), -2.3, 0.02);
+    // Not known: along the road, as before.
+    NEAR(shown(facing(CAR, 1.4f, 9)), 0, 0.02);
+    NEAR(shown(facing(CAR, NAN, 0.2f)), 0, 0.02);
+
+    // From -170 to 170 degrees the short way round, and without a jump.
+    Player p;
+    p.run(facing(PERSON, -2.97f, 0.2f), 1);
+    float last = p.only().heading, step = 0;
+    bool wrong_way = false;
+    p.run(facing(PERSON, 2.97f, 0.2f), 1.5f, [&] {
+        const float now = p.only().heading;
+        step = std::max(step, std::fabs(std::remainder(now - last, 6.2831853f)));
+        wrong_way = wrong_way || std::fabs(now) < 2.9f;
+        last = now;
+    });
+    CHECK(!wrong_way && step < 0.05f);
+    NEAR(last, 2.97, 0.02);
+
+    // Front and back mixed up in one look of five: the car does not turn round for that.
+    Player q;
+    q.run(facing(CAR, 0.1f, 0.2f), 1);
+    float worst = 0;
+    for (int look = 0; look < 15; ++look) q.run(facing(CAR, look % 5 == 4 ? 0.1f + 3.1416f : 0.1f, 0.2f), 0.1f, [&] { worst = std::max(worst, std::fabs(q.only().heading - 0.1f)); });
+    CHECK(worst < 0.05f);
+    // When it lasts, the picture changes over; no car spins on the spot.
+    bool between = false;
+    q.run(facing(CAR, 0.1f + 3.1416f - 6.2832f, 0.2f), 2, [&] {
+        for (const Actor& a : q.scene.actors()) between = between || (std::fabs(a.heading) > 0.3f && std::fabs(a.heading) < 2.8f);
+    });
+    CHECK(!between);
+    NEAR(q.only().heading, -3.04, 0.03);
+
+    // We turn on the spot of a junction while the other one stands: it keeps its direction on the road in every picture.
+    Player r;
+    LiveState turning = facing(CAR, 0.8f, 0.2f, 0, 0, 5);
+    turning.ego.yaw_rate = 0.5f;
+    float real = 0.8f, off = 0;
+    int n = 0;
+    r.run(turning, 0.1f);
+    for (int k = 0; k < 90; ++k) {
+        real -= 0.5f * kPicture;
+        if (++n % 6 == 0) turning.tracks[0].heading = real;
+        r.run(turning, kPicture);
+        if (k > 30) off = std::max(off, std::fabs(r.only().heading - real));
+    }
+    CHECK(off < 0.06f);
+
+    // Backwards out of a parking space: it faces where it faces, and its wheels turn backwards.
+    Player b;
+    b.run(facing(CAR, 0, 0.2f, -2, 0), 1.5f);
+    NEAR(b.only().heading, 0, 0.05);
+    CHECK(b.only().speed < -1);
+    const float before = b.only().travelled;
+    b.run(facing(CAR, 0, 0.2f, -2, 0), 0.5f);
+    CHECK(b.only().travelled < before);
+}
+
 void certainty() {
     Player p;
     LiveState s = road(20).add(CAR, 30, 0, 0, 0, false).at(0);
@@ -252,6 +325,37 @@ void jumpInTime() {
     NEAR(p.scene.speed, 5, 0.01);
 }
 
+/// A measured solid box gives the size and the place of the middle, together with the direction it was measured for.
+void measuredBodies() {
+    const auto boxed = [](float heading, float sigma, Track::Body body) {
+        LiveState s = road(0).add(CAR, 15, -6).at(0);
+        s.tracks[0].heading = heading;
+        s.tracks[0].heading_sigma = sigma;
+        s.tracks[0].body = body;
+        return s;
+    };
+    const auto shown = [](const LiveState& s) { Player p; p.run(s, 4); return p.only(); };
+    const Track::Body body{1.3f, 0.6f, 5.0f, 1.95f, 1.75f};
+    const Actor a = shown(boxed(1.2f, 0.2f, body));
+    NEAR(a.pos.x, 1.7 + 15 + 1.3, 0.03);
+    NEAR(a.pos.y, -5.4, 0.03);
+    NEAR(a.length, 5.0, 0.02);
+    NEAR(a.width, 1.95, 0.02);
+    NEAR(a.height, 1.75, 0.02);
+    // Direction not known: the size still counts, the place follows from the nearest point.
+    const Actor b = shown(boxed(0, kInf, body));
+    NEAR(b.length, 5.0, 0.02);
+    NEAR(b.pos.x, 1.7 + 15 + 2.5, 0.05);
+    NEAR(b.pos.y, -6, 0.05);
+    // No box, or nonsense in it: as if there were none.
+    const Actor none = shown(boxed(1.2f, 0.2f, {}));
+    for (const Track::Body& bad : {Track::Body{1.3f, 0.6f, NAN, 1.9f, 1.7f}, Track::Body{90, 0.6f, 5, 1.9f, 1.7f}, Track::Body{1.3f, -40, 5, 1.9f, 1.7f}, Track::Body{NAN, 0, 5, 1.9f, 1.7f}}) {
+        const Actor c = shown(boxed(1.2f, 0.2f, bad));
+        NEAR(length2(c.pos - none.pos), 0, 0.01);
+        NEAR(c.length, none.length, 0.01);
+    }
+}
+
 /// The clock of a replay stands still or runs faster than the display: everybody stays where he was recorded.
 void replayPace() {
     for (const float pace : {0.0f, 1.0f, 2.0f, 4.0f, 8.0f}) {
@@ -312,7 +416,8 @@ void brokenInput() {
         for (LaneLine* l : {&s.lanes.left, &s.lanes.right, &s.lanes.left2, &s.lanes.right2})
             for (float* v : {&l->c0, &l->c1, &l->c2, &l->c3, &l->x_begin, &l->x_end, &l->confidence}) spoil(*v);
         for (Track& o : s.tracks) {
-            for (float* v : {&o.x, &o.y, &o.vx, &o.vy, &o.ax, &o.width, &o.height, &o.length, &o.ttc}) spoil(*v);
+            for (float* v : {&o.x, &o.y, &o.vx, &o.vy, &o.ax, &o.width, &o.height, &o.length, &o.ttc, &o.heading, &o.heading_sigma, &o.body.ahead, &o.body.right,
+                             &o.body.length, &o.body.width, &o.body.height}) spoil(*v);
             if (random() % 9 == 0) o.id = random() % 4;
             if (random() % 9 == 0) o.cls = static_cast<ObjClass>(random() % 9);
         }
@@ -337,6 +442,8 @@ int main() {
     newNumbers();
     changedClass();
     directions();
+    measuredHeadings();
+    measuredBodies();
     certainty();
     lamps();
     alertsAndPath();

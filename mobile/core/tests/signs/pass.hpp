@@ -15,6 +15,7 @@ struct Board {
     int    kmh = 50;                 ///< 5..130, -1 = end, 0 = something else
     miles::Plate plate = miles::PLATE_NONE;
     float  speed = 0;                ///< Of a sticker on a lorry [m/s]
+    bool   town = false;             ///< Yellow board, `size` is its height: 50 = town begins, -1 = ends, 0 = something else
 };
 
 inline miles::Reading readingOf(int kmh, miles::Plate plate, float sure = 0.97f) {
@@ -25,6 +26,14 @@ inline miles::Reading readingOf(int kmh, miles::Plate plate, float sure = 0.97f)
     r.sign[c] = sure;
     r.plate.fill((1 - sure) / static_cast<float>(miles::PLATE_COUNT - 1));
     r.plate[plate] = sure;
+    return r;
+}
+
+inline miles::Reading townReading(int kmh, float sure = 0.97f) {
+    miles::Reading r;
+    for (size_t c : {miles::kTownClass, miles::kTownEndClass, miles::kOtherClass}) r.sign[c] = (1 - sure) / 2;
+    r.sign[kmh > 0 ? miles::kTownClass : kmh < 0 ? miles::kTownEndClass : miles::kOtherClass] = sure;
+    r.plate[miles::PLATE_NONE] = 1;
     return r;
 }
 
@@ -57,7 +66,8 @@ struct Drive {
                 const float d = cam.fx * b.size / x;
                 if (d < first_size || u < d / 2 || u > static_cast<float>(cam.width) - d / 2 || v < d / 2) continue;
                 discs.push_back({u + noise * error(rng), v + noise * error(rng), d + noise * error(rng), 0.9f});
-                readings.push_back(readingOf(b.kmh, b.plate));
+                if (b.town) discs.back().w = 1.5f * d;
+                readings.push_back(b.town ? townReading(b.kmh) : readingOf(b.kmh, b.plate));
             }
             each(car, discs, readings);
             const float middle = car.heading + yaw_rate * dt / 2;

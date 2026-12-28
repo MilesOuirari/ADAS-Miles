@@ -27,7 +27,7 @@ import kotlin.math.abs
 /**
  * The real C++ engine behind its Kotlin classes, on the desktop:
  *
- *     cmake -S mobile/core -B jni -DMILES_ORT_DIR=<...> -DMILES_JNI=ON -DMILES_TESTS=OFF && cmake --build jni
+ *     cmake -S mobile/core -B jni -DMILES_LITERT_DIR=<...> -DMILES_JNI=ON -DMILES_TESTS=OFF && cmake --build jni
  *     ./gradlew :native:testDebugUnitTest -Pmiles.desktop=<absolute path of jni>
  *
  * With MILES_DRIVES=<folder with recorded drives> and ffmpeg also a real drive with camera pictures.
@@ -64,10 +64,12 @@ class EngineTest {
         assertTrue("a warning", all.any { it.alert.level >= AlertLevel.CAUTION })
         for (r in all) for (u in r.roadUsers) assertTrue("$u", u.ahead in -300f..300f && u.right in -60f..60f)
         for (r in all) r.leadDistance?.let { assertTrue("$it m", it in 0f..300f) }
+        assertTrue("which way they face", all.sumOf { r -> r.roadUsers.count { it.heading != null } } > 1000)
+        assertTrue("without a picture there is nothing to draw over it", all.all { r -> r.lights.isEmpty() && r.roadUsers.all { it.solid == null } })
     }
 
     @Test fun `speed and place come from GPS and motion sensors`() = Engine().use { e ->
-        e.start("", "", 2)
+        e.start(DriveNets(), 2)
         e.configure(CarProfile(name = "Test"), Settings())
         e.cruise(1000.0, 1020.0, 25f)
         val r = e.reading(1020.0)!!
@@ -81,7 +83,7 @@ class EngineTest {
     /** elapsedRealtime of a phone that was switched on 200 days ago. */
     @Test fun `works on a phone that has been on for months`() = Engine().use { e ->
         val t = 200 * 86_400.0
-        e.start("", "", 2)
+        e.start(DriveNets(), 2)
         e.configure(CarProfile(name = "Test"), Settings())
         e.cruise(t, t + 20, 25f)
         assertEquals(25f, e.reading(t + 20)!!.speed!!, 0.5f)
@@ -96,17 +98,41 @@ class EngineTest {
     }
 
     @Test fun `a missing model is an answer, not a crash`() = Engine().use { e ->
-        assertFalse(e.start("/nowhere/detector.onnx", "", 2))
+        assertFalse(e.start(DriveNets("/nowhere/detector.tflite", scene = "/nowhere/scene.tflite"), 2))
         assertNull("nothing measured yet", e.reading(1.0))
         // Speed and trip work all the same.
         e.cruise(1.0, 10.0, 15f)
         assertEquals(15f, e.reading(10.0)!!.speed!!, 0.5f)
     }
 
+    @Test fun `chips are tried, chosen and named`() {
+        val state = folder.newFolder("chips").path
+        val model = File("../../core/tests/base/small.tflite").path
+        Networks.setHost("/nowhere", state, "test")
+        assertTrue(Networks.needsTrial(model))
+        assertTrue(Networks.results(model).isEmpty())
+        val all = Networks.trial(model, 1, 0.05f, true)
+        assertFalse(Networks.needsTrial(model))
+        val kept = Networks.results(model)                // times are rounded in the file
+        assertEquals(all.map { listOf(it.net, it.way, it.chosen, it.problem) }, kept.map { listOf(it.net, it.way, it.chosen, it.problem) })
+        assertEquals("a desktop has nothing else", listOf(true), all.filter { it.chosen }.map { it.way.startsWith("CPU") && it.ms > 0 && it.problem.isEmpty() })
+        assertTrue("$all", all.filter { "CPU" !in it.way }.all { it.problem.isNotEmpty() })
+        val together = Networks.together(listOf(Networks.Load(model, 50f), Networks.Load("/nowhere/x.tflite", 5f, onCpu = true)), 1, 0.5f)
+        assertEquals(listOf("small.tflite"), together.map { it.net })
+        assertEquals(50f, together.single().perSecond, 15f)
+        Networks.forget(model)
+        assertTrue(Networks.needsTrial(model))
+        Networks.stopTrial(true)
+        Networks.trial(model, 1, 0.05f, true)
+        assertTrue("stopped before anything was found out", Networks.needsTrial(model))
+        Networks.stopTrial(false)
+        assertTrue("nothing is open", Networks.atWork().isEmpty())
+    }
+
     @Test fun `a trip is recorded, opened again and shared without places`() {
         val file = File(folder.root, "Fahrt ä.miles").path
         Engine().use { e ->
-            e.start("", "", 2)
+            e.start(DriveNets(), 2)
             e.configure(CarProfile(name = "Test"), Settings())
             assertTrue(e.startTrip(file, "{\"car\":\"Käfer 🚗\"}"))
             e.cruise(50.0, 80.0, 20f) { t -> e.reading(t) }
@@ -155,13 +181,13 @@ class EngineTest {
         val truth = table("truth_speed.csv")
         val width = 1164
         val height = 874
-        val models = File("../../models/bundled")
+        fun net(name: String) = File("../../models/bundled/$name.tflite").path
         val file = File(folder.root, "drive.miles").path
         val seen = mutableListOf<Reading>()
         val video = ProcessBuilder("ffmpeg", "-nostdin", "-v", "error", "-f", "hevc", "-i", File(drive, "video.hevc").path, "-f", "rawvideo", "-pix_fmt", "yuv420p", "-")
             .redirectError(File("/dev/null")).start()
         Engine().use { e ->
-            assertTrue(e.start(File(models, "yolox_nano.onnx").path, "", 2))
+            assertTrue(e.start(DriveNets(net("users"), facing = net("facing"), scene = net("scene"), closerLooks = 2), 2))
             e.configure(CarProfile(name = "Test"), Settings())
             assertTrue(e.startTrip(file, ""))
             val y = ByteBuffer.allocateDirect(width * height)
@@ -191,6 +217,8 @@ class EngineTest {
         assertTrue("calibrated by ${seen.last().calibration}", seen.last().calibrated)
         assertTrue("vehicles", late.count { it.roadUsers.isNotEmpty() } > late.size * 0.8)
         assertTrue("boxes within the picture", late.all { r -> r.roadUsers.all { it.left in 0f..1f && it.bottom in 0f..1f && it.left < it.rightEdge && it.top < it.bottom } })
+        assertTrue("solid boxes", late.sumOf { r -> r.roadUsers.count { it.solid != null } } > late.sumOf { it.roadUsers.size } / 3)
+        assertTrue("edges of the road", late.count { it.leftEdge.size > 3 || it.rightEdge.size > 3 } > late.size / 3)
         assertTrue("no emergency on a quiet drive", seen.none { it.alert.level == AlertLevel.CRITICAL })
         println("${drive.name}: ${late.count { it.leadReliable }} of ${late.size} with a distance, ${File(file).length()} bytes, last ${seen.last()}")
         RecordedTrip.open(file)!!.use { trip ->

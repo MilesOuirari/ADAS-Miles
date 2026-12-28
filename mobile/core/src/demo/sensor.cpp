@@ -126,6 +126,8 @@ void Sensor::measure(const World& w, float turning, float slip, float dt) {
         t.vx     = o.speed * std::cos(road) - o.lateral_speed * std::sin(road) - speed + turning * right;
         t.vy     = o.speed * std::sin(road) + o.lateral_speed * std::cos(road) - turning * (ahead + 0.5f * adas::kEgoLength);
         t.ax     = o.accel - ego.accel;
+        t.heading = facing;
+        t.body   = {0.5f * (o.length * along + o.width * across), 0.5f * o.length * std::sin(facing) * along, o.length, o.width, o.height};
         t.in_path = std::fabs(o.d - ego.lane_x) < 0.5f * (o.width * std::fabs(std::cos(o.yaw)) + o.length * std::fabs(std::sin(o.yaw))) + 0.5f * adas::kEgoWidth;
 
         const float half = 0.5f * (o.width * along + o.length * across);
@@ -173,6 +175,9 @@ void Sensor::measure(const World& w, float turning, float slip, float dt) {
         t.score = 0.92f - 0.004f * mine.distance;
         t.id  = s->track.id;
         t.age = s->track.age + (t.id ? dt : 0.0f);
+        // Which way somebody faces shows from near, and after a few pictures.
+        const float clear = t.cls == ObjClass::PERSON ? 30.0f : 60.0f;
+        t.heading_sigma = s->visible > kFindAfter + 0.4f && mine.distance < clear ? (t.cls == ObjClass::PERSON ? 0.4f : 0.12f) : kInf;
         s->track = t;
         s->in_sight = true;
         s->along = std::fabs(o.yaw) < 0.8f;

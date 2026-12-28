@@ -31,8 +31,19 @@ sealed class Source(private var handle: Long) : Closeable {
     }
 }
 
+/** Files of the neural networks of a drive, empty = without it. */
+data class DriveNets(
+    /** Road users and traffic lights, and the signs. */
+    val users: String = "", val signs: String = "",
+    /** Which way a road user faces, and the street around. */
+    val facing: String = "", val scene: String = "",
+    /** Road users per picture that the facing network looks at. */
+    val closerLooks: Int = 8,
+)
+
 class Engine : Source(Native.engineCreate()) {
-    fun start(detector: String, signs: String, threads: Int) = use(false) { Native.engineStart(it, detector, signs, threads) }
+    /** False if the network for road users or signs could not be loaded. Whatever does not need them works all the same. */
+    fun start(nets: DriveNets, threads: Int) = use(false) { Native.engineStart(it, nets.users, nets.signs, nets.facing, nets.scene, nets.closerLooks, threads) }
 
     fun configure(car: CarProfile, s: Settings) = use(Unit) {
         fun on(b: Boolean) = if (b) 1f else 0f
@@ -41,9 +52,11 @@ class Engine : Source(Native.engineCreate()) {
             floatArrayOf(s.sensitivity, s.speedMarginKmh / 3.6f, on(s.warnClosingIn), on(s.warnTooClose), on(s.warnPerson),
                 on(s.warnSpeeding), on(s.warnLaneDrift), on(s.warnLeadMoved)),
         )
+        Native.engineSurroundings(it, s.surroundings)
     }
 
-    fun tier(tier: Int) = use(Unit) { Native.engineTier(it, tier) }
+    /** 0..2 each. `street`: for the network that sees the street around; it never works more than the others. */
+    fun tier(tier: Int, street: Int = tier) = use(Unit) { Native.engineTier(it, tier, street) }
 
     /** Axes fixed to the upright camera picture: x forward, y right, z down. SI units. */
     fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float) =
@@ -91,7 +104,7 @@ class RecordedTrip private constructor(handle: Long) : Source(handle) {
 
 /** What the 3D view shows; may be changed from any thread. */
 data class ViewLook(
-    val angle: Int = 0, val night: Boolean = true, val paint: Int = 0, val detail: Int = 1,
+    val angle: Int = 0, val night: Boolean = true, val paint: Int = 0, val detail: Int = 1, val surroundings: Boolean = true,
     val coverLeft: Float = 0f, val coverTop: Float = 0f, val coverRight: Float = 0f, val coverBottom: Float = 0f,
 )
 
@@ -102,7 +115,7 @@ class SceneView(assets: AssetManager) {
     fun contextLost() { if (handle != 0L) Native.viewContextLost(handle) }
     fun draw(source: Source?, seconds: Double, look: ViewLook, width: Int, height: Int, dt: Float) {
         if (handle == 0L) return
-        fun d(s: Long) = Native.viewDraw(handle, s, seconds, look.angle, look.night, look.paint, look.detail,
+        fun d(s: Long) = Native.viewDraw(handle, s, seconds, look.angle, look.night, look.paint, look.detail, look.surroundings,
             look.coverLeft, look.coverTop, look.coverRight, look.coverBottom, width, height, dt)
         if (source == null) d(0) else source.use(Unit) { d(it) }
     }

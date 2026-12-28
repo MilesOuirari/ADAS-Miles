@@ -1,6 +1,6 @@
 #!/bin/bash
 # Replays all drives of a folder and compares them with the radar.
-# usage: run_drives.sh <drive_test> <drives folder> <results folder> <detector.onnx> [signs.onnx] [extra drive_test options]
+# usage: run_drives.sh <drive_test> <drives folder> <results folder> <detector.tflite> [signs.tflite] [extra drive_test options]
 # JOBS=2 drives at a time, SECONDS_EACH= limits the length, PATTERN='*' chooses drives.
 set -u
 tool=$1; drives=$2; out=$3; det=$4; signs=${5:-}; shift; shift; shift; shift; [ $# -gt 0 ] && shift

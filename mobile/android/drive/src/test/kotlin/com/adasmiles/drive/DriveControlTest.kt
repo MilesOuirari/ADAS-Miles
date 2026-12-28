@@ -66,6 +66,7 @@ class DriveControlTest {
     private val files = TripFiles(File(app.noBackupFilesDir, "trips"), "miles") { free }
     private val settings = MutableStateFlow(Settings())
     private var found = ModelPaths(listOf("small", "large"), "signs")
+    private var measured: (String) -> Float? = { null }
     private var models: () -> ModelPaths = { found }
     private var slowAddress: CompletableDeferred<Unit>? = null
     private val engines = mutableListOf<FakeEngine>()
@@ -92,7 +93,7 @@ class DriveControlTest {
             app, engine = { FakeEngine(steps).apply(prepare).also { engines += it } }, demo = { FakeDemo().also { demos += it } },
             camera = { _, turn, onFrame -> FakeCamera(turn, onFrame).also { cameras += it } },
             speaker = { FakeSpeaker().also { speakers += it } }, encoder = { _, _ -> error("no video chip") },
-            models = { models() }, nanos = steps.nanos, millis = steps.millis, pause = steps.pause,
+            models = { models() }, measured = { measured(it) }, nanos = steps.nanos, millis = steps.millis, pause = steps.pause,
         )
         val stores = DriveStores(trips, files, Incidents(app, db.incidents(), TripFiles(File(app.noBackupFilesDir, "incidents"), "mp4")),
             PhoneMemory(preferences(app, "phone${System.nanoTime()}", scope)), settings, Notifications(app))
@@ -386,6 +387,41 @@ class DriveControlTest {
         move(20f, 2)
         assertFalse(Problem.MODEL_FAILED in state.problems)
         assertEquals(listOf("start:large", "start:small"), engine.calls.filter { it.startsWith("start:") })
+    }
+
+    @Test fun `the networks for the street go along with the one for road users`() {
+        val all = listOf("yolox_nano", "users", "users_large", "scene", "scene_large", "facing").map { "/m/$it.tflite" }
+        found = ModelPaths(all.take(3), "signs", all)
+        var look: Float? = 1f
+        var large = 5f
+        measured = { if ("facing" in it) look else if ("users_large" in it) large else 3f }
+        fun nets() = engine.nets.let { n -> listOf(n.users, n.facing, n.scene).map { File(it).name.substringBefore('.') } + n.closerLooks }
+        drive()
+        assertEquals("a quick phone", listOf("users_large", "facing", "scene_large", 8), nets())
+        control.stop(); ended()
+        large = 13f
+        look = 6f
+        drive()
+        assertEquals("others may work with large pictures only together", listOf("users", "facing", "scene", 2), nets())
+        move(20f, 70)
+        assertEquals(2 to 2, engine.tier to engine.street)
+        control.stop(); ended()
+        prepare = { loads = { "nano" in it } }
+        drive()
+        assertEquals("the smallest is left", listOf("yolox_nano", "facing", "scene", 2), nets())
+        assertFalse(Problem.MODEL_FAILED in state.problems)
+    }
+
+    @Test fun `low power use is a wish and no reason for a smaller network`() {
+        found = ModelPaths(listOf("/m/yolox_nano.tflite", "/m/users.tflite"), "signs")
+        measured = { if ("nano" in it) 20f else 30f }
+        settings.value = Settings(powerSaving = true)
+        for (drive in 1..2) {
+            drive()
+            move(20f, 70)
+            assertEquals("drive $drive", 0 to "/m/users.tflite", engine.tier to engine.nets.users)
+            control.stop(); ended()
+        }
     }
 
     @Test fun `a broken sign model does not cost the detector`() {

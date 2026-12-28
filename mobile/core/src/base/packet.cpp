@@ -8,7 +8,7 @@ namespace {
 double known(double v) { return std::isfinite(v) ? v : std::numeric_limits<double>::quiet_NaN(); }
 } // namespace
 
-void pack(const LiveState& s, int picture_width, int picture_height, double* out) {
+void pack(const LiveState& s, const Overlay& over, int picture_width, int picture_height, double* out) {
     const double none = std::numeric_limits<double>::quiet_NaN();
     std::fill(out, out + kPacketSize, 0.0);
     out[PK_VERSION] = kPacketVersion;
@@ -74,6 +74,32 @@ void pack(const LiveState& s, int picture_width, int picture_height, double* out
         f[TF_Y0] = o.box.y0 / h;
         f[TF_X1] = o.box.x1 / w;
         f[TF_Y1] = o.box.y1 / h;
+        f[TF_HEADING] = std::isfinite(o.heading_sigma) ? known(o.heading) : none;
+        const Overlay::Body body = static_cast<size_t>(i) < over.bodies.size() ? over.bodies[static_cast<size_t>(i)] : Overlay::Body();
+        f[TF_SURE] = body.sure;
+        const auto put = [&](int field, const Overlay::Spot& p) { f[field] = body.solid ? known(p.u) : none; f[field + 1] = body.solid ? known(p.v) : none; };
+        for (int k = 0; k < 8; ++k) put(TF_CORNERS + 2 * k, body.corners[k]);
+        for (int k = 0; k < 2; ++k) put(TF_ARROW + 2 * k, body.arrow[k]);
+    }
+    const int lights = std::min<int>(kPacketLights, static_cast<int>(over.lights.size()));
+    out[PK_LIGHT_COUNT] = lights;
+    for (int i = 0; i < lights; ++i) {
+        const Overlay::Light& l = over.lights[static_cast<size_t>(i)];
+        double* f = out + kPacketLightsAt + i * LF_SIZE;
+        f[LF_X0] = known(l.box.x0); f[LF_Y0] = known(l.box.y0); f[LF_X1] = known(l.box.x1); f[LF_Y1] = known(l.box.y1);
+        f[LF_COLOUR] = static_cast<double>(l.colour);
+        f[LF_OURS] = l.ours;
+        f[LF_SURE] = l.sure;
+    }
+    for (int side = 0; side < 2; ++side) {
+        const std::vector<Overlay::Edge>& e = side ? over.right : over.left;
+        const int points = std::min<int>(kPacketEdge, static_cast<int>(e.size()));
+        out[side ? PK_RIGHT_COUNT : PK_LEFT_COUNT] = points;
+        for (int i = 0; i < points; ++i) {
+            const Overlay::Edge& p = e[static_cast<size_t>(i)];
+            double* f = out + kPacketEdgesAt + (side * kPacketEdge + i) * EF_SIZE;
+            f[EF_U] = known(p.at.u); f[EF_V] = known(p.at.v); f[EF_SURE] = known(p.sure); f[EF_OPEN] = p.open;
+        }
     }
 }
 

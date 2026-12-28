@@ -20,6 +20,7 @@ dependencies {
     api(project(":contracts"))
     // Sources of the 3D view (live, demo, recorded) are part of the interface to the app.
     api(project(":native"))
+    implementation(project(":pack"))
     implementation(project(":trip"))
     implementation(libs.androidx.core)
     implementation(libs.coroutines.android)

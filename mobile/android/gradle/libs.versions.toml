@@ -14,7 +14,8 @@ datastore = "1.3.0"
 exifinterface = "1.4.2"
 composeBom = "2026.12.00"
 billing = "9.2.1"
-onnxruntime = "1.32.0"
+litert = "2.5.0"
+qnn = "2.53.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
 roborazzi = "1.84.0"
@@ -41,7 +42,11 @@ room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 datastore = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 exifinterface = { module = "androidx.exifinterface:exifinterface", version.ref = "exifinterface" }
 billing = { module = "com.android.billingclient:billing-ktx", version.ref = "billing" }
-onnxruntime = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
+litert-runtime = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
+litert-gpu = { module = "com.google.ai.edge.litert:litert-gpu", version.ref = "litert" }
+litert-mediatek = { module = "com.google.ai.edge.litert:litert-npu-runtime-mediatek", version.ref = "litert" }
+litert-qualcomm = { module = "com.google.ai.edge.litert:litert-npu-runtime-qualcomm", version.ref = "litert" }
+qnn = { module = "com.qualcomm.qti:qnn-runtime", version.ref = "qnn" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-tooling = { module = "androidx.compose.ui:ui-tooling" }

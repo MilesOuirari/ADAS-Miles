@@ -10,6 +10,7 @@
 #include "miles/motion.hpp"
 #include "miles/road.hpp"
 #include "miles/signs.hpp"
+#include "miles/surroundings.hpp"
 #include "miles/tracker.hpp"
 #include <atomic>
 #include <chrono>
@@ -21,20 +22,27 @@ namespace fake {
 // Answers. Atomic, because tests change them while the vision thread runs.
 inline std::atomic<int>   detector_ms{0};           ///< How long one look takes
 inline std::atomic<float> gap{40}, closing{0};      ///< The one car ahead at the time of the picture
-inline std::atomic<bool>  car{true}, reliable{true};
+inline std::atomic<bool>  car{true}, reliable{true}, sees{true};
 inline std::atomic<bool>  learning{false};           ///< The calibration never finishes
 inline std::atomic<int>   limit{0};
 inline std::atomic<float> drift{0};                  ///< How far the car is right of its usual place in the lane [m]
 inline std::atomic<int>   sight{0};
+inline std::atomic<int>   scene_ms{0};               ///< How long one look at the street takes
+inline std::atomic<bool>  scene_works{true}, knows_lights{false};
 
 // Questions.
 inline std::atomic<int>   looks{0}, crops{0}, sign_looks{0}, lane_looks{0}, resets{0}, restored{0};
 inline std::atomic<int>   picture_width{0};
 inline std::atomic<float> own_width{0};
 inline std::atomic<float> tracker_line{0};           ///< Left lane border the tracker was given
+inline std::atomic<int>   scene_looks{0}, map_updates{0}, map_looks{0}, map_lights{0}, map_resets{0}, map_disorder{0};
+inline std::atomic<float> map_line{0}, map_y{0};     ///< Left lane border and first road user the map was given
+inline std::atomic<int>   closer{-1};                ///< Closer looks per picture that were asked for
 
 inline void clear() {
-    detector_ms = 0; gap = 40; closing = 0; car = true; reliable = true; learning = false; limit = 0; sight = 0; drift = 0;
+    detector_ms = 0; gap = 40; closing = 0; car = true; reliable = true; sees = true; learning = false; limit = 0; sight = 0; drift = 0;
+    scene_ms = 0; scene_works = true; knows_lights = false;
+    scene_looks = map_updates = map_looks = map_lights = map_resets = map_disorder = 0; closer = -1;
     looks = crops = sign_looks = lane_looks = resets = restored = 0;
 }
 
@@ -42,11 +50,15 @@ inline void clear() {
 
 namespace miles {
 
-struct Detector::Impl { bool loaded = false; };
+struct Detector::Impl { bool loaded = false; std::vector<SeenLight> lights; };
 Detector::Detector() : impl_(std::make_unique<Impl>()) {}
 Detector::~Detector() = default;
 bool Detector::load(const std::string& path, int) { return impl_->loaded = path == "good"; }
+bool Detector::loadFacing(const std::string& path, int, int most) { fake::closer = path == "good" ? most : 0; return path == "good"; }
 bool Detector::loaded() const { return impl_->loaded; }
+bool Detector::sees() const { return impl_->loaded && fake::sees; }
+bool Detector::knowsLights() const { return impl_->loaded && fake::knows_lights; }
+const std::vector<SeenLight>& Detector::lights() const { return impl_->lights; }
 Box Detector::roadCrop(const Intrinsics& cam, const CameraPose&, float) {
     return {0.25f * static_cast<float>(cam.width), 0, 0.75f * static_cast<float>(cam.width), 0.5f * static_cast<float>(cam.height)};
 }
@@ -55,7 +67,8 @@ std::vector<Detection> Detector::run(const Image& image, const Box& crop) {
     fake::crops += crop.width() > 0;
     fake::picture_width = image.width();
     std::this_thread::sleep_for(std::chrono::milliseconds(fake::detector_ms.load()));
-    if (!fake::car) return {};
+    impl_->lights.assign(fake::knows_lights ? 1 : 0, SeenLight());
+    if (!fake::car || !fake::sees) return {};
     Detection d;
     d.score = 0.9f;
     d.box = {100, 200, 140, 230};
@@ -136,6 +149,62 @@ SightCheck::~SightCheck() = default;
 void SightCheck::reset() {}
 void SightCheck::setPose(const CameraPose&) {}
 Visibility SightCheck::update(const Image&, const EgoMotion&) { return {static_cast<Sight>(fake::sight.load()), SightReason::NONE}; }
+
+struct SceneReader::Impl { bool loaded = false; };
+SceneReader::SceneReader() : impl_(std::make_unique<Impl>()) {}
+SceneReader::~SceneReader() = default;
+bool SceneReader::load(const std::string& path, int) { return impl_->loaded = path == "scene"; }
+bool SceneReader::loaded() const { return impl_->loaded; }
+bool SceneReader::run(const Image& image, SceneLook& out) {
+    ++fake::scene_looks;
+    std::this_thread::sleep_for(std::chrono::milliseconds(fake::scene_ms.load()));
+    out = {};
+    if (!fake::scene_works || image.width() < 1) return false;
+    out.columns = out.rows = 1;
+    out.surface.assign(1, 0);
+    out.score.assign(1, 255);
+    return true;
+}
+
+/// One lamp 30 m ahead of the place where the map was begun, and the ground under it.
+struct SurroundingsMap::Impl { Time begin = 0, t = -1e18; bool any = false; std::shared_ptr<const Surroundings> state; };
+SurroundingsMap::SurroundingsMap() : impl_(std::make_unique<Impl>()) {}
+SurroundingsMap::~SurroundingsMap() = default;
+void SurroundingsMap::reset() { *impl_ = Impl(); ++fake::map_resets; }
+std::shared_ptr<const Surroundings> SurroundingsMap::current() const { return impl_->state; }
+void SurroundingsMap::update(Time t, const Intrinsics&, const CameraPose&, const EgoMotion& ego, const LaneState& lanes,
+                             const std::vector<Track>& tracks, const SceneLook& look) {
+    if (t <= impl_->t) ++fake::map_disorder;
+    if (!impl_->any) impl_->begin = t;
+    impl_->any = true;
+    impl_->t = t;
+    ++fake::map_updates;
+    fake::map_looks += look.columns > 0;
+    fake::map_lights += static_cast<int>(look.lights.size());
+    fake::map_line = lanes.left.c0;
+    fake::map_y = tracks.empty() ? 0 : tracks[0].y;
+    auto s = std::make_shared<Surroundings>();
+    s->t = t;
+    s->axes = 1;
+    s->u = static_cast<double>(ego.speed) * (t - impl_->begin);
+    Thing lamp;
+    lamp.id = 1;
+    lamp.kind = ThingKind::STREET_LAMP;
+    lamp.x = 30 - ego.speed * static_cast<float>(t - impl_->begin);
+    lamp.y = 5;
+    s->things.push_back(lamp);
+    auto g = std::make_shared<GroundMap>();
+    g->columns = g->rows = 1;
+    g->surface.assign(1, 0);
+    g->sure.assign(1, 255);
+    s->ground = std::move(g);
+    impl_->state = std::move(s);
+}
+
+void advance(Surroundings& s, float speed, float, float dt) {
+    for (Thing& o : s.things) o.x -= speed * dt;
+    s.t += static_cast<double>(dt);
+}
 
 /// Speed straight from GPS; not safe for several threads, like the real one.
 struct MotionFilter::Impl { EgoMotion e; long samples = 0; };

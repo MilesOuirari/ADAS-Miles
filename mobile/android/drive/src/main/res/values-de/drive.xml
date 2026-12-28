@@ -141,4 +141,18 @@
     <string name="report_photos">Fotos</string>
     <string name="report_photo">Foto %1$d</string>
     <string name="report_notice">Erstellt am %1$s mit der App ADAS Miles. Alle Angaben stammen vom Fahrer. Sie sind kein Schuldanerkenntnis.</string>
+
+    <!-- Report about the chips of the phone. Times are milliseconds. -->
+    <string name="chips_app">App</string>
+    <string name="chips_phone">Handy</string>
+    <string name="chips_android">Android</string>
+    <string name="chips_chip">Chip</string>
+    <string name="chips_gpu">Grafik</string>
+    <string name="chips_heat">Hitze (0 bis 6)</string>
+    <string name="chips_saver">Energiesparen</string>
+    <string name="chips_worked">%1$s ms, erster %2$s, Start %3$s, Abweichung %4$s</string>
+    <string name="chips_chosen">&lt;- in Betrieb</string>
+    <string name="chips_refused">nicht benutzt: %1$s</string>
+    <string name="chips_together">Alle zugleich, wie auf der Fahrt</string>
+    <string name="chips_messages">Meldungen der Treiber</string>
 </resources>

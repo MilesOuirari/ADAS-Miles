@@ -5,6 +5,7 @@
 #include "miles/road.hpp"
 #include "miles/signs.hpp"
 #include "recorder.hpp"
+#include "scene_worker.hpp"
 #include "state_math.hpp"
 #include <algorithm>
 #include <atomic>
@@ -22,6 +23,9 @@ constexpr float kStale      = 1.0f;       ///< Older results of the camera are n
 constexpr float kReliableTo = 0.6f;       ///< Distances last measured longer ago are not reliable [s]
 constexpr float kLimitStale = 5.0f;       ///< A limit may have changed when the camera was off this long [s]
 constexpr double kSlow       = 0.12;       ///< Pictures further apart than this are hard to follow for the calibration [s]
+constexpr double kLookSlow   = 0.25;       ///< When results take this long the processor is busy: the street around waits longer [s]
+constexpr double kLookRarely = 1.0;        ///< Between two looks at the street then, and while the car stands [s]
+constexpr double kAroundStale = 2.5;       ///< The map of the street is not shown any more [s]
 constexpr double kSensorsLost = 3.0;      ///< Without any sensor for this long the own movement is unknown [s]
 constexpr size_t kMaxWaiting = 12000;     ///< Sensor samples while no picture comes: about a minute
 
@@ -30,8 +34,9 @@ struct Effort {
     double interval;                      ///< Least time between two analysed pictures [s]
     int    signs_every;                   ///< Signs in every n-th of them
     float  crop_from;                     ///< Own speed from which the road far ahead gets a second look, negative = never [m/s]
+    double scene;                         ///< Least time between two looks at the street around, negative = never [s]
 };
-constexpr Effort kEfforts[3] = {{0.19, 2, -1}, {0.045, 2, 8}, {0, 1, 0}};
+constexpr Effort kEfforts[3] = {{0.19, 2, -1, -1}, {0.045, 2, 8, 0.33}, {0, 1, 0, 0.2}};
 
 /// Clock of camera and sensors on Android; also runs while the phone sleeps.
 double clockNow() {
@@ -47,6 +52,8 @@ struct Seen {
     Time       t = 0;
     EgoMotion  ego;
     CameraPose pose;
+    Intrinsics cam;                       ///< Of the original picture
+    float      lens_to_bumper = 0, lens_offset = 0;
     LaneState  lanes;
     std::vector<Track> tracks;            ///< Boxes in pixels of the original picture
     uint32_t   lead_id = 0;
@@ -75,13 +82,14 @@ struct Engine::Impl {
     std::mutex   vision;
     Detector     detector;
     SignReader   signs;
-    std::string  detector_path, sign_path;
+    std::string  detector_path, sign_path, facing_path;
     bool         detector_ok = false, signs_ok = false;
     LaneFinder   finder;
     Calibrator   calibrator;
     SightCheck   sight;
     Tracker      tracker;
     float        lens_offset = 0;         ///< Right of the middle of the car [m]
+    float        lens_to_bumper = VehicleShape().lens_to_bumper;
     MotionFilter own;                     ///< Same input as `motion`; so the analysis never blocks the display
     Image        image;
     Intrinsics   cam;                     ///< Of the last picture
@@ -94,6 +102,7 @@ struct Engine::Impl {
     std::deque<Time> recent;              ///< Analysed pictures of the last two seconds
     float        latency = 0;
     std::function<void(const TrackerInput&)> watcher;
+    bool         looks_around = false, step_by_step = false;
 
     // Wishes that the vision thread fulfils before the next picture.
     std::mutex   wishes;
@@ -118,15 +127,19 @@ struct Engine::Impl {
 
     std::atomic<bool> started{false}, configured{false};
     std::atomic<int>  tier{1};
+    std::atomic<int>  street{2};          ///< The scene network works as in the lower one of both tiers
+    std::atomic<bool> surroundings{true};
     Recorder     recorder;
+    SceneWorker  scene;                   ///< The street around, on its own thread
 
-    void setCar(const VehicleShape& car) { tracker.setOwnCar(car); lens_offset = car.lens_offset; }
+    void setCar(const VehicleShape& car) { tracker.setOwnCar(car); lens_offset = car.lens_offset; lens_to_bumper = car.lens_to_bumper; }
     void fulfil();
     void forgetScene();
     void add(const Sample& s, Time t);
     bool learning(Time t);
     bool detectorRests(Time t);
     void analyse(const Picture& p, double entered, bool rests);
+    void lookAround(SceneWorker::Moment moment);
     void publish(std::shared_ptr<const Seen> s) { const std::lock_guard<std::mutex> lock(result); seen.swap(s); }
     std::shared_ptr<const Seen> latest() { const std::lock_guard<std::mutex> lock(result); return seen; }
     bool hasData();
@@ -158,6 +171,7 @@ void Engine::Impl::forgetScene() {
     finder.reset();
     tracker.reset();
     sight.reset();
+    scene.clear();
 }
 
 void Engine::picture(const Picture& p) {
@@ -221,6 +235,9 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     auto s = std::make_shared<Seen>();
     s->t = p.t;
     s->ego = ego;
+    s->cam = p.cam;
+    s->lens_to_bumper = lens_to_bumper;
+    s->lens_offset = lens_offset;
     sight.setPose(calibrator.pose());
     s->view = sight.update(image, ego);
     s->lanes = finder.update(image, calibrator.pose(), ego);
@@ -236,6 +253,11 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     if (!rests && watcher) watcher({p.t, image.cam, s->pose, ego, s->lanes, detections});
     if (!rests) tracker.update(p.t, image.cam, s->pose, ego, s->lanes, detections);
     s->tracks = tracker.tracks(p.t);
+    std::optional<SceneWorker::Moment> moment;
+    if (looks_around && surroundings && !rests && s->pose.valid) {
+        moment = SceneWorker::Moment{p.t, image.cam, s->pose, ego, s->lanes, s->tracks, detector.lights(), lens_offset};
+        for (Track& o : moment->tracks) o.y -= lens_offset;
+    }
     // Up to here the lines were as the lens sees them; road users already belong to the middle of the car.
     for (LaneLine* l : {&s->lanes.left, &s->lanes.right, &s->lanes.left2, &s->lanes.right2}) l->c0 += lens_offset;
     s->lead_id = tracker.leadId();
@@ -251,16 +273,26 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     while (recent.size() > 2 && recent.front() < p.t - 2) recent.pop_front();
     if (recent.size() > 1 && recent.back() > recent.front())
         s->perf.vision_fps = static_cast<float>(static_cast<double>(recent.size() - 1) / (recent.back() - recent.front()));
-    // Recorded drives have their own clock; then only the analysis counts.
+    // Recorded drives have their own clock; then only the analysis counts, and step by step not even that.
     const double end = clockNow(), delay = entered - p.t;
     const float  ms = static_cast<float>(1000 * (delay >= 0 && delay < 1 ? end - p.t : end - begin));
-    if (!rests) latency = latency <= 0 ? ms : latency + 0.2f * (ms - latency);
-    // Without the detector we are blind for road users, however clear the picture is. The same if
-    // the phone is so slow that no distance is reliable by the time it is known.
-    if (!detector_ok || latency > 1000 * kReliableTo) s->view = {Sight::BLIND, SightReason::NONE};
+    if (!rests && !step_by_step) latency = latency <= 0 ? ms : latency + 0.2f * (ms - latency);
+    // Without the detector we are blind for road users, however clear the picture is. The same if its network
+    // fails, or if the phone is so slow that no distance is reliable by the time it is known.
+    if (!detector_ok || !detector.sees() || latency > 1000 * kReliableTo) s->view = {Sight::BLIND, SightReason::NONE};
     s->perf.latency_ms = latency;
     s->perf.tier = tier;
     publish(std::move(s));
+    if (moment) lookAround(std::move(*moment));
+}
+
+/// The warnings for this picture are out. Now the street around may have it, as often as the phone can afford.
+void Engine::Impl::lookAround(SceneWorker::Moment moment) {
+    const double interval = kEfforts[std::min<int>(tier, street)].scene;
+    const bool   stands = speedKnown(moment.ego) && moment.ego.speed < 0.5f, busy = latency > 1000 * kLookSlow;
+    const bool   picture = interval >= 0 && scene.wantsPicture(moment.t, stands || busy ? std::max(interval, kLookRarely) : interval);
+    scene.add(std::move(moment), picture ? &image : nullptr);
+    if (step_by_step) scene.settle();
 }
 
 // ---- sensors
@@ -314,6 +346,9 @@ void Engine::Impl::compose(Time t, LiveState& out) {
     out.headway = kInf;
     out.alert = Alert();
     out.pose = s ? s->pose : CameraPose();
+    out.cam = s ? s->cam : Intrinsics();
+    if (s) { out.lens_to_bumper = s->lens_to_bumper; out.lens_offset = s->lens_offset; }
+    out.around.reset();
     out.perf = s ? s->perf : Performance();
     out.perf.tier = tier;
     out.perf.age = age;
@@ -327,6 +362,9 @@ void Engine::Impl::compose(Time t, LiveState& out) {
         return;
     }
     out.view = s->view;
+    // With its own time: whoever shows it moves it on.
+    if (surroundings) out.around = scene.current();
+    if (out.around && !(std::fabs(t - out.around->t) < kAroundStale)) out.around.reset();
     out.lanes = s->lanes;
     advance(out.lanes, speed, std::isfinite(out.ego.yaw_rate) ? out.ego.yaw_rate : 0, age);
     out.tracks = s->tracks;
@@ -389,6 +427,14 @@ bool Engine::start(const EngineConfig& config) {
         e.detector_path = config.detector_model;
         if (!e.detector_ok) logError("engine: no detector, road users stay unknown");
     }
+    if (config.facing_model != e.facing_path) {
+        if (!e.detector.loadFacing(config.facing_model, threads, config.closer_looks) && !config.facing_model.empty())
+            logError("engine: no closer look at road users");
+        e.facing_path = config.facing_model;
+    }
+    e.step_by_step = config.step_by_step;
+    e.looks_around = !config.scene_model.empty() || e.detector.knowsLights();
+    if (e.looks_around) e.scene.open(config.scene_model, config.scene_threads);
     if (!e.signs_ok || config.sign_model != e.sign_path) {
         e.signs_ok = !config.sign_model.empty() && e.signs.load(config.sign_model, threads);
         e.sign_path = config.sign_model;
@@ -437,7 +483,14 @@ void Engine::configure(const VehicleShape& car, const WarningSettings& warnings)
     impl_->warner.configure(warnings, car.width);
 }
 
-void Engine::setTier(int tier) { impl_->tier = std::clamp(tier, 0, 2); }
+void Engine::setTier(int tier, int street) {
+    impl_->tier = std::clamp(tier, 0, 2);
+    impl_->street = std::clamp(street, 0, 2);
+}
+
+void Engine::setSurroundings(bool on) {
+    if (impl_->surroundings.exchange(on) && !on) impl_->scene.clear();
+}
 
 CameraPose Engine::pose() const {
     {

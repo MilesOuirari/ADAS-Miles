@@ -6,7 +6,7 @@ at home, the rest with **somebody else watching the phone** while you drive.
 ## Install
 
 1. Copy the APK to the phone and open it. Android asks once whether this source may install apps.
-2. Needed: Android 8 or later, a 64-bit phone, about 200 MB of free space.
+2. Needed: Android 8 or later, a 64-bit phone, about 500 MB of free space.
 3. For error messages connect the phone to a computer: `adb logcat -s miles AndroidRuntime`.
 
 ## 1. At the desk, 10 minutes
@@ -14,18 +14,23 @@ at home, the rest with **somebody else watching the phone** while you drive.
 | Do | Expect |
 |---|---|
 | Open the app, go through the welcome pages, allow everything | No crash. The 3D car moves smoothly |
-| Start the **demo** | Road, cars and signs in 3D; a warning now and then, with sound |
+| Start the **demo** | Road and cars in 3D, the speed limit, houses, trees, junctions with traffic lights and people beside them; a warning now and then, with sound |
+| In the demo, wait for a junction with traffic lights. Once as it is, once with Settings → "Save power" | The view stays smooth, at the junction too. Note where it stutters, and the level under "Show measurements" (0, 1 or 2) |
+| Settings → "Surroundings" off, demo again | Only road, lanes, cars, people and signs |
 | Change the view, turn the phone upright and sideways | The picture stays correct, nothing is cut off |
 | Leave the app during the demo and come back | The demo has ended, no crash |
 | Settings → colours, units, language of the phone (German, English) | Everything readable |
-| Settings → "Show measurements", start a drive, view "camera" | Your room, the right way up, in both orientations. Note pictures/s, ms and level |
+| Settings → "Chips of this phone" → "Measure this phone": no drive, phone charged more than half. Runs about 15 minutes by itself; leave the page open | No crash. **Copy the text and send it to us**: it holds times and reasons, nothing personal. See [acceleration.md](acceleration.md) |
+| Start the app again after the measurement, play the demo | The 3D view stays smooth |
+| Settings → "Show measurements", start a drive, view "camera" | Your room, the right way up, in both orientations. Note pictures/s, ms and level. Below, every network with its chip: on a Galaxy S25 "NPU" is expected, "CPU" means that something was refused |
 
 ## 2. In the parked car, 10 minutes
 
 | Do | Expect |
 |---|---|
 | Put the phone into the holder, start a drive, open the camera view | Road in the middle, bonnet only at the lower edge |
-| Look at people and cars around you | Boxes on them, with sensible kinds |
+| Look at people and cars around you | Boxes on them. An arrow on the road shows where each one faces. Solid = sure, dashed and pale = not sure. Note solid arrows that point the wrong way |
+| Look at a traffic light | A frame around it and a point in its colour. Note wrong colours |
 | Enter a destination | Google Maps opens and guides; ours goes on in the small window |
 | Switch the screen off for a minute | The notification stays, the drive goes on |
 | Open the camera app, close it, come back | "Camera is off" appears, then disappears by itself. Meanwhile the notification says that there are no warnings |
@@ -47,11 +52,13 @@ at home, the rest with **somebody else watching the phone** while you drive.
 | Speed | Within 2 km/h of a navigation app. Speedometers show more on purpose |
 | Distance to a standing car | Stop behind one, estimate or measure, compare. Below 15 m it should be right within 2 m |
 | Speed limits | Note every sign: read, missed or wrong |
+| Streets, 3D view | Which junctions, side roads, lights, houses, trees and lamps appear, which are missing or stand in the wrong place? Do they stand still while you pass? |
+| Our own traffic light in the sun | It stands out from the others, and its colour can be read at a glance |
 | Warnings | Note every one: right, too late, or without a reason |
 
 ## 4. Longer drives
 
-* **Heat:** 30 minutes in the sun with the display on. Is the picture rate still above 10 per second? Does "Phone is too hot" appear?
+* **Heat:** 30 minutes in the sun with the display on. In heat the surroundings go first: note when they do and whether warnings and distances go on. Which chip do the networks show at the end, with how many ms? Is the picture rate still above 10 per second? Does "Phone is too hot" appear?
 * **Battery:** does the phone still charge in the holder?
 * **Night, rain, low sun:** does the app say that it sees less?
 * **Motorway and country road,** a traffic jam, a roundabout, a tunnel.

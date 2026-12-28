@@ -1,7 +1,10 @@
 #include "miles/trip.hpp"
+#include "trip_around.hpp"
 #include "trip_file.hpp"
 #include "trip_format.hpp"
+#include <algorithm>
 #include <cmath>
+#include <deque>
 
 namespace miles {
 namespace {
@@ -41,6 +44,15 @@ private:
     int     count_ = 0;
 };
 
+/// A traffic light shows another colour than in the shot before.
+bool lightChanged(const Surroundings& before, const Surroundings& now) {
+    for (const Thing& o : now.things) {
+        if (o.kind != ThingKind::TRAFFIC_LIGHT) continue;
+        for (const Thing& p : before.things) if (p.id == o.id && p.kind == o.kind && p.colour != o.colour) return true;
+    }
+    return false;
+}
+
 bool finite(const Vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
 } // namespace
@@ -55,6 +67,11 @@ struct TripWriter::Impl {
     uint32_t  serial = 0;
     TripBlock block;
     Average   imu{kImuStep}, pressure{kPressureStep};
+    std::vector<AroundShot> shots;               ///< Of the street around, not yet written
+    int64_t   last_shot = -1, last_ground = 0;
+    Bytes     around;                            ///< Ready to be written
+    struct Drive { int64_t ms; float speed, yaw_rate; };
+    std::deque<Drive> driven;                    ///< Own movement of the last seconds
 
     bool usable(Time t, int64_t& ms) const {
         if (!file.isOpen() || !started || !std::isfinite(t)) return false;
@@ -66,6 +83,8 @@ struct TripWriter::Impl {
     void flush() {
         Bytes out;
         appendBlock(out, block);
+        out.insert(out.end(), around.begin(), around.end());
+        around.clear();
         // Later chunks may succeed again, for example when old trips were deleted.
         if (!out.empty() && !file.append(out)) failed = true;
         block.clear();
@@ -73,6 +92,40 @@ struct TripWriter::Impl {
     /// Writes the chunk when it is old enough, whatever kind of data arrives.
     void tick(int64_t ms) {
         if (!block.states.empty() && ms - toMs(block.states.front().t) >= kChunkSpan) flush();
+    }
+    /// `next` is the first shot of the following chunk, if that has the same axes.
+    void storeShots(const AroundShot* next = nullptr) {
+        if (shots.empty()) return;
+        if (next) { shots.push_back(*next); shots.back().only_place = true; }
+        const Bytes content = encodeAround(shots);
+        if (content.size() <= kChunkMaxSize)
+            appendChunk(around, CHUNK_AROUND, static_cast<uint32_t>(shots.front().ms), static_cast<uint32_t>(shots.back().ms), content);
+        shots.clear();
+    }
+    /// The street around has its own time, a little before that of the state, and its own rhythm.
+    void addAround(const LiveState& s, int64_t ms) {
+        driven.push_back({ms, std::isfinite(s.ego.speed) ? s.ego.speed : 0, std::isfinite(s.ego.yaw_rate) ? s.ego.yaw_rate : 0});
+        while (driven.size() > 2 && driven.front().ms < ms - 3000) driven.pop_front();
+        const Surroundings* a = s.around.get();
+        AroundShot shot;
+        if (!a || a->axes == 0 || !usable(a->t, shot.ms) || shot.ms <= last_shot) return;
+        const bool other = !shots.empty() && shots.back().around->axes != a->axes;
+        if (last_shot >= 0 && !other && shot.ms < last_ground + kAroundStep - 3 * kJitter) {
+            if (shots.empty() || shot.ms < last_shot + kAroundSoon || !lightChanged(*shots.back().around, *a)) return;
+            shot.same_ground = true;
+        }
+        const auto after = std::find_if(driven.begin(), driven.end(), [&](const Drive& d) { return d.ms >= shot.ms; });
+        const Drive& now = after != driven.end() ? *after : driven.back();
+        shot.speed = now.speed;
+        shot.yaw_rate = now.yaw_rate;
+        shot.around = s.around;
+        if (other || (!shots.empty() && shot.ms - shots.front().ms >= kAroundSpan) || shots.size() >= kMaxShots) {
+            storeShots(other ? nullptr : &shot);
+            shot.same_ground = false;
+        }
+        last_shot = shot.ms;
+        if (!shot.same_ground) last_ground = shot.ms;
+        shots.push_back(std::move(shot));
     }
     void storeImu() {
         TripBlock::Imu i;
@@ -113,12 +166,14 @@ void TripWriter::state(const LiveState& s) {
         w.block.moments.push_back({ms, s.alert.kind});
     w.shown = s.alert.kind;
     w.serial = s.alert.serial;
+    w.addAround(s, ms);
 
     if (ms - w.last_state < kStateStep - kJitter) return;
     w.last_state = ms;
     w.block.states.push_back(s);
     LiveState& stored = w.block.states.back();
     stored.t = static_cast<double>(ms) / 1000.0;
+    stored.around.reset();
     stored.alert.since = s.alert.kind == AlertKind::NONE ? 0 : s.alert.since - w.start;
 }
 
@@ -151,6 +206,7 @@ bool TripWriter::close() {
     if (!impl_->file.isOpen()) return false;
     if (impl_->imu.waiting()) impl_->storeImu();
     if (impl_->pressure.waiting()) impl_->storePressure();
+    impl_->storeShots();
     impl_->flush();
     impl_->file.close();
     return !impl_->failed;

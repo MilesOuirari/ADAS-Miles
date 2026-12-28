@@ -32,7 +32,7 @@ struct Actor {
     ObjClass cls = ObjClass::CAR;
     ModelId  model = ModelId::CAR;
     V2    pos, vel;                ///< Centre of the body, relative speed
-    float heading = 0;             ///< Clockwise from straight ahead [rad]
+    float heading = 0;             ///< Where it faces, clockwise from straight ahead [rad]
     float length = 4.4f, width = 1.8f, height = 1.5f;
     float alpha = 0;               ///< 0..1, fades
     float certainty = 0;           ///< 0..1, follows Track::reliable
@@ -40,10 +40,13 @@ struct Actor {
     float lead = 0;                ///< Marked as the vehicle ahead, 0..1
     float focus = 0;               ///< Named by an alert, 0..1
     float travelled = 0;           ///< For wheels and steps [m]
-    float speed = 0;               ///< Over the ground [m/s]
+    float speed = 0;               ///< Over the ground, negative = backwards [m/s]
 
     V2    ground;                  ///< Smoothed speed over the ground, in our axes
     float other_class = 0;         ///< How long another class was reported [s]
+    float turned_round = 0;        ///< How long the opposite direction was reported [s]
+    float turning = 0;             ///< How fast it turns over the ground, clockwise [rad/s]
+    bool  measured_heading = false;///< It faces where the camera says, not along the road
     bool  seen = false;            ///< In the current state
 };
 
@@ -68,9 +71,12 @@ public:
     // Own movement, smoothed.
     float  speed = 0, accel = 0, lateral = 0;
     float  curvature = 0;          ///< Of the own path [1/m]
+    float  yaw_rate = 0;           ///< As measured, 0 if unknown [rad/s]
     float  brake = 0;              ///< Own rear lamps
     double travelled = 0;          ///< [m]
     double time = 0;               ///< Runs while something is shown [s]
+    float  moved = 0;              ///< Time that passed in the scene since the last picture, other than on the wall clock in a replay [s]
+    bool   jumped = false;         ///< Another moment of a replay: nothing continues from the last picture
 
     // Surface between the outermost known lines.
     V4     left_edge{-1.8f, 0, 0, 0}, right_edge{1.8f, 0, 0, 0};
@@ -88,9 +94,9 @@ public:
     float roadHeading(float x) const;
 
 private:
-    void updateOwn(const LiveState* s, float dt, float moved, bool snap);        ///< `moved`: time that passed in the scene
+    void updateOwn(const LiveState* s, float dt, bool snap);
     void updateLines(const LiveState* s, float dt, bool snap);
-    void updateActors(const LiveState* s, float dt, float moved, bool snap);
+    void updateActors(const LiveState* s, float dt, bool snap);
     void updatePath(const LiveState* s, float dt, bool snap);
 
     std::vector<Actor>     actors_;

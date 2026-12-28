@@ -25,6 +25,7 @@ import com.adasmiles.drive.camera.Frame
 import com.adasmiles.drive.camera.FrameTap
 import com.adasmiles.drive.camera.RoadCamera
 import com.adasmiles.drive.car.CarBluetooth
+import com.adasmiles.drive.chips.ChipHost
 import com.adasmiles.drive.heat.HeatGuard
 import com.adasmiles.drive.heat.HeatPlan
 import com.adasmiles.drive.heat.PhoneState
@@ -42,6 +43,8 @@ import com.adasmiles.drive.sensors.YawFromGps
 import com.adasmiles.drive.storage.TripFiles
 import com.adasmiles.drive.storage.TripRecorder
 import com.adasmiles.drive.storage.TripStore
+import com.adasmiles.engine.DriveNets
+import com.adasmiles.engine.Networks
 import com.adasmiles.trip.BreakWatch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +71,8 @@ internal class DriveParts(
     val speaker: () -> Speaker = { PhoneSpeaker(context) },
     val encoder: (Int, Int) -> VideoEncoder = ::ChipEncoder,
     val models: () -> ModelPaths = ModelStore(context)::prepare,
+    /** Milliseconds for one pass of a network on its best chip; null = not tried yet. */
+    val measured: (String) -> Float? = { path -> Networks.results(path).find { it.chosen }?.ms },
     val nanos: () -> Long = SystemClock::elapsedRealtimeNanos,
     val millis: () -> Long = System::currentTimeMillis,
     val pause: suspend (Long) -> Unit = ::delay,
@@ -145,6 +150,8 @@ internal class DriveSession(
     private var count = 0L
     private var problems = emptySet<Problem>()
     private var latency: Float? = null
+    /** Seconds in every tier. Low power use is a wish of the driver and says nothing about the phone. */
+    private val tiers = IntArray(3)
     private var breaks = BreakWatch()
     private var lastSecond: Double? = null
     private var restAfterS: Double? = null
@@ -211,18 +218,17 @@ internal class DriveSession(
 
     private suspend fun loadModels() = withContext(Dispatchers.IO) {
         val models = parts.models()
-        val first = DetectorChoice.next(models.detectors.size, last.detector, last.latencyMs, last.tier)
-        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+        val first = DetectorChoice.next(models.detectors.size, last.detector, last.latencyMs, last.tier, models.detectors.map { ModelPaths.time(it, parts.measured) })
         // If the chosen detector does not load, a smaller one may; and it must not suffer from a broken sign model.
-        for (signs in listOf(models.signs, "").distinct()) for (i in listOf(first, 0).distinct()) {
+        for (signs in listOf(models.signs, "").distinct()) for (i in first downTo 0) {
             val path = models.detectors.getOrNull(i) ?: continue
-            if (!engine.start(path, signs, threads)) continue
+            if (!engine.start(models.nets(path, signs, parts.measured), ChipHost.threads)) continue
             detector = i
             modelFailed = signs.isEmpty()
             return@withContext
         }
         // Speed, trip and 3D view of the own car work without any of them.
-        engine.start("", models.signs, threads)
+        engine.start(DriveNets(signs = models.signs), ChipHost.threads)
         modelFailed = true
         Log.e("miles", "no detector (${models.detectors.size} models found)")
     }
@@ -268,7 +274,8 @@ internal class DriveSession(
         val analysing = r != null && r.fps > 0f && cameraOpen
         if (r != null && analysing) latency = latency?.let { it + (r.latencyMs - it) * 0.05f } ?: r.latencyMs
         val plan = heat.update(now, phone.heat(if (r != null && analysing) r.latencyMs else null), settings.powerSaving)
-        engine.tier(plan.tier)
+        engine.tier(plan.tier, plan.street)
+        if (analysing && !settings.powerSaving) tiers[plan.tier]++
         camera.tier(plan.tier)
 
         val speed = r?.speed
@@ -345,7 +352,8 @@ internal class DriveSession(
 
     private suspend fun rememberDrive() {
         val pose = engine.pose()?.takeIf { it.size == 6 && it[5] > 0.5f }
-        stores.memory.write(LastDrive(pose, car.id, turn.degrees, detector, latency, heat.plan.tier))
+        val tier = if (tiers.any { it > 0 }) tiers.indices.maxBy { tiers[it] } else 1
+        stores.memory.write(LastDrive(pose, car.id, turn.degrees, detector, latency, tier))
     }
 
     fun recalibrate() = engine.recalibrate()

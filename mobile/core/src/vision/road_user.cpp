@@ -60,7 +60,7 @@ double tallError(ObjClass c) { return vehicle(c) ? kRoofError : 1; }
 /// Measured against the radar: 1.3 % error in the width at a score of 0.8, 4 % at 0.4, 8 % at 0.25.
 float boxDoubt(float score) { return std::clamp(std::pow(0.8f / std::max(0.05f, score), 1.6f), 1.0f, 5.0f); }
 
-RoadUser::RoadUser(uint32_t id, Time t, const Sighting& s, const Surroundings& around)
+RoadUser::RoadUser(uint32_t id, Time t, const Sighting& s, const Conditions& around)
     : id_(id), born_(t), begun_(t), seen_(t), sized_(t), now_(t), cls_(s.detection.cls),
       camera_height_(around.camera_height), pitch_sigma_(around.pitch_sigma) {
     begin(s, around);
@@ -68,7 +68,7 @@ RoadUser::RoadUser(uint32_t id, Time t, const Sighting& s, const Surroundings& a
 }
 
 /// Forgets everything but this sighting.
-void RoadUser::begin(const Sighting& s, const Surroundings& around) {
+void RoadUser::begin(const Sighting& s, const Conditions& around) {
     begun_ = now_;
     looks_ = strange_ = 0;
     unrest_ = 1;
@@ -119,7 +119,7 @@ double RoadUser::groundVariance() const {
     return sq(pitch_sigma_) + sq(kContactError * camera_height_ * std::exp(-2 * z_[DIST]));
 }
 
-void RoadUser::predict(Time t, const Surroundings& around) {
+void RoadUser::predict(Time t, const Conditions& around) {
     const double dt = std::clamp(t - now_, 0.0, 2.0);
     now_ = t;
     camera_height_ = around.camera_height;
@@ -211,7 +211,7 @@ void RoadUser::vote(const Sighting& s) {
  * still tell the width. The ground decides, as the two are far apart in distance.
  * A box too narrow is a car half hidden by another one, or a single lamp.
  */
-bool RoadUser::judgeShape(const Sighting& s, const Surroundings& around) {
+bool RoadUser::judgeShape(const Sighting& s, const Conditions& around) {
     lost_width_ = lost_height_ = 0;
     if (!vehicle(cls_) || !s.whole()) return turned_;
     const Kind& k = kind(cls_);
@@ -235,7 +235,7 @@ void RoadUser::rear(const Sighting& s, float& lo, float& hi) const {
     hi = s.right < 0 ? s.right / share : s.right;
 }
 
-void RoadUser::measure(const Sighting& s, const Surroundings& around) {
+void RoadUser::measure(const Sighting& s, const Conditions& around) {
     vote(s);
     // A new kind or another side in view means another size.
     const auto best = std::max_element(votes_.begin(), votes_.end());
@@ -259,11 +259,12 @@ void RoadUser::measure(const Sighting& s, const Surroundings& around) {
     seen_ = now_;
     box_ = s.detection.box;
     at_border_ = s.detection.truncated;
+    cut_side_ = (s.right_edge == Sighting::CUT) - (s.left_edge == Sighting::CUT);
     ++hits_;
 }
 
 /// False if the box has suddenly got another size.
-bool RoadUser::measureRange(const Sighting& s, const Surroundings& around) {
+bool RoadUser::measureRange(const Sighting& s, const Conditions& around) {
     // Size in the picture = size / distance of the outline. Of a vehicle that is
     // not seen completely the size is at least that much.
     Row h{};
@@ -399,5 +400,7 @@ float RoadUser::sigmaVx() const {
 float RoadUser::sigmaRate() const { return static_cast<float>(std::sqrt(std::max(0.0, p_[RATE][RATE]))); }
 
 float RoadUser::sigmaY() const { return x() * std::sqrt(std::max(0.0f, pbb_)); }
+
+float RoadUser::sigmaVy() const { return x() * std::sqrt(std::max(0.0f, pdd_)); }
 
 } // namespace miles

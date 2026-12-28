@@ -30,7 +30,7 @@ struct Sighting {
 };
 
 /// What does not depend on the single road user.
-struct Surroundings {
+struct Conditions {
     float camera_height = 1.25f;
     float pitch_sigma = 0.0055f;                 ///< Trust in the calibrated pitch, hills included [rad]
     float speed = 0, accel = 0, yaw_rate = 0;    ///< Own car; 0 where unknown
@@ -57,10 +57,10 @@ struct Surroundings {
  */
 class RoadUser {
 public:
-    RoadUser(uint32_t id, Time t, const Sighting& s, const Surroundings& around);
+    RoadUser(uint32_t id, Time t, const Sighting& s, const Conditions& around);
 
-    void predict(Time t, const Surroundings& around);
-    void measure(const Sighting& s, const Surroundings& around);
+    void predict(Time t, const Conditions& around);
+    void measure(const Sighting& s, const Conditions& around);
     void miss() { score_ *= 0.8f; }                     ///< Not found in this picture
 
     /// How badly a sighting fits, 0 = perfectly. Infinite if it cannot be this one.
@@ -81,6 +81,7 @@ public:
     float sigmaVx() const;
     float sigmaRate() const;               ///< Of speed / distance, whatever the true size is [1/s]
     float sigmaY() const;
+    float sigmaVy() const;
     /// Size and ground contact lead to the same distance.
     bool  cuesAgree() const;
     /// They differ no more than a hilly road or an unusual size explains.
@@ -97,6 +98,7 @@ public:
     Time     lastSized() const { return sized_; }      ///< Seen well enough to tell its distance
     int      hits() const { return hits_; }
     bool     atBorder() const { return at_border_; }    ///< Was leaving the picture when last seen
+    int      cutSide() const { return cut_side_; }      ///< The picture ended at its left side: -1, at its right side: 1
     const Box& box() const { return box_; }
 
 private:
@@ -104,14 +106,14 @@ private:
     using Row = std::array<double, N>;
 
     double groundVariance() const;
-    void   begin(const Sighting& s, const Surroundings& around);
+    void   begin(const Sighting& s, const Conditions& around);
     void   resize(const Sighting& s);
     void   vote(const Sighting& s);
     double misfit(const Row& h, double innovation, double variance) const;
     void   correct(const Row& h, double innovation, double variance);
-    bool   judgeShape(const Sighting& s, const Surroundings& around);
+    bool   judgeShape(const Sighting& s, const Conditions& around);
     void   rear(const Sighting& s, float& lo, float& hi) const;
-    bool   measureRange(const Sighting& s, const Surroundings& around);
+    bool   measureRange(const Sighting& s, const Conditions& around);
     void   measureSide(const Sighting& s);
     float  depthShare() const;             ///< Distance of the near end / of the far end
 
@@ -126,6 +128,7 @@ private:
     float score_ = 0;
     std::array<float, static_cast<size_t>(ObjClass::COUNT)> votes_{};
     bool turned_ = false, at_border_ = false;
+    int  cut_side_ = 0;
     Box  box_;
 
     /// ln distance, relative speed / distance, own acceleration of the object /

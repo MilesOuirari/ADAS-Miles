@@ -135,11 +135,14 @@ JNI(jlong, engineCreate)(JNIEnv*, jobject) {
     });
 }
 
-JNI(jboolean, engineStart)(JNIEnv* env, jobject, jlong h, jstring detector, jstring signs, jint threads) {
+JNI(jboolean, engineStart)(JNIEnv* env, jobject, jlong h, jstring detector, jstring signs, jstring facing, jstring scene, jint closer_looks, jint threads) {
     return guard("engineStart", jboolean{false}, [&]() -> jboolean {
         EngineConfig c;
         c.detector_model = text(env, detector);
         c.sign_model = text(env, signs);
+        c.facing_model = text(env, facing);
+        c.scene_model = text(env, scene);
+        c.closer_looks = closer_looks < 0 ? 0 : closer_looks > 24 ? 24 : closer_looks;
         c.threads = threads < 1 ? 1 : threads > 8 ? 8 : threads;
         return engine(h) && engine(h)->start(c);
     });
@@ -167,8 +170,12 @@ JNI(void, engineConfigure)(JNIEnv* env, jobject, jlong h, jfloatArray car, jfloa
     });
 }
 
-JNI(void, engineTier)(JNIEnv*, jobject, jlong h, jint tier) {
-    guard("engineTier", 0, [&] { if (engine(h)) engine(h)->setTier(tier); return 0; });
+JNI(void, engineTier)(JNIEnv*, jobject, jlong h, jint tier, jint street) {
+    guard("engineTier", 0, [&] { if (engine(h)) engine(h)->setTier(tier, street); return 0; });
+}
+
+JNI(void, engineSurroundings)(JNIEnv*, jobject, jlong h, jboolean on) {
+    guard("engineSurroundings", 0, [&] { if (engine(h)) engine(h)->setSurroundings(on); return 0; });
 }
 
 JNI(void, engineImu)(JNIEnv*, jobject, jlong h, jlong t, jfloat ax, jfloat ay, jfloat az, jfloat gx, jfloat gy, jfloat gz) {
@@ -308,7 +315,7 @@ JNI(jboolean, sourceState)(JNIEnv* env, jobject, jlong h, jdouble t, jdoubleArra
         LiveState s;
         if (!holder(h)->source()->stateAt(t, s)) return false;
         double out[kPacketSize];
-        pack(s, holder(h)->picture_w, holder(h)->picture_h, out);
+        pack(s, overlay(s), holder(h)->picture_w, holder(h)->picture_h, out);
         env->SetDoubleArrayRegion(packet, 0, kPacketSize, out);
         return true;
     });
@@ -338,7 +345,7 @@ JNI(void, viewContextLost)(JNIEnv*, jobject, jlong h) {
 }
 
 JNI(void, viewDraw)(JNIEnv*, jobject, jlong h, jlong source, jdouble t, jint angle, jboolean night, jint paint, jint detail,
-                    jfloat left, jfloat top, jfloat right, jfloat bottom, jint width, jint height, jfloat dt) {
+                    jboolean surroundings, jfloat left, jfloat top, jfloat right, jfloat bottom, jint width, jint height, jfloat dt) {
     guard("viewDraw", 0, [&] {
         View* v = reinterpret_cast<View*>(h);
         ViewOptions o;
@@ -349,6 +356,7 @@ JNI(void, viewDraw)(JNIEnv*, jobject, jlong h, jlong source, jdouble t, jint ang
         o.cover_left = left; o.cover_top = top; o.cover_right = right; o.cover_bottom = bottom;
         StateSource* s = source ? holder(source)->source() : nullptr;
         const bool known = s && s->stateAt(t, v->state);
+        if (!surroundings) v->state.around.reset();
         v->view->draw(known ? &v->state : nullptr, o, width, height, dt);
         return 0;
     });

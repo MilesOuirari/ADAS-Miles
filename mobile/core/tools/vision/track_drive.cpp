@@ -4,8 +4,8 @@
  * in. Writes the same table as drive_test; evaluate.py compares it with the radar.
  *
  *   ffmpeg -i <drive>/video.hevc -f rawvideo -pix_fmt yuv420p - |
- *     track_drive --drive <folder> --detector <onnx> --out <csv>
- *                 [--size 1164x874] [--focal 910] [--every 2] [--threads 2] [--height 1.2]
+ *     track_drive --drive <folder> --detector <tflite> --out <csv>
+ *                 [--facing <tflite>] [--size 1164x874] [--focal 910] [--every 2] [--threads 2] [--height 1.2]
  *                 [--pitch-error 0] [--yaw-error 0] [--crop 1] [--car width,lens_to_bumper,lens_offset]
  *
  * --pitch-error and --yaw-error (degrees) show what a bad calibration does.
@@ -90,6 +90,7 @@ int main(int argc, char** argv) {
 
     Detector detector;
     if (!detector.load(o["--detector"], static_cast<int>(number("--threads")))) return 1;
+    if (o.count("--facing") && !detector.loadFacing(o["--facing"], static_cast<int>(number("--threads")), 8)) return 1;
     VehicleShape car;
     std::sscanf(o["--car"].c_str(), "%f,%f,%f", &car.width, &car.lens_to_bumper, &car.lens_offset);
     Tracker tracker(car);

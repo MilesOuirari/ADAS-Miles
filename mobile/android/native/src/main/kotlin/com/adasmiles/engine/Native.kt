@@ -8,10 +8,11 @@ internal object Native {
 
     // Live drive
     external fun engineCreate(): Long
-    external fun engineStart(h: Long, detector: String, signs: String, threads: Int): Boolean
+    external fun engineStart(h: Long, detector: String, signs: String, facing: String, scene: String, closerLooks: Int, threads: Int): Boolean
     /** car: width, lens to bumper, lens offset. warn: sensitivity, speed margin, six switches (0/1). */
     external fun engineConfigure(h: Long, car: FloatArray, warn: FloatArray)
-    external fun engineTier(h: Long, tier: Int)
+    external fun engineTier(h: Long, tier: Int, street: Int)
+    external fun engineSurroundings(h: Long, on: Boolean)
     external fun engineImu(h: Long, nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float)
     /** NaN = value missing. */
     external fun engineGps(h: Long, nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float,
@@ -25,6 +26,16 @@ internal object Native {
     external fun engineRecalibrate(h: Long)
     external fun engineStartTrip(h: Long, path: String, info: String): Boolean
     external fun engineStopTrip(h: Long): Boolean
+
+    // Chips for the neural networks, see Networks.kt
+    external fun netHost(libraries: String, state: String, build: String)
+    external fun netStatus(): String
+    external fun netTrialNeeded(path: String): Boolean
+    external fun netTrialForget(path: String)
+    external fun netTrialStop(stop: Boolean)
+    external fun netTrial(path: String, threads: Int, seconds: Float, all: Boolean): String
+    external fun netTogether(loads: String, threads: Int, seconds: Float): String
+    external fun netResults(path: String): String
 
     // Demo and recorded trips
     external fun demoCreate(seed: Int): Long
@@ -43,7 +54,7 @@ internal object Native {
     external fun viewCreate(assets: android.content.res.AssetManager): Long
     external fun viewInit(h: Long): Boolean
     external fun viewContextLost(h: Long)
-    external fun viewDraw(h: Long, source: Long, seconds: Double, angle: Int, night: Boolean, paint: Int, detail: Int,
+    external fun viewDraw(h: Long, source: Long, seconds: Double, angle: Int, night: Boolean, paint: Int, detail: Int, surroundings: Boolean,
                           left: Float, top: Float, right: Float, bottom: Float, width: Int, height: Int, dt: Float)
     external fun viewDestroy(h: Long)
     external fun paintCount(): Int

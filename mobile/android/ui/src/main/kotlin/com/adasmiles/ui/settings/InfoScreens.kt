@@ -97,6 +97,11 @@ fun AboutScreen(deps: UiDeps, go: (String) -> Unit, back: () -> Unit) = Page(str
     }
     Section(stringResource(R.string.safety_title))
     SafetyText(null)
+    Section(stringResource(R.string.about_sees))
+    Text(stringResource(R.string.about_sees_text), Modifier.padding(top = Space.s))
+    Section(stringResource(R.string.about_misses))
+    Text(stringResource(R.string.about_misses_text), Modifier.padding(top = Space.s))
+    Text(stringResource(R.string.about_street), Modifier.padding(top = Space.s))
     Section(stringResource(R.string.about_knows))
     Text(stringResource(R.string.about_limits), Modifier.padding(top = Space.s))
     Gap(Space.l)

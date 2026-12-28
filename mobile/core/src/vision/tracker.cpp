@@ -1,4 +1,5 @@
 #include "miles/tracker.hpp"
+#include "heading.hpp"
 #include "road_user.hpp"
 #include "sight_line.hpp"
 #include "yolox.hpp"
@@ -33,6 +34,8 @@ constexpr float  kUnknownPitch = 0.06f;    ///< Before the calibration is done
 
 struct Followed {
     RoadUser user;
+    Heading  heading = {};
+    const Sighting* sighting = nullptr;    ///< In this picture
     bool  confirmed = false;
     float path_score = 0;                  ///< 0..1, how surely it was in our path lately
     bool  in_path = false;
@@ -47,7 +50,7 @@ struct Tracker::Impl {
     std::vector<Followed> users;
     std::vector<Sighting> sightings;
     std::vector<char> taken;
-    Surroundings around;
+    Conditions around;
     CameraPose pose;
     LaneState  lanes;
     float curvature = 0;                   ///< Of our path from yaw rate and speed, smoothed
@@ -155,6 +158,7 @@ void Tracker::Impl::associate(bool clear) {
     for (const Pair& p : pairs) {
         if (taken[p.sighting] || users[p.user].user.lastSeen() == now) continue;
         users[p.user].user.measure(sightings[p.sighting], around);
+        users[p.user].sighting = &sightings[p.sighting];
         taken[p.sighting] = 1;
     }
 }
@@ -233,7 +237,7 @@ void Tracker::update(Time t, const Intrinsics& cam, const CameraPose& pose, cons
     m.running = true;
     m.pose = pose;
     m.lanes = lanes;
-    Surroundings& a = m.around;
+    Conditions& a = m.around;
     a.camera_height = std::max(0.5f, pose.height);
     a.pitch_sigma = pose.valid ? kPitchSigma : kUnknownPitch;
     a.speed_known = std::isfinite(ego.speed_sigma) && std::isfinite(ego.speed);
@@ -244,7 +248,7 @@ void Tracker::update(Time t, const Intrinsics& cam, const CameraPose& pose, cons
 
     m.see(cam, SightLines(RoadView{cam, pose, std::isfinite(ego.pitch_offset) ? ego.pitch_offset : 0}), detections);
     m.taken.assign(m.sightings.size(), 0);
-    for (Followed& f : m.users) f.user.predict(t, a);
+    for (Followed& f : m.users) { f.user.predict(t, a); f.sighting = nullptr; }
     m.associate(true);
     m.associate(false);
     for (Followed& f : m.users) if (f.user.lastSeen() != t) f.user.miss();
@@ -253,9 +257,11 @@ void Tracker::update(Time t, const Intrinsics& cam, const CameraPose& pose, cons
         const Sighting& s = m.sightings[j];
         if (m.taken[j] || s.low || s.detection.score < kStartScore || !(s.widthSeen() || s.heightSeen())) continue;
         m.users.push_back({RoadUser(m.next_id++, t, s, a)});
+        m.users.back().sighting = &s;
     }
     for (Followed& f : m.users) {
         f.confirmed = f.confirmed || f.user.hits() >= kConfirmHits;
+        f.heading.update(dt, a.yaw_rate * dt, f.user, a, f.sighting);
         m.judgePath(f, dt);
     }
     m.forget();
@@ -285,6 +291,9 @@ std::vector<Track> Tracker::tracks(Time t) const {
         o.width = u.width();
         o.height = u.height();
         o.length = u.length();
+        o.heading = f.heading.angle();
+        o.heading_sigma = f.heading.sigma();
+        o.body = f.heading.body(u, m.around.camera_height, m.around.pitch_sigma);
         o.age = static_cast<float>(t - u.born());
         o.unseen = static_cast<float>(t - u.lastSeen());
         o.in_path = f.in_path;

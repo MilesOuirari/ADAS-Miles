@@ -11,7 +11,9 @@ import android.util.Log
 import com.adasmiles.contracts.AccidentRepository
 import com.adasmiles.contracts.CarRepository
 import com.adasmiles.contracts.DriveController
+import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.Navigation
+import com.adasmiles.contracts.PhoneChips
 import com.adasmiles.contracts.ProAccess
 import com.adasmiles.contracts.Reading
 import com.adasmiles.contracts.SecondPhone
@@ -24,11 +26,15 @@ import com.adasmiles.drive.billing.createStore
 import com.adasmiles.drive.camera.CameraPicture
 import com.adasmiles.drive.car.CarBluetooth
 import com.adasmiles.drive.car.CarLinkReceiver
+import com.adasmiles.drive.chips.ChipHost
+import com.adasmiles.drive.chips.ChipLab
+import com.adasmiles.drive.chips.PhoneBench
 import com.adasmiles.drive.incident.Incidents
 import com.adasmiles.drive.link.BluetoothRadio
 import com.adasmiles.drive.link.LinkFormat
 import com.adasmiles.drive.link.Message
 import com.adasmiles.drive.link.SecondPhoneLink
+import com.adasmiles.drive.models.ModelStore
 import com.adasmiles.drive.route.MapNavigation
 import com.adasmiles.drive.storage.CarStore
 import com.adasmiles.drive.storage.MilesDatabase
@@ -80,8 +86,10 @@ class DriveServices private constructor(app: Application) {
     /** Pictures for the optional camera view. */
     val camera = CameraPicture()
     val incidents = Incidents(app, db.incidents(), TripFiles(File(app.noBackupFilesDir, "incidents"), "mp4"))
+    private val modelStore = ModelStore(app)
+    private val models = { ChipHost.set(app); modelStore.prepare() }
     internal val control = DriveControl(
-        DriveParts(app), DriveStores(tripStore, tripFiles, incidents, PhoneMemory(preferences(app, "phone", scope)), effective, notifications),
+        DriveParts(app, models = models), DriveStores(tripStore, tripFiles, incidents, PhoneMemory(preferences(app, "phone", scope)), effective, notifications),
         carStore, scope, camera, onCritical = ::warnSecondPhone,
     )
     private val radio = BluetoothRadio(app, Permissions(app))
@@ -95,7 +103,10 @@ class DriveServices private constructor(app: Application) {
         places, { settingsStore.settings.value.savePlaces },
     )
 
+    private val lab = ChipLab(PhoneBench(app) { models().networks }, scope)
+
     val controller: DriveController get() = control
+    val chips: PhoneChips get() = lab
     val trips: TripRepository get() = tripStore
     val cars: CarRepository get() = carStore
     val accidents: AccidentRepository get() = accidentStore
@@ -117,11 +128,11 @@ class DriveServices private constructor(app: Application) {
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             private var visible = 0
             override fun onActivityStarted(a: Activity) {
-                if (visible++ == 0) scope.launch { proStore.refresh() }
+                if (visible++ == 0) { scope.launch { proStore.refresh() }; lab.shown(true) }
             }
             override fun onActivityStopped(a: Activity) {
                 visible = (visible - 1).coerceAtLeast(0)
-                if (visible == 0 && !a.isChangingConfigurations) control.hidden()
+                if (visible == 0 && !a.isChangingConfigurations) { control.hidden(); lab.shown(false) }
             }
             override fun onActivityCreated(a: Activity, b: Bundle?) = Unit
             // Also after the system's question for a permission, which only pauses the app.
@@ -133,6 +144,7 @@ class DriveServices private constructor(app: Application) {
         scope.launch {
             settingsStore.settings.map { it.autoStartDevice.isNotEmpty() }.distinctUntilChanged().collect { CarLinkReceiver.listen(app, it) }
         }
+        scope.launch { control.state.map { it.phase != DrivePhase.IDLE }.distinctUntilChanged().collect(lab::driving) }
         scope.launch {
             val s = settingsStore.settings.value
             tripStore.tidy(s.keepReplayDays, s.savePlaces)

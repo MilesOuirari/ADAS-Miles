@@ -1,6 +1,9 @@
 #include "check.hpp"
 #include "../../src/signs/sign_net.hpp"
 #include "../../src/signs/view.hpp"
+#include <filesystem>
+#include <fstream>
+#include <random>
 #include <string>
 
 using namespace miles;
@@ -33,35 +36,37 @@ void views() {
     // Twice enlarged, starting at x = 10, y = 20: pixel (i, j) looks at 10 + (i + 0.5) / 2.
     cutView(m, 10, 20, 0.5f, 16, 8, v.data());
     NEAR(v[0], 2 * 10.25, 1e-3);
-    NEAR(v[5], 2 * 12.75, 1e-3);
-    NEAR(v[128 + 3 * 16], 3 * 21.75, 1e-3);
-    NEAR(v[256 + 50], 77, 1e-3);
+    NEAR(v[3 * 5], 2 * 12.75, 1e-3);
+    NEAR(v[3 * 3 * 16 + 1], 3 * 21.75, 1e-3);
+    NEAR(v[3 * 50 + 2], 77, 1e-3);
     // Three times smaller: the mean of 3 x 3 pixels.
     cutView(m, 10, 3, 3.0f, 16, 8, v.data());
-    NEAR(v[2], 2 * 17.5, 1e-3);
-    NEAR(v[128 + 16], 3 * 7.5, 1e-3);
+    NEAR(v[3 * 2], 2 * 17.5, 1e-3);
+    NEAR(v[3 * 16 + 1], 3 * 7.5, 1e-3);
     // Outside the picture the border goes on.
     cutView(m, -50, -50, 1.0f, 16, 8, v.data());
     NEAR(v[0], 0, 1e-3);
     cutView(m, 500, 500, 1.0f, 16, 8, v.data());
     NEAR(v[0], 2 * 99, 1e-3);
-    NEAR(v[128], 3 * 59, 1e-3);
+    NEAR(v[1], 3 * 59, 1e-3);
 
-    std::vector<float> r(3 * 20 * 10);
-    copyRows(m, 5, 1, 20, 10, r.data());
-    NEAR(r[3], 6, 1e-3);
-    NEAR(r[200 + 2 * 20], 21, 1e-3);
-    copyRows(m, 5, 4, 20, 10, r.data());
-    NEAR(r[3], 2 * 13.5, 1e-3);
-    NEAR(r[200 + 2 * 20], 3 * 14.5, 1e-3);
+    // 20 x 10 pixels into lines of 30.
+    std::vector<float> r(3 * 30 * 10, -1);
+    copyPart(m, 4, 5, 1, 20, 10, r.data(), 30);
+    NEAR(r[3 * 3], 2 * 7, 1e-3);
+    NEAR(r[3 * 2 * 30 + 1], 21, 1e-3);
+    CHECK(r[3 * 20] == -1);
+    copyPart(m, 4, 5, 4, 20, 10, r.data(), 30);
+    NEAR(r[3 * 3], 2 * 17.5, 1e-3);
+    NEAR(r[3 * 2 * 30 + 1], 3 * 14.5, 1e-3);
 }
 
 void wrongModels() {
     SignNet net;
     CHECK(!net.loaded());
-    CHECK(!net.load(here() + "no_such_file.onnx", 1));
-    CHECK(!net.load(here() + "../vision/blocks.onnx", 1));       // other networks
-    CHECK(!net.load(here() + "../vision/wrong.onnx", 1));
+    CHECK(!net.load(here() + "no_such_file.tflite", 1));
+    CHECK(!net.load(here() + "../vision/blocks.tflite", 1));       // other networks
+    CHECK(!net.load(here() + "../vision/wrong.tflite", 1));
     CHECK(!net.load(here() + "test_sign_net.cpp", 1));
     CHECK(!net.loaded());
     std::vector<Disc> found{{1, 2, 3, 4}};
@@ -72,17 +77,31 @@ void wrongModels() {
     CHECK(found.empty() && readings.empty());
 }
 
+/// All three files are needed.
+void missingPart() {
+    namespace fs = std::filesystem;
+    const fs::path folder = fs::temp_directory_path() / ("miles_signs_" + std::to_string(std::random_device{}()));
+    fs::create_directory(folder);
+    const std::string last = "signs_board.tflite";
+    SignNet net;
+    for (const std::string& name : {std::string("signs.tflite"), std::string("signs_read.tflite"), last}) {
+        fs::copy_file(here() + "../../../models/bundled/" + name, folder / name);
+        CHECK(net.load((folder / "signs.tflite").string(), 1) == (name == last) && net.loaded() == (name == last));
+    }
+    fs::remove_all(folder);
+}
+
 void anyPicture() {
     SignNet net;
-    CHECK(net.load(here() + "../../../models/bundled/signs.onnx", 1));
+    CHECK(net.load(here() + "../../../models/bundled/signs.tflite", 1));
     CHECK(net.loaded());
     std::vector<Disc> found;
     std::vector<Reading> readings;
-    const int sizes[][2] = {{64, 64}, {200, 700}, {1280, 720}, {1279, 719}, {1920, 1080}, {3000, 500}};
+    const int sizes[][2] = {{64, 64}, {200, 700}, {1280, 720}, {1279, 719}, {1920, 1080}, {3000, 500}, {5000, 2000}};
     for (const auto& s : sizes) {
         const Image m = picture(s[0], s[1]);
         net.find(m, -20, 5000, found);
-        CHECK(found.size() <= 12);
+        CHECK(found.size() <= 16);
         for (const Disc& d : found) CHECK(d.x > -20 && d.x < static_cast<float>(s[0] + 20) && d.d > 0 && d.score >= 0.4f);
         net.find(m, s[1] - 10, 200, found);              // nothing left to search
         CHECK(found.empty());
@@ -91,10 +110,15 @@ void anyPicture() {
     std::vector<Disc> discs;
     net.read(m, discs, readings);
     CHECK(readings.empty());
-    discs = {{-500, -500, 1, 1}, {320, 240, 4000, 1}, {639, 479, 30, 1}};
+    discs = {{-500, -500, 1, 1}, {320, 240, 40, 1, 60}, {320, 240, 4000, 1}, {639, 479, 30, 1}, {-500, 900, 1, 1, 1}};
     net.read(m, discs, readings);
-    CHECK(readings.size() == 3 && discs.size() == 3);
+    CHECK(readings.size() == 5 && discs.size() == 5);
     for (const Disc& d : discs) CHECK(std::isfinite(d.x + d.y) && d.d > 0);
+    for (size_t i = 0; i < 5; ++i) {
+        const auto& p = readings[i].sign;                        // every kind of sign has its own answers
+        CHECK(discs[i].board() == (i == 1 || i == 4));
+        for (size_t c = 0; c < kOtherClass; ++c) CHECK(p[c] == 0 || (c == kTownClass || c == kTownEndClass) == discs[i].board());
+    }
     for (const Reading& r : readings) {
         float a = 0, b = 0;
         for (float p : r.sign) a += p;
@@ -102,8 +126,85 @@ void anyPicture() {
         NEAR(a, 1, 1e-3);
         NEAR(b, 1, 1e-3);
     }
-    CHECK(!net.load(here() + "no_such_file.onnx", 1));           // the old one must not go on
+    CHECK(!net.load(here() + "no_such_file.tflite", 1));           // the old one must not go on
     CHECK(!net.loaded());
+}
+
+struct Drawing {
+    int                  wide = 0, high = 0;
+    std::vector<uint8_t> rgb;
+    explicit Drawing(const std::string& name) {
+        std::ifstream f(here() + name, std::ios::binary);
+        std::string magic;
+        int most = 0;
+        f >> magic >> wide >> high >> most;
+        f.get();
+        rgb.resize(static_cast<size_t>(wide * high * 3));
+        f.read(reinterpret_cast<char*>(rgb.data()), static_cast<std::streamsize>(rgb.size()));
+        CHECK(f.good() && wide > 0 && high > 0);
+    }
+};
+
+/// The end of a diversion is a crossed out word without anything above it.
+void lowerHalfOnly() {
+    const Drawing board("town_end.ppm");
+    SignNet net;
+    CHECK(net.load(here() + "../../../models/bundled/signs.tflite", 1));
+    enum Upper { YELLOW, WHITE, NOTHING };
+    const auto endOfTown = [&](Upper upper, const std::array<uint8_t, 3>& behind, int width = 640) {
+        Image m = picture(width, 480);
+        const int left = (width - board.wide) / 2;
+        for (size_t i = 0; i < m.rgb.size(); ++i) m.rgb[i] = behind[i % 3];
+        for (int j = upper == NOTHING ? board.high / 2 : 0; j < board.high; ++j) for (int i = 0; i < board.wide; ++i) {
+            const uint8_t* from = &board.rgb[static_cast<size_t>(3 * (j * board.wide + i))];
+            uint8_t* to = &m.rgb[static_cast<size_t>(3 * ((200 + j) * width + left + i))];
+            const bool white = upper == WHITE && j < board.high / 2 && from[0] > 200;
+            for (int c = 0; c < 3; ++c) to[c] = white ? uint8_t{235} : from[c];
+        }
+        const float w = static_cast<float>(board.wide), h = static_cast<float>(board.high);
+        std::vector<Disc> one{{static_cast<float>(left) + 0.5f * w, 200 + 0.5f * h, h, 1, w}};
+        std::vector<Reading> readings;
+        net.read(m, one, readings);
+        NEAR(readings[0].sign[kTownEndClass] + readings[0].sign[kTownClass] + readings[0].sign[kOtherClass], 1, 1e-3);
+        return readings[0].sign[kTownEndClass];
+    };
+    for (const std::array<uint8_t, 3>& behind : {std::array<uint8_t, 3>{60, 80, 40}, {110, 110, 110}, {120, 160, 220}}) {
+        CHECK(endOfTown(YELLOW, behind) > 0.9f);
+        if (behind[2] < 200) CHECK(endOfTown(WHITE, behind) > 0.9f);          // white in front of a bright sky cannot be told
+        CHECK(endOfTown(NOTHING, behind) == 0);
+        CHECK(endOfTown(YELLOW, behind, board.wide + 20) > 0.9f);            // nothing beside it to compare with
+    }
+}
+
+/// The finder looks through windows: a sign on their border must be found once and at the right place.
+void borders(const std::string& drawing) {
+    const Drawing art(drawing);
+    const int wide = art.wide, high = art.high;
+
+    SignNet net;
+    CHECK(net.load(here() + "../../../models/bundled/signs.tflite", 1));
+    std::vector<Disc> found;
+    std::vector<Reading> readings;
+    constexpr int kWidth = 1580, kHeight = 832;           // 2 x 3 windows with borders at x = 790, y = 352 and 560
+    for (const int y : {100, 340, 352, 416, 560, 740}) for (const int x : {60, 640, 778, 790, 802, 1290, 1500}) {
+        Image m = picture(kWidth, kHeight);
+        std::fill(m.rgb.begin(), m.rgb.end(), uint8_t{110});
+        for (int j = 0; j < high / 2; ++j) for (int i = 0; i < wide / 2; ++i) for (int c = 0; c < 3; ++c) {
+            const auto at = [&](int a, int b) { return static_cast<int>(art.rgb[static_cast<size_t>(3 * (b * wide + a) + c)]); };
+            const int sum = at(2 * i, 2 * j) + at(2 * i + 1, 2 * j) + at(2 * i, 2 * j + 1) + at(2 * i + 1, 2 * j + 1);
+            m.rgb[static_cast<size_t>(3 * ((y - high / 4 + j) * kWidth + x - wide / 4 + i) + c)] = static_cast<uint8_t>(sum / 4);
+        }
+        net.find(m, 0, kHeight, found);
+        CHECK(found.size() == 1);
+        if (found.empty()) continue;
+        CHECK(found[0].board() == (wide != high));
+        NEAR(found[0].x, x - 0.5, found[0].board() ? 4 : 2.5);
+        NEAR(found[0].y, y - 0.5, found[0].board() ? 4 : 2.5);
+        found = {{found[0].x, found[0].y, 0.4f * static_cast<float>(high), 1, wide == high ? 0.0f : 0.4f * static_cast<float>(wide)}};
+        net.read(m, found, readings);                     // the size was a fifth too small
+        NEAR(found[0].board() ? found[0].w : found[0].d, wide / 2, 0.03 * wide);
+        CHECK(readings[0].sign[wide == high ? 5 : kTownClass] > 0.9f);
+    }
 }
 
 } // namespace
@@ -111,6 +212,10 @@ void anyPicture() {
 int main() {
     views();
     wrongModels();
+    missingPart();
     anyPicture();
+    lowerHalfOnly();
+    borders("limit_50.ppm");
+    borders("town.ppm");
     return REPORT();
 }

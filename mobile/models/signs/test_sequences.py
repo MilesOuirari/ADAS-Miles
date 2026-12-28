@@ -1,7 +1,7 @@
 """Puts artificial signs into real drives and checks every sign that is passed.
 
 usage: test_sequences.py --art <svg folder> --fonts <folder> --drives <folder> --names a,b,c --seeds 1-5
-                         --program <sign_test> --model signs.onnx --work <folder>
+                         --program <sign_test> --model signs.tflite --work <folder>
 
 The drives come from prepare_drive.py. Signs stand at fixed places beside the way that was
 really driven, so size, position and speed fit together. Use drives and seeds that were
@@ -21,13 +21,14 @@ import cv2
 import numpy as np
 
 from artwork import END_ALL, END_LIMIT, LIMIT, PLATES
+from boards import ELSE, END, ENTRY, BoardShop
 from scene import SceneMaker
 
 W, H, FOCAL = 1164, 874, 910.0
 
 
 class Post:
-    """Signs on one pole or gantry: way along the road, right offset, height of the first centre, diameter."""
+    """Signs on one pole or gantry: way along the road, right offset, height of the first centre, diameter (of boards: height)."""
 
     def __init__(self, way, right, height, size, parts, plate, speed=0.0, group=''):
         self.way, self.right, self.height, self.size, self.parts, self.plate = way, right, height, size, parts, plate
@@ -93,6 +94,34 @@ def layout(maker, length, speed, rng):
     return posts, truth
 
 
+def layout_towns(maker, boards, length, speed, rng):
+    """Town signs, alone or with a limit, and other boards."""
+    posts, truth, way = [], [], 70.0
+    pick = {'entry': 26, 'end': 14, 'end left': 14, 'entry + limit': 8, 'end + limit': 5, 'board': 33}
+    part = lambda art, size, gap=0.0: (art, size * art.rgba.shape[1] / art.rgba.shape[0], gap)
+    while way < length - 15:
+        kind = rng.choices(list(pick), pick.values())[0]
+        art = boards.other() if kind == 'board' else boards.town()
+        while kind != 'board' and art.kind != (ENTRY if kind.startswith('entry') else END):
+            art = boards.town()
+        want = {ENTRY: 50, END: -1, ELSE: None}[art.kind]
+        size = art.tall if art.kind == ELSE else rng.choice([0.65, 0.65, 0.75, 0.9])
+        parts = [part(art, 1.0)]
+        if 'limit' in kind:
+            a = maker.shop.limit()
+            while a.led or 2.2 * a.value < 3.6 * speed:
+                a = maker.shop.limit()
+            parts.append((a, 0.6 / size / a.disc[2], 0.08))
+            want = a.value
+        side = -1 if 'left' in kind else 1 if art.kind != ELSE else rng.choice([1, 1, -1])
+        posts.append(Post(way, side * rng.uniform(3.4, 7.0), max(rng.uniform(1.7, 2.6), 0.6 + size / 2), size, parts, 0, group=kind))
+        truth.append(dict(way=way, group=kind if kind != 'board' else 'board ' + art.name[:14], want=want, wet=False))
+        way += rng.uniform(75, 150)
+    for p in posts:
+        p.turn = rng.gauss(0, 9)
+    return posts, truth
+
+
 def draw(maker, frame, seen, look, night):
     """Pastes one post at its size in this frame; works on an enlarged copy of the surroundings."""
     p, u, v, d = seen
@@ -141,7 +170,10 @@ def run(args, name, seed):
     way, heading = np.cumsum(v * dt), np.cumsum(q * dt)
     x, y = np.cumsum(v * dt * np.cos(heading)), np.cumsum(v * dt * np.sin(heading))
     pitch, yaw = float(np.nanmedian(mount['pitch'])), float(np.nanmedian(mount['yaw']))
-    posts, truth = ([], []) if args.empty else layout(maker, way[-1], float(np.median(v)), rng)
+    if args.towns:
+        posts, truth = layout_towns(maker, BoardShop(args.art, args.fonts, seed + 7000), way[-1], float(np.median(v)), rng)
+    else:
+        posts, truth = ([], []) if args.empty else layout(maker, way[-1], float(np.median(v)), rng)
 
     work = os.path.join(args.work, f'{name}_{seed}')
     os.makedirs(work, exist_ok=True)
@@ -199,10 +231,11 @@ def run(args, name, seed):
     see.wait()
     print(test.stdout.read().decode().strip(), flush=True)
     test.wait()
-    return judge(f'{work}/result.csv', t, v * gain, way, truth, way[min(i, len(way) - 1)])
+    return judge(f'{work}/result.csv', way, truth, way[min(i, len(way) - 1)], 18 if args.towns else 12)
 
 
-def judge(path, t, v, way, truth, end):
+def judge(path, way, truth, end, reach):
+    """`reach`: a limit belongs to a sign at most this far [m] from it. Town signs are large, their place is less exact."""
     rows = [l.split(',')[:5] for l in open(path).read().split('\n')[1:] if l]
     kmh, far = np.array([int(r[1]) for r in rows]), np.array([float(r[3]) for r in rows])
     events, last = [], (0, 0.0)
@@ -214,7 +247,7 @@ def judge(path, t, v, way, truth, end):
     for c in truth:
         if c['way'] > end - 15:
             continue
-        near = [e for e in events if abs(e['way'] - c['way']) < 12 + step and not e['used']]
+        near = [e for e in events if abs(e['way'] - c['way']) < reach + step and not e['used']]
         for e in near:
             e['used'] = True
         before = kmh[max(0, np.searchsorted(way, c['way']) - 1)]
@@ -234,6 +267,7 @@ def main():
     ap.add_argument('--seeds', default='1-3')
     ap.add_argument('--every', type=int, default=2, help='use every Nth of the 20 pictures per second')
     ap.add_argument('--empty', action='store_true', help='add no signs: every limit that is shown is wrong')
+    ap.add_argument('--towns', action='store_true', help='town signs and other boards instead of round signs')
     ap.add_argument('--keep', type=int, default=0, help='store every Nth picture')
     args = ap.parse_args()
     cv2.setNumThreads(1)
@@ -252,7 +286,7 @@ def main():
         g = groups.setdefault(c['group'], dict(right=0, silent=0, wrong=0))
         g[c['result']] += 1
     for k, g in sorted(groups.items()):
-        print(f"{k:8s} right {g['right']:4d} silent {g['silent']:3d} wrong {g['wrong']:3d}")
+        print(f"{k:20s} right {g['right']:4d} silent {g['silent']:3d} wrong {g['wrong']:3d}")
     if args.empty:
         print(len(cases), 'limits shown where no sign is')
     real = [c for c in cases if c['want'] is not None]

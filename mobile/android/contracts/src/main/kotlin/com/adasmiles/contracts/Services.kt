@@ -94,6 +94,8 @@ data class Settings(
     val autoStartDevice: String = "",
     val headUpFlipped: Boolean = true, val headUpBrightness: Float = 1f,
     val powerSaving: Boolean = false,
+    /** Junctions, traffic lights, houses and trees around the car: seen by the camera and shown. */
+    val surroundings: Boolean = true,
     val showDiagnostics: Boolean = false,
     /** After two hours at the wheel, at night after one and a half. */
     val remindBreak: Boolean = true,

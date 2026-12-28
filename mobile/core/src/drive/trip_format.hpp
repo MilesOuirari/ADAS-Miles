@@ -32,7 +32,8 @@ constexpr int64_t  kPressureStep   = 500;
 constexpr size_t   kMaxTracks      = 64;         ///< Per state
 constexpr size_t   kMaxPerChunk    = 1000;       ///< States, or samples of one sensor
 
-enum ChunkType : uint8_t { CHUNK_INFO = 'I', CHUNK_STATES = 'S', CHUNK_SENSORS = 'R' };
+/// Readers skip types they do not know, so F and W did not need another version.
+enum ChunkType : uint8_t { CHUNK_INFO = 'I', CHUNK_STATES = 'S', CHUNK_SENSORS = 'R', CHUNK_FACING = 'F', CHUNK_AROUND = 'W' };
 
 struct ChunkHead {
     uint8_t  type = 0;
@@ -52,7 +53,7 @@ uint32_t  chunkCrc(const uint8_t* head, const uint8_t* content, size_t size);
 
 struct TimedMoment { int64_t ms = 0; AlertKind kind = AlertKind::NONE; };
 
-/// Everything that happened in one time span; becomes up to two chunks.
+/// Everything that happened in one time span; becomes up to three chunks.
 /// Times inside are seconds since the start of the trip.
 struct TripBlock {
     std::vector<TimedMoment> moments;
@@ -70,12 +71,15 @@ struct TripBlock {
 
 Bytes encodeStates(const TripBlock& block);
 Bytes encodeSensors(const TripBlock& block, int64_t begin);
+Bytes encodeFacing(const TripBlock& block);              ///< Directions and boxes of the road users; empty if there are none
 
 /// Only the moments, which stand at the beginning of a chunk of states and take up `used` bytes.
 bool decodeMoments(const Bytes& content, const ChunkHead& head, std::vector<TimedMoment>& moments, size_t& used);
 /// Fill in the members of `block` that the chunk contains.
 bool decodeStates(const Bytes& content, const ChunkHead& head, TripBlock& block);
 bool decodeSensors(const Bytes& content, const ChunkHead& head, TripBlock& block);
+/// Adds them to the states, which must be there already. Leaves them alone if something is wrong.
+bool decodeFacing(const Bytes& content, TripBlock& block);
 
 /// Appends the chunks of a block. Nothing happens if it contains no state.
 void appendBlock(Bytes& out, const TripBlock& block);

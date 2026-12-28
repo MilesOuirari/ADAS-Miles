@@ -72,7 +72,6 @@ float Letterbox::fill(const Image& image, const Part& part, int width, int heigh
     across_.build(part.width, ow, step);
     down_.build(part.height, oh, step);
 
-    const size_t plane = static_cast<size_t>(width) * static_cast<size_t>(height);
     const size_t samples = static_cast<size_t>(part.width) * 3;
     row_.resize(samples);
     for (int y = 0; y < oh; ++y) {
@@ -82,16 +81,15 @@ float Letterbox::fill(const Image& image, const Part& part, int width, int heigh
         for (int k = 0; k < down_.taps; ++k) {
             const uint16_t w = down_.weight[static_cast<size_t>(y * down_.taps + k)];
             if (w == 0) continue;
-            const size_t line = static_cast<size_t>(part.y + down_.begin[static_cast<size_t>(y)] + k);
+            const size_t from = static_cast<size_t>(part.y + down_.begin[static_cast<size_t>(y)] + k);
             const uint8_t* const in = image.rgb.data() +
-                (line * static_cast<size_t>(image.width()) + static_cast<size_t>(part.x)) * 3;
+                (from * static_cast<size_t>(image.width()) + static_cast<size_t>(part.x)) * 3;
             for (size_t i = 0; i < samples; ++i) acc[i] = static_cast<uint16_t>(acc[i] + w * in[i]);
         }
-        float* const b = tensor + static_cast<size_t>(y) * static_cast<size_t>(width);
-        float* const g = b + plane;
-        float* const r = g + plane;
+        float* const line = tensor + static_cast<size_t>(y) * static_cast<size_t>(width) * 3;
+        float* out = line;
         const uint16_t* w = across_.weight.data();
-        for (int x = 0; x < ow; ++x, w += across_.taps) {
+        for (int x = 0; x < ow; ++x, w += across_.taps, out += 3) {
             const uint16_t* in = acc + across_.begin[static_cast<size_t>(x)] * 3;
             uint32_t sr = 0, sg = 0, sb = 0;
             for (int k = 0; k < across_.taps; ++k, in += 3) {
@@ -101,17 +99,15 @@ float Letterbox::fill(const Image& image, const Part& part, int width, int heigh
                 sb += f * in[2];
             }
             constexpr float unit = 1.0f / 65536.0f;
-            r[x] = static_cast<float>(sr) * unit;
-            g[x] = static_cast<float>(sg) * unit;
-            b[x] = static_cast<float>(sb) * unit;
+            out[0] = static_cast<float>(sb) * unit;
+            out[1] = static_cast<float>(sg) * unit;
+            out[2] = static_cast<float>(sr) * unit;
         }
-        for (float* p : {b, g, r}) {
-            if (gamma != 1) for (int x = 0; x < ow; ++x) p[x] = tone_[static_cast<size_t>(p[x] + 0.5f)];
-            std::fill(p + ow, p + width, kGrey);
-        }
+        if (gamma != 1) for (float* v = line; v < out; ++v) *v = tone_[static_cast<size_t>(*v + 0.5f)];
+        std::fill(out, line + width * 3, kGrey);
     }
-    const size_t used = static_cast<size_t>(oh) * static_cast<size_t>(width);
-    for (size_t c = 0; c < 3; ++c) std::fill(tensor + c * plane + used, tensor + (c + 1) * plane, kGrey);
+    const size_t row = static_cast<size_t>(width) * 3;
+    std::fill(tensor + static_cast<size_t>(oh) * row, tensor + static_cast<size_t>(height) * row, kGrey);
     return step;
 }
 

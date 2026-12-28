@@ -2,8 +2,10 @@
 
 One file per drive, written while driving by `TripWriter`, played by `TripReader`
 (`core/include/miles/trip.hpp`, code in `core/src/drive/trip_*`). It holds the states shown to the
-driver ten times per second and the averaged sensor values, never pictures. In nine recorded drives of
-one minute it needed 1.3 to 3.1 MB per hour, 2.1 on average; the more road users, the more.
+driver ten times per second and the averaged sensor values, never pictures. In 18 recorded drives of
+one minute, with the street around, it needed 1.7 to 5.4 MB per hour, 3.8 on average; the more road
+users, the more. In the centre of a large city, with 16 road users at a time, it came to 6.0 MB per
+hour over 100 seconds.
 
 All numbers in headers are unsigned and little-endian.
 
@@ -23,7 +25,7 @@ every 1.5 seconds. A crash or an empty battery therefore costs less than two sec
 
 | Bytes | Content |
 |---|---|
-| 0 | Type: `I`, `S` or `R` |
+| 0 | Type: `I`, `S`, `R`, `F` or `W` |
 | 1–4 | Size of the content, at most 1 MiB |
 | 5–8 | Time of the first state in the chunk, milliseconds since the start of the trip |
 | 9–12 | Time of the last state |
@@ -38,6 +40,11 @@ remembers where they are, then decodes only the one that is needed.
 - **`I` information** comes first and exactly once: the JSON text given to `TripWriter::open()`, unchanged.
 - **`S` states**: moments, then states.
 - **`R` sensors** stands before the `S` chunk with the same times. Not needed for playing.
+- **`F` facing**: direction and size of the road users in the `S` chunk with the same times, which follows. Left out if nothing
+  is known. A damaged one costs only the directions.
+- **`W` street**: what stands beside the road and the ground. Its times need not be those of an `S` chunk.
+
+`F` and `W` came later. Files without them play as before, and an older app skips both, so the version is still 1.
 
 Time 0 is the first state. The clock of the phone and the date are not stored, except in the
 information text if the app puts them there.
@@ -59,6 +66,30 @@ One range-coded stream with three lists; each starts with its length (10 bits).
 | Inertial | time, acceleration (0.02 m/s²), rotation (0.001 rad/s), mean of the samples | 20 per second |
 | GPS | time and all members of `GpsFix`; latitude and longitude in 1e-7 degrees | as received |
 | Pressure | time, pressure (0.01 hPa), mean | 2 per second |
+
+### Content of `F`
+
+One range-coded stream. For the first, third, fifth … state of the `S` chunk and every road user in its order: standard
+deviation of the direction (0.1 rad; unknown is allowed), direction (0.03 rad), then whether the size is known and, if so,
+place and size of the body (0.1 m). The states between take over what the one before says about the same road user.
+
+### Content of `W`
+
+Shots of the street: one per second, and 0.2 s after a traffic light has changed one more without the ground. A chunk holds
+ten seconds, at most 60 shots, plus one that only tells where the car is when the next chunk begins.
+
+Nothing beside the road moves, only the car does. So everything is stored in axes that lie still on the road, and each shot is compared
+with the one before:
+
+| Part | Stored as |
+|---|---|
+| Our car | Place (2 cm) and direction (0.0005 rad) in these axes, speed, turning |
+| Ground | Cells of 0.4 m with their surface. The field moves by whole cells, so most cells are the same as before. Single cells that waver are left out. How sure they are: four levels for squares of 4 x 4 cells |
+| Things (lights, lamps, houses, trees, ...) | Found again by their number. Place and size 0.1 m, direction 0.04 rad, colour and arrow of lights |
+| Side roads | Mouth, direction, width |
+| Edges of the road | Points (5 cm), each compared with the straight line through the two before; standard deviation, gaps |
+
+A chunk whose axes change begins anew.
 
 ## Range-coded stream
 
@@ -86,6 +117,9 @@ way round, unknown values and yes/no values from the nearer state. Road users th
 the two are moved on with their own speed and appear or disappear half way. Lane lines that jump by more
 than a metre (lane change) are not mixed. In pauses of more than a second nothing is shown.
 
+The street comes from the last shot before `t`, seen from where the car was at `t`: on a smooth curve between the two shots, with the
+speeds stored in them. A shot without a next one is shown for two seconds.
+
 ## Damaged and hostile files
 
 A trip can come from somebody else, so every byte is checked: sizes and counts have limits, times must
@@ -98,7 +132,7 @@ damages files in many ways and repairs the checksums afterwards, so that the dec
 The copy starts at time 0 again. With `keep_places` false
 
 - latitude, longitude, altitude, heading and GPS accuracy are removed from all states,
-- `R` chunks are left out,
+- `R` and `W` chunks are left out: junctions and houses are a place that somebody could find again,
 - the information text is replaced by `{}`, because it holds the start time and may hold more.
 
 What remains is how the car moved: speed, turning, gradient, lanes and road users. Whoever has a map and

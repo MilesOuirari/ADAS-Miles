@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "adas-miles"
-include(":contracts", ":trip", ":native", ":drive", ":ui", ":app")
+include(":contracts", ":trip", ":pack", ":native", ":drive", ":ui", ":app")

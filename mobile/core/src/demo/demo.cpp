@@ -2,6 +2,7 @@
 #include "alerts.hpp"
 #include "app/Simulation.hpp"
 #include "sensor.hpp"
+#include "town.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -14,6 +15,8 @@ namespace {
 constexpr float  kStep     = adas::Simulation::kStep;
 constexpr int    kMaxSteps = 20;        ///< Per call, so that no picture waits for the simulator
 constexpr double kMaxBack  = 0.5;       ///< Display and user interface ask with slightly different times [s]
+constexpr double kLookAgain = 0.19;     ///< The street around is new this often [s]
+constexpr float  kLensToBumper = 1.70f;
 constexpr float  kPi       = 3.14159265f;
 
 /// The first round shows what the app can do; later rounds come in random order.
@@ -21,6 +24,17 @@ constexpr std::array<adas::ScenarioType, 8> kFirstRound{
     adas::ScenarioType::LANE_CHANGE,  adas::ScenarioType::EMERGENCY_BRAKE, adas::ScenarioType::CITY_DRIVING,
     adas::ScenarioType::HIGHWAY_MERGE, adas::ScenarioType::PEDESTRIAN_CROSSING, adas::ScenarioType::HIGHWAY_CRUISE,
     adas::ScenarioType::INTERSECTION, adas::ScenarioType::TRAFFIC_JAM};
+
+demo::Land landOf(adas::ScenarioType t) {
+    switch (t) {
+        case adas::ScenarioType::CITY_DRIVING:
+        case adas::ScenarioType::INTERSECTION:
+        case adas::ScenarioType::PEDESTRIAN_CROSSING:
+        case adas::ScenarioType::TRAFFIC_JAM:     return demo::Land::TOWN;
+        case adas::ScenarioType::EMERGENCY_BRAKE: return demo::Land::COUNTRY;
+        default:                                  return demo::Land::MOTORWAY;
+    }
+}
 
 float smooth(float u) { u = std::clamp(u, 0.0f, 1.0f); return u * u * (3 - 2 * u); }
 float mix(float a, float b, float t) { return a + (b - a) * t; }
@@ -36,6 +50,7 @@ struct Scene {
 
     float speed() const { return ego.read().speed_kph / 3.6f; }
     float front() const { return ego.read().world_y + 0.5f * adas::kEgoLength; }
+    float lens() const { return front() - kLensToBumper; }
 };
 
 /// Null if the simulator does not start.
@@ -52,6 +67,14 @@ std::unique_ptr<Scene> prepare(adas::ScenarioType type, uint32_t seed) {
     s->sim.scenario().setScenario(static_cast<int>(type));
     s->sim.step();                              // places everybody
     return s;
+}
+
+/// One step along the own way.
+void moveOn(demo::Place& p, float speed, float yaw_rate) {
+    const double step = static_cast<double>(kStep), half = 0.5 * static_cast<double>(yaw_rate) * step, way = static_cast<double>(speed) * step;
+    p.u += way * std::cos(p.turned + half);
+    p.v += way * std::sin(p.turned + half);
+    p.turned += 2 * half;
 }
 
 /// Drive from one scene of the simulator to the next: an empty slip road on
@@ -72,7 +95,7 @@ struct Link {
 } // namespace
 
 struct DemoDrive::Impl {
-    explicit Impl(uint32_t seed) : random(seed), sensor(seed) {
+    explicit Impl(uint32_t seed) : random(seed), sensor(seed), town(seed) {
         adas::Logger::setGlobalLevel(adas::LogLevel::ERROR);
         state.demo = true;
         state.pose.progress = 1;
@@ -84,6 +107,7 @@ struct DemoDrive::Impl {
         scene = nextScene();
         if (!scene) return;
         state.ego.speed = scene->speed();
+        layScene(here);
         beginScene();
         advance();
     }
@@ -92,10 +116,15 @@ struct DemoDrive::Impl {
     std::mt19937       random;
     demo::Sensor       sensor;
     demo::Alerts       alerts;
+    demo::Town         town;
+    demo::Place        here;                  ///< Of the lens
+    double             looked = 0;            ///< The street around was made at this time of ours [s]
+    bool               new_road = true;       ///< Do not wait for the next turn
 
     double             offset = 0;            ///< Asked time minus our time [s]
     double             now    = 0;            ///< Our time: end of the last step [s]
     LiveState          state;                 ///< At `now`
+    adas::ObjectList   everybody;             ///< Of the simulator, and people beside the road
 
     std::vector<adas::ScenarioType> round;    ///< Still to come
     std::unique_ptr<Scene> scene;             ///< Null if the simulator does not start
@@ -108,6 +137,10 @@ struct DemoDrive::Impl {
     std::unique_ptr<Scene> nextScene();
     void beginScene();
     void beginLink();
+    void layScene(const demo::Place& at) {
+        const adas::EgoState& ego = scene->ego.read();
+        town.layRoad(scene->road.read(), scene->features.read(), landOf(scene->type), scene->lens(), ego.lane_x, ego.yaw, at);
+    }
     bool sceneOver() const;
     void advance();
     void driveScene();
@@ -137,12 +170,31 @@ void DemoDrive::Impl::beginLink() {
     link.speed_from = state.ego.speed;
     link.bend_from  = state.lanes.curvature;
     link.offset     = std::clamp(-0.5f * (state.lanes.left.c0 + state.lanes.right.c0), -1.0f, 1.0f);
+    const float from = scene->ego.read().lane_x;
+    town.endRoad(scene->lens());
     scene = nextScene();
     if (!scene) return;
     link.speed_to = scene->speed();
     link.duration = 3.0f + 1.5f * std::fabs(link.speed_to - link.speed_from) / 2.6f;     // at most 2.6 m/s²
     const float fast = std::max({link.speed_from, link.speed_to, 9.0f});
     link.bend = (random() % 2 ? 1.0f : -1.0f) * std::min(1.2f / (fast * fast), 1 / 150.0f);
+    // Lays the road for this way and the next scene at its end.
+    std::vector<demo::Place> points{here};
+    demo::Place at = here;
+    float length = 0;
+    for (Link w = link; w.time < w.duration;) {
+        w.time += kStep;
+        moveOn(at, w.speed(), w.curvatureAt(w.at()) * w.speed());
+        length += w.speed() * kStep;
+        if (length >= adas::kRoadSampleStep * static_cast<float>(points.size())) points.push_back(at);
+    }
+    demo::Place end = at;
+    end.u += static_cast<double>(adas::kRoadSampleStep) * std::cos(at.turned);
+    end.v += static_cast<double>(adas::kRoadSampleStep) * std::sin(at.turned);
+    points.push_back(end);
+    town.layLink(points, length, from, scene->ego.read().lane_x);
+    layScene(at);
+    new_road = true;
     sensor.lookAway();
     state.limit = {};                         // a new road: nobody knows the limit until the next sign
     linking = true;
@@ -173,6 +225,11 @@ void DemoDrive::Impl::advance() {
     const Track* lead = state.lead();
     state.headway = lead && e.speed > 1 ? std::max(lead->x, 0.0f) / e.speed : kInf;
     alerts.update(state, kStep);
+    if (now - looked >= kLookAgain || new_road) {
+        looked = now;
+        new_road = false;
+        state.around = town.look(now, now + offset, here);
+    }
     if (linking ? link.time >= link.duration : sceneOver()) {
         if (linking) beginScene(); else beginLink();
     }
@@ -193,7 +250,12 @@ void DemoDrive::Impl::driveScene() {
     e.yaw_rate += (turn - e.yaw_rate) * kStep / 0.12f;
     e.lateral = e.speed * e.yaw_rate;
 
-    sensor.look({ego, scene->objects.read(), scene->road.read(), scene->features.read()}, e.yaw_rate, slip, kStep);
+    here = town.place(scene->lens(), ego.lane_x + (0.5f * adas::kEgoLength - kLensToBumper) * std::sin(slip), slip);
+    if (now - looked >= kLookAgain) town.follow(scene->road.read(), scene->features.read());
+    everybody = scene->objects.read();
+    town.addPeople(everybody, ego.world_y, scene_time);
+
+    sensor.look({ego, everybody, scene->road.read(), scene->features.read()}, e.yaw_rate, slip, kStep);
     state.lanes = sensor.lanes();
 
     const adas::RoadFeatures& f = scene->features.read();
@@ -213,6 +275,7 @@ void DemoDrive::Impl::driveLink() {
     e.accel   += ((e.speed - before) / kStep - e.accel) * kStep / 0.15f;
     const float bend = link.curvatureAt(u);
     e.yaw_rate = bend * e.speed;
+    moveOn(here, e.speed, e.yaw_rate);
     e.lateral  = e.speed * e.yaw_rate;
 
     // A single lane with a line on either side, seen as far as its bend is known.
@@ -244,6 +307,11 @@ bool DemoDrive::stateAt(Time t, LiveState& out) {
     const double wanted = t - d.offset;
     while (d.now < wanted && d.scene) d.advance();
 
+    if (d.state.around && std::fabs(d.state.around->t - d.offset - d.looked) > 1e-6) {      // the clock was changed
+        auto same = std::make_shared<Surroundings>(*d.state.around);
+        same->t = d.looked + d.offset;
+        d.state.around = std::move(same);
+    }
     out = d.state;
     out.t = t;
     // The last step is a little newer than asked for.

@@ -15,6 +15,7 @@ import com.adasmiles.contracts.AccidentRepository
 import com.adasmiles.contracts.BusinessDetails
 import com.adasmiles.contracts.CarProfile
 import com.adasmiles.contracts.CarRepository
+import com.adasmiles.contracts.ChipTest
 import com.adasmiles.contracts.DriveController
 import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.DriveState
@@ -22,6 +23,8 @@ import com.adasmiles.contracts.ExportFormat
 import com.adasmiles.contracts.FillUp
 import com.adasmiles.contracts.LogbookTrip
 import com.adasmiles.contracts.Navigation
+import com.adasmiles.contracts.NetworkAtWork
+import com.adasmiles.contracts.PhoneChips
 import com.adasmiles.contracts.ProAccess
 import com.adasmiles.contracts.ProKind
 import com.adasmiles.contracts.ProOffer
@@ -73,7 +76,8 @@ class FakeApp(
     val link = FakeSecondPhone()
     val incidents = FakeIncidents(clips)
     val accidents = FakeAccidents(accidents, this.cars)
-    val deps = UiDeps(drive, this.trips, this.cars, this.settings, this.pro, navigation, views, system, this.accidents, incidents, version = "1.0", now = { Samples.NOW }, secondPhone = link)
+    val chips = FakeChips()
+    val deps = UiDeps(drive, this.trips, this.cars, this.settings, this.pro, navigation, views, system, this.accidents, incidents, version = "1.0", now = { Samples.NOW }, secondPhone = link, chips = chips)
 }
 
 class FakeDrive(start: DriveState) : DriveController {
@@ -253,4 +257,12 @@ private fun Road(night: Boolean, modifier: Modifier) = Canvas(modifier) {
     val mid = size.width / 2
     drawPath(Path().apply { moveTo(mid - 6, h); lineTo(mid + 6, h); lineTo(size.width * 0.95f, size.height); lineTo(size.width * 0.05f, size.height); close() }, if (night) Color(0xFF1B222C) else Color(0xFFB9C2CC))
     for (side in intArrayOf(-1, 1)) drawLine(Color.White, Offset(mid + side * 6, h), Offset(mid + side * size.width * 0.38f, size.height), 6f)
+}
+
+class FakeChips : PhoneChips {
+    override val test = MutableStateFlow<ChipTest>(ChipTest.None)
+    val calls = mutableListOf<String>()
+    override fun atWork() = listOf(NetworkAtWork("users", "NPU", 4.2f, 38f), NetworkAtWork("scene", "GPU", 21.4f, 5f))
+    override fun measure() { calls += "measure"; test.value = ChipTest.Running(0.35f, "scene") }
+    override fun stop() { calls += "stop"; test.value = ChipTest.None }
 }

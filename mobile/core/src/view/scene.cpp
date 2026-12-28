@@ -81,20 +81,20 @@ float Scene::roadHeading(float x) const {
 void Scene::update(const LiveState* s, float dt) {
     dt = std::isfinite(dt) ? clamp(dt, 0.0f, 0.1f) : 0.0f;
     // A jump in time, such as a tap on the time line of a replay: show the new moment at once.
-    const bool jumped = s && known_ && !(std::fabs(s->t - last_ - static_cast<double>(dt)) < 0.8);
+    jumped = s && known_ && !(std::fabs(s->t - last_ - static_cast<double>(dt)) < 0.8);
     if (jumped) { actors_.clear(); lines_.clear(); }
     // A replay may stand still or run eight times as fast: the world moves with the time of its states.
-    const float moved = !s || !known_ ? dt : jumped ? 0.0f : std::max(0.0f, static_cast<float>(s->t - last_));
-    updateOwn(s, dt, moved, jumped || !known_);
+    moved = !s || !known_ ? dt : jumped ? 0.0f : std::max(0.0f, static_cast<float>(s->t - last_));
+    updateOwn(s, dt, jumped || !known_);
     updateLines(s, dt, jumped);
-    updateActors(s, dt, moved, jumped);
+    updateActors(s, dt, jumped);
     updatePath(s, dt, jumped || !known_);
     time += static_cast<double>(dt);
     known_ = s != nullptr;
     if (s) last_ = s->t;
 }
 
-void Scene::updateOwn(const LiveState* s, float dt, float moved, bool snap) {
+void Scene::updateOwn(const LiveState* s, float dt, bool snap) {
     const auto number = [](float v, float limit) { return std::isfinite(v) ? clamp(v, -limit, limit) : 0.0f; };
     const EgoMotion e = s ? s->ego : EgoMotion{};
     const bool moving = s && std::isfinite(e.speed_sigma);       // infinite = speed unknown
@@ -102,6 +102,7 @@ void Scene::updateOwn(const LiveState* s, float dt, float moved, bool snap) {
     follow(accel, moving ? number(e.accel, 10.0f) : 0.0f, dt, 0.15f, snap);
     follow(lateral, moving ? number(e.lateral, 10.0f) : 0.0f, dt, 0.25f, snap);
     follow(curvature, s ? number(s->lanes.curvature, 0.08f) : 0.0f, dt, 0.22f, snap);
+    yaw_rate = number(e.yaw_rate, 1.5f);
     follow(brake, accel < (brake > 0.5f ? -0.5f : -1.0f) ? 1.0f : 0.0f, dt, 0.06f, false);
     travelled += static_cast<double>(speed * moved);
     // The patterns on the road repeat after 4 and 15 m: wrapped, the number keeps its precision on long drives.
@@ -186,9 +187,8 @@ void Scene::updateLines(const LiveState* s, float dt, bool snap) {
     if (snap) lanes_ = centred; else fade(lanes_, centred ? 1.0f : 0.0f, dt, 0.5f);
 }
 
-void Scene::updateActors(const LiveState* s, float dt, float moved, bool snap) {
+void Scene::updateActors(const LiveState* s, float dt, bool snap) {
     for (Actor& a : actors_) a.seen = false;
-    const float yaw_rate = s && std::isfinite(s->ego.yaw_rate) ? clamp(s->ego.yaw_rate, -1.5f, 1.5f) : 0.0f;
     const size_t before = actors_.size();
 
     if (s) for (const Track& t : s->tracks) {
@@ -196,7 +196,11 @@ void Scene::updateActors(const LiveState* s, float dt, float moved, bool snap) {
         if (t.cls >= ObjClass::COUNT || actors_.size() >= kMaxActors) continue;
         const V2 vel{std::isfinite(t.vx) ? clamp(t.vx, -90.0f, 90.0f) : 0.0f, std::isfinite(t.vy) ? clamp(t.vy, -30.0f, 30.0f) : 0.0f};
         const Shape& shape = shapeOf(t.cls);
-        const float length = sensible(t.length, shape.length), width = sensible(t.width, shape.width), height = sensible(t.height, shape.height);
+        // The solid box, if there is one, belongs to the measured direction and says where the middle is.
+        const Track::Body& b = t.body;
+        const bool solid = b.length > 0 && std::isfinite(b.length + b.width + b.height) && std::fabs(b.ahead) < 15.0f && std::fabs(b.right) < 10.0f;
+        const float length = sensible(solid ? b.length : t.length, shape.length), width = sensible(solid ? b.width : t.width, shape.width);
+        const float height = sensible(solid ? b.height : t.height, shape.height);
         const float bumper = kLensToBumper + t.x;
 
         Actor* a = nullptr;
@@ -211,7 +215,9 @@ void Scene::updateActors(const LiveState* s, float dt, float moved, bool snap) {
             }
         }
         // Half extent along our axis: the measured point is the nearest one, the model is placed by its middle.
+        const bool placed = solid && std::isfinite(t.heading) && t.heading_sigma < 0.5f;
         const auto middle = [&](float heading, float l, float w) {
+            if (placed) return V2{bumper + b.ahead, t.y + b.right};
             const float sn = std::sin(heading), cs = std::cos(heading);
             return V2{bumper + 0.5f * (l * std::fabs(cs) + w * std::fabs(sn)), t.y + 0.5f * l * sn * std::fabs(cs)};
         };
@@ -221,6 +227,11 @@ void Scene::updateActors(const LiveState* s, float dt, float moved, bool snap) {
         }
         // A changed class must last: detectors waver between car and van.
         if (a && a->cls != t.cls && (a->other_class += dt) > 0.5f) { a->id = 0; a = nullptr; }
+        // Front and rear are easily confused. If the opposite direction lasts, the vehicle is shown anew and does not spin.
+        const bool faces = std::isfinite(t.heading) && t.heading_sigma < (a && a->measured_heading ? 0.8f : 0.5f);
+        const bool reversed = a && faces && t.cls != ObjClass::PERSON && std::fabs(angle(t.heading - a->heading)) > 2.1f;
+        if (a && !reversed) a->turned_round = 0;
+        if (reversed && (a->turned_round += dt) > 0.4f) { a->id = 0; a = nullptr; }
 
         if (!a) {
             actors_.push_back({});
@@ -231,7 +242,9 @@ void Scene::updateActors(const LiveState* s, float dt, float moved, bool snap) {
             a->heading = roadHeading(bumper);
             a->certainty = t.reliable ? 1.0f : 0.0f;
             a->ground = {speed + vel.x, 0};
-            if (a->ground.x < -4.0f) a->heading += kPi;      // clearly oncoming
+            if (faces) a->heading = angle(t.heading);
+            else if (a->ground.x < -4.0f) a->heading += kPi;     // clearly oncoming
+            a->measured_heading = faces;
             a->pos = middle(a->heading, length, width);
             a->alpha = snap ? 1.0f : 0.0f;
         } else if (a->cls == t.cls) {
@@ -250,17 +263,26 @@ void Scene::updateActors(const LiveState* s, float dt, float moved, bool snap) {
         follow(a->ground.x, over.x, dt, 0.35f, false);
         follow(a->ground.y, over.y, dt, 0.35f, false);
         a->speed = length2(a->ground);
-        const float road = roadHeading(bumper);
+        const float road = roadHeading(bumper), before_turn = a->heading;
         const bool person = a->cls == ObjClass::PERSON;
-        if (a->speed > (person ? 0.6f : 2.5f)) {
+        const float fastest = (person ? 4.0f : 2.5f) * dt;
+        if (faces) {
+            a->heading -= yaw_rate * moved;                      // our axes turn with us
+            const float off = a->turned_round > 0 ? 0.0f : angle(t.heading - a->heading);
+            a->heading = angle(a->heading + (snap ? off : clamp(off * approach(dt, 0.25f), -fastest, fastest)));
+        } else if (a->speed > (person ? 0.6f : 2.5f)) {
             // Traffic keeps to the road direction; sideways speeds below 0.35 m/s are noise of the measurement.
             const float off = angle(std::atan2(a->ground.y, a->ground.x) - road);
             const float quiet = person ? 0.0f : clamp((t.reliable ? 0.35f : 1.2f) / a->speed, 0.015f, 0.25f);
             const auto calm = [quiet](float v) { return v > quiet ? v - quiet : v < -quiet ? v + quiet : 0.0f; };
             const float back = angle(off - kPi);
             const float to = std::fabs(off) < 0.6f ? road + 0.8f * calm(off) : std::fabs(back) < 0.6f ? road + kPi + 0.8f * calm(back) : road + off;
-            a->heading = angle(a->heading + clamp(angle(to - a->heading) * approach(dt, 0.30f), -2.5f * dt, 2.5f * dt));
+            a->heading = angle(a->heading + clamp(angle(to - a->heading) * approach(dt, 0.30f), -fastest, fastest));
         }
+        a->measured_heading = faces;
+        if (moved > 1e-4f) follow(a->turning, clamp(angle(a->heading - before_turn) / moved + yaw_rate, -1.5f, 1.5f), dt, 0.30f, false);
+        // A car that faces against its movement is driving backwards.
+        if (faces && !person && a->speed > 0.5f && a->ground.x * std::cos(a->heading) + a->ground.y * std::sin(a->heading) < -0.5f * a->speed) a->speed = -a->speed;
         a->travelled = std::fmod(a->travelled + a->speed * moved, 1000.0f);
 
         const V2 to = middle(a->heading, a->length, a->width);

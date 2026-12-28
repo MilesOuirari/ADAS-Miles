@@ -77,6 +77,8 @@ void Camera::update(const ViewOptions& o, int width, int height, float speed, fl
     }
     started_ = true;
     own_car = smoothstep(1.5f, 5.0f, now_.back);
+    above = smoothstep(8.0f, 26.0f, now_.up);
+    narrow = std::min(now_.half_w / free_w, now_.half_h / free_h);
 
     // Looks into the bend: the eye moves around the own car.
     const float yaw = look_ * now_.turn, sn = std::sin(yaw), cs = std::cos(yaw);

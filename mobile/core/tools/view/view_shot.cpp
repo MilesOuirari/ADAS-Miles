@@ -8,6 +8,7 @@
 #include "miles/trip.hpp"
 #include "offscreen.hpp"
 #include "scenes.hpp"
+#include "streets.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -76,7 +77,7 @@ bool parse(int argc, char** argv, Args& a) {
 
 int main(int argc, char** argv) {
     if (argc > 1 && !std::strcmp(argv[1], "--list")) {
-        for (const std::string& n : sceneNames()) std::printf("%s\n", n.c_str());
+        for (const std::vector<std::string>* names : {&sceneNames(), &streetNames()}) for (const std::string& n : *names) std::printf("%s\n", n.c_str());
         return 0;
     }
     Args a;
@@ -86,8 +87,9 @@ int main(int argc, char** argv) {
     TripReader trip;
     if (!a.trip.empty() && !trip.open(a.trip)) return usage("The trip cannot be read");
     const SceneMaker scene = sceneNamed(a.scene);
+    const StreetMaker street = streetNamed(a.scene);
     const auto stateAt = [&](double t, LiveState& s) {
-        if (!a.scene.empty()) { s = scene.at(t); return true; }
+        if (!a.scene.empty()) { s = isStreet(a.scene) ? street.at(t) : scene.at(t); return true; }
         return a.trip.empty() ? demo.stateAt(t, s) : trip.stateAt(t, s);
     };
 

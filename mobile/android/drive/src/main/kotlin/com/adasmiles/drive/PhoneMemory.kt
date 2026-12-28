@@ -45,7 +45,8 @@ internal class PhoneMemory(private val store: DataStore<Preferences>) {
         val pose = stringPreferencesKey("pose")
         val carId = longPreferencesKey("carId")
         val turn = intPreferencesKey("turn")
-        val detector = intPreferencesKey("detector")
+        /** Earlier versions of the app had other networks under "detector". */
+        val detector = intPreferencesKey("usersNetwork")
         val latency = floatPreferencesKey("latency")
         val tier = intPreferencesKey("tier")
     }
