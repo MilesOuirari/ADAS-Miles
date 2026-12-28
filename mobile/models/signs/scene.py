@@ -71,19 +71,20 @@ class Backgrounds:
 
 
 class SceneMaker:
-    def __init__(self, svg_dir, font_dir, background_dirs, seed, holes=None, size=256, lanes=0.2, measures=0.2, zones=0.08):
+    def __init__(self, svg_dir, font_dir, background_dirs, seed, holes=None, size=256, lanes=0.2, measures=0.2, zones=0.08, ends=0.14):
         self.rng, self.np = random.Random(seed), np.random.default_rng(seed)
         self.shop = Shop(svg_dir, font_dir, seed + 1, lanes, measures, zones)
         self.back = Backgrounds(background_dirs, self.rng, holes)
         self.size, self.palest = size, 0.3                     # share of the colour that a pale camera leaves
+        self.ends = ends                                       # share of the end signs
         self.noise = self.np.standard_normal((1024, 1024, 3), np.float32)
 
     # -- composition ---------------------------------------------------------------------
     def assembly(self):
         """What hangs on one pole, top to bottom: [(art, width in diameters, gap above)]."""
         r, shop = self.rng, self.shop
-        k = r.random()
-        main = shop.limit() if k < 0.56 else shop.end() if k < 0.70 else shop.other()
+        k, limits = r.random(), 0.56 * (1 - self.ends) / 0.86
+        main = shop.limit() if k < limits else shop.end() if k < limits + self.ends else shop.other()
         parts = [(main, 1.0 / main.disc[2], 0.0)]
         if main.led:
             return parts, NO_PLATE_LABEL

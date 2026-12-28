@@ -14,6 +14,7 @@ import sys
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from artwork import PLATES
 from scene import CLASSES
@@ -65,13 +66,21 @@ class Reader(nn.Module):
         super().__init__()
         self.sign = nn.Sequential(conv(3, 16, 3, 2), conv(16, 32), conv(32, 48, 3, 2), conv(48, 64), conv(64, 48, 3, 2), nn.Flatten(),
                                   nn.Dropout(0.2), nn.Linear(48 * 25, 64), nn.ReLU(inplace=True), nn.Linear(64, signs))
-        self.fit = nn.Sequential(nn.Linear(48 * 25, 32), nn.ReLU(inplace=True), nn.Linear(32, 3))
+        self.fit, self.far = (nn.Sequential(nn.Linear(48 * 25, 32), nn.ReLU(inplace=True), nn.Linear(32, 3)) for _ in range(2))
+        self.register_buffer('limits', torch.tensor([[5.0] * (signs - 2) + [0.0] * 2]), persistent=False)
         self.plate = nn.Sequential(conv(3, 16, 3, 2), conv(16, 32, 3, 2), conv(32, 48), conv(48, 48, 3, 2), nn.Flatten(),
                                    nn.Dropout(0.3), nn.Linear(48 * 48, 48), nn.ReLU(inplace=True), nn.Linear(48, plates))
 
     def forward(self, sign, plate):
         x = self.sign[:6](level(sign))
-        return self.sign[6:](x), self.plate(level(plate)), self.fit(x)
+        kind = self.sign[6:](x)
+        return kind, self.plate(level(plate)), self.place(x, kind)
+
+    def place(self, x, kind):
+        """Corrections: from `fit` for what reads as a limit, from `far` for everything else. The finder often takes the whole white board
+        of a zone for the round sign on it, and `far` knows that. In between, from 30 to 50 % for all limits together, it is a mixture."""
+        limit = 1 - F.relu(1 - F.relu(F.linear(kind.softmax(1), self.limits, self.limits.new_tensor([-1.5]))))
+        return self.fit(x) * limit + self.far(x) * (1 - limit)
 
 
 class BoardFinder(nn.Module):

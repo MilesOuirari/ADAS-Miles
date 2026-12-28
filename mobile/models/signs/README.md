@@ -68,7 +68,7 @@ A limit ends with
 | Board for lanes at road works (500 to 551) | Never a limit and never an end sign. The last limit stays |
 | Round sign printed on such a board (80, 2 m, end of 80, ... on the line of a lane) | Ignored, see below |
 | Plate with a reason or a length | Like no plate |
-| Plate that cannot be read | Ignored |
+| Plate that cannot be read | The sign is ignored. Below an end sign only the plate is ignored: it is most likely the word "ZONE" |
 | The same sign twice on one side of us | Belongs to a parallel road, ignored |
 | Sign more than 5.5 m to the right that we pass 2.4 times faster than it allows | Belongs to an exit, ignored |
 | Gantry with different numbers | The one above our lane counts. If none is clearly above us: ignored |
@@ -102,7 +102,7 @@ app from it: both finders are in the first one, because they share a layer.
 | Part | Input | Output |
 |---|---|---|
 | Finder | Strip of the picture, from 0.35 focal lengths above the horizon to slightly below it | For every 8 x 8 pixels: is here a limit or end sign, its exact centre and diameter |
-| Reader | Each found sign as 40 x 40 pixels and the area below it as 64 x 48 pixels | One of 14 limits, end sign, something else; kind of the plate; correction of centre and diameter |
+| Reader | Each found sign as 40 x 40 pixels and the area below it as 64 x 48 pixels | One of 14 limits, end sign, something else; kind of the plate; correction of centre and diameter, from one part for limits and from another one for everything else |
 | Finder of town signs | The same strip and the first layer of the other finder | For every 16 x 16 pixels: is here a town sign, its exact centre, width and height |
 | Reader of town signs | At most 4 found boards as 64 x 48 pixels | Town begins, town ends, something else; correction of centre, width and height |
 
@@ -112,7 +112,7 @@ an arrow. It is the second evidence, and it is weaker, because a sure answer cos
 for such a line. Without it a clearly visible printed "60" was still shown.
 The end of a zone (274.2) has lines that come out of the round part, too, but they mean the end. The grey ring and their direction set them apart from
 the line of a lane. The training needs drawings with lines over the whole board: with lines only inside the ring it learned the opposite.
-Inputs are RGB from 0 to 255, the scaling is inside the network. If the correction is large, the sign is read a second time.
+Inputs are RGB from 0 to 255, the scaling is inside the network. If the correction is large, the sign is read again, a round sign up to three times.
 
 ## Training data
 
@@ -176,190 +176,160 @@ One case is one passed sign. It is *right* if the display changes to its value (
 *silent* or *missed* if a sign that counts is missed, *wrong* if anything else is shown. For the signs that count (a limit or end sign for
 us): recall = right / all of them, precision = right / (right + all wrong cases, also those with other signs).
 
-The networks of the app come from four trainings: the finders from the first one, the reader of the town signs from the second one, for boards for
-lanes, and the reader of the round signs from the last one, for ends of a zone. The tests of the versions before are in `history.md`, also the lists of
-the drives and pictures. "Before" is the app before the last training, "now" is the app. Both saw the same pictures in every test.
+The networks of the app come from five trainings: the finders from the first one, the reader of the town signs from the second one, for boards for
+lanes, the reader of the round signs from the fourth one, for ends of a zone, and its part `far` from the last one, for the ring on the board of a zone.
+The tests of the versions before are in `history.md`, also the lists of the drives and pictures. "Before" is the app before the last training, "now" is
+the app. Both saw the same pictures in every test.
 
-### Ends of a zone (last training)
+### Ends of a zone
 
-**The mistake.** The sign 274.2 stands at the exit of nearly every residential area. It is a white board with a grey round sign and a grey "ZONE", and
-black lines cross all of it. If it is missed, 30 stays on the display though 50 is allowed. There were three reasons:
+**The mistake.** The sign 274.2 stands at the exit of nearly every residential area. If it is missed, 30 stays on the display though 50 is allowed.
+After the training for ends of a zone the reader knew the sign, but in drives half of the drawn ones were still missed with 2.5 pictures per second
+and one of four with about 7, the normal rate of the app. There are three reasons:
 
-- `artwork.py` had drawn the lines only inside the round part. From the boards for lanes the network had learned that a line that leaves the round
-  part means "something else".
-- The word "ZONE" below the ring was often taken for a plate that names somebody else. Then the sign counted for nothing, although it was read surely.
-  That took begins of a zone, too, among them three real ones that had been lost with the training for boards.
-- The finder places the round part of this sign badly or does not see it. **This is not repaired**, because the finder did not change.
+- The finder takes the whole white board for the round sign on it, for 4 of 10 drawn ends that it sees. The reader sees a small ring in a large
+  picture then and says "something else".
+- The word "ZONE" below the ring looks like a plate that cannot be read. Then the sign counts for nothing, although every view of it is read right.
+- The finder does not see the sign at all. **This is not repaired.**
 
-**Drawn signs in real drives.** The signs come from a second program with other fonts and shapes than `artwork.py`: 274.1 and 274.2 for 30 and for 20,
-three to five lines or one wide line. 2.5 pictures per second. No seed was used for training or for a choice. Seeds 12001-12003 were run with a
-version before the last mixture, too: 49 of 62 ends and 79 of 83 begins. Four of the five slow drives also gave 20 pictures each as backgrounds for
-the training, the four other drives gave none.
+**The repair.** The reader has a second part for the place of a sign, `far`. It is used where the reader sees no limit, and it knows the board of a
+zone: it leads from the board to the ring, and `sign_net` looks up to three times until the place is right. Where a limit is read, the old part `fit`
+answers with the same numbers as before. `sign_track` does not wait for the plate below an end any more: what cannot be read there is most likely the
+word "ZONE". A plate that is surely for lorries or for others still counts. Everything else that the four networks say about a view is the same as
+before.
+
+The finder was trained for this, too, but every version that found clearly more rings also saw 33 to 51 % more places in real streets that are no
+sign. So the finder of the first training is still in the app.
+
+**Drawn signs in real drives**, new seeds, no seed was used for training or for a choice. The second program has other fonts and shapes than
+`artwork.py`. Two of five of its signs are clean, the others small, turned or dirty. Four of the five slow drives also gave 20 pictures each as
+backgrounds for the training.
 
 | Drawn | Before | Now |
 |---|---|---|
-| **End of a zone, right**, five slow drives, seeds 12001-12003 | 28 of 62 (45 %) | **48 of 62 (77 %)** |
-| The same, seeds 9801-9802 of the check before | 18 of 37 | 29 of 37 |
-| The same, four other drives, two of them at night, seeds 9801-9802 | 28 of 50 | 35 of 50 |
-| End of a zone, another limit shown there, the three rows above | 2 of 149 | 0 of 149 |
-| Begin of a zone, right, the same seeds in the same order | 65 of 83, 45 of 59, 61 of 73 | 76 of 83, 51 of 59, 67 of 73 |
-| Zones for something else and their ends, limit changed or deleted, seeds 12051-12052 | 6 of 79 | 0 of 79 |
-| Drawings of `artwork.py`, more worn and turned (`test_sequences.py --zones`), slow drives, seed 12701: end, begin of a zone, right | 3 of 13, 8 of 14 | **8 of 13**, 9 of 14 |
-| The same: zones for something else and their ends, wrong | 1 of 14 | 0 of 14 |
-| **10 pictures per second**, slow drives, seed 12011: end of a zone, right | 14 of 21 | **21 of 21** |
-| The same: begin of a zone, right | 17 of 28 | 26 of 28 |
+| **End of a zone, about 7 pictures per second, right**, second program, five slow drives, seeds 33011-33012 | 29 of 36 (81 %) | **33 of 36 (92 %)** |
+| The same, four other drives, two of them at night, seed 33031 | 19 of 27 (70 %) | **24 of 27 (89 %)** |
+| The same, slow drives, drawings of `artwork.py` (`test_sequences.py --zones`), seeds 33103-33104 | 22 of 31 (71 %) | **28 of 31 (90 %)** |
+| **End of a zone, 2.5 pictures per second, right**, second program, seeds 33001-33002 | 16 of 41 (39 %) | **30 of 41 (73 %)** |
+| The same, drawings of `artwork.py`, seeds 33101-33102 | 18 of 29 (62 %) | **23 of 29 (79 %)** |
+| The same, all of them behind dark twigs, second program, seed 33021 | 8 of 21 | 13 of 21 |
+| An end that is read as another limit, all rows above | 0 of 185 | 0 of 185 |
+| An end that makes the limit unknown, all rows above | 0 of 185 | 1 of 185 |
+| Begin of a zone, about 7 pictures per second: slow drives, other drives, `artwork.py` | 44 of 60, 23 of 34, 29 of 36 | 43 of 60, 22 of 34, 29 of 36 |
+| Begin of a zone, 2.5 pictures per second: second program, `artwork.py`, behind twigs | 35 of 54, 26 of 34, 19 of 26 | 33 of 54, 26 of 34, 18 of 26 |
 
-**With 2.5 pictures per second one of four ends is still missed**, of the worn ones more. 85 % right was the aim. With 10
-pictures per second none of these 21 was missed, but the independent check below missed 11 of 42. The app looks for signs in every second picture that
-it analyses. That is about 7 times per second with a camera of 30 pictures per second, on a fast phone up to 30 times, but only about 2.5 times on a
-phone that is too hot or too slow. In 8 of the 14 missed ones of seeds 12001-12003 the network saw an end in one picture or in none. In the others
-the place or the size was too uncertain, once with 13 readings that all said "end".
+The app looks for signs in every second picture that it analyses. That is about 7 times per second with a camera of 30 pictures per second, and only
+about 2.5 times on a phone that is too hot or too slow.
 
-**Single views**, 1500 drawn zone signs of 12 to 64 pixels, blurred, turned and noisy, new for both versions:
+**The begins did not get better.** The table has five less, mostly because the version before missed the end in front of them: the right number was
+still on the display by chance. Where both versions showed something else before, 77 of 130 are shown with both. Of 50 missed ones of the second
+program 37 have the right number in three pictures or more, but "ZONE" is taken for a plate that cannot be read. A limit does not count then, because
+the plate could say "when wet" or "lorries".
 
-| | Before | Now |
-|---|---|---|
-| End read as an end, surely (over 90 %) | 81.2 %, 47.7 % | 99.3 %, 93.8 % |
-| End read as a limit | 13.9 % | 0.0 % |
-| Begin read right, surely | 99.4 %, 96.4 % | 99.6 %, 96.6 % |
+**Single views**, 900 drawn signs of 12 to 64 pixels, found and read by the code of the app, seed 3342: 68 % of 409 ends of a zone are read right,
+before it was 53 %. 20 % are not found at all. One is read as a limit, before it was none. Limits with and without twigs are read the same as before,
+and so are 98.8 % of 80 ends of a limit. With seed 45101 it is 64 % of 376 ends of a zone, before it was 52 %.
 
-**Real signs** in 8 pictures from Panoramax (CC BY-SA 4.0, tests only), found and read by the code of the app:
+**Real signs** in single pictures from Panoramax (CC BY-SA 4.0, tests only), found and read by the code of the app:
 
 | | Before | Now |
 |---|---|---|
-| Ends of a 30 zone, 10 signs | 4 right, 3 read as 30 | 8 right, 0 read as 30 |
-| Begins of a 30 zone, 24 signs | 24 right | 24 right |
-| Other round places in these pictures that are read as an end | 1 | 2 |
+| Ends of a 30 zone, the 31 signs of the check before: right, right and sure (over 90 %) | 26, 19 | **29, 19** |
+| Ends of a 30 zone, the 10 signs of the test before that: right | 8 | **10** |
+| **Ends of a 30 zone, 21 new signs**: right, right and sure | 12, 8 | **12, 10** |
+| The same, pictures made smaller to 1280 pixels, as in the app: right, right and sure | 8, 5 | 9, 6 |
+| Begins of a 30 zone, 63 signs: right, one is read as 80 | 57 | 58 |
+| Ends of these three sets that were right before and are not now | - | 0 |
+| Other round places in the pictures of the first two rows that are read as an end with more than 70 % | 5 | **8** |
 
-These pictures were looked at between the steps of the training, so they are not independent. One begin with a red that is nearly white was read as an
-end by a version in between, and is read as 30 with only 56 % now. In the drives of the part "Real streets" two ends and three begins of a zone are
-shown that were missed before, and one begin is lost. Of 88 French ends of a zone in the validation part, which have other lines, 74 are read as an
-end, before it was 2.
-
-### Independent check
-
-Made after the training with other drawings, new seeds and street pictures that no test and no training had used. Both versions saw the same pictures.
-**The gain is real, but smaller than in the tests above.**
-
-| Check | Before | Now |
-|---|---|---|
-| **Real ends of a 30 zone**, 31 signs in 31 pictures: right, right and sure (over 90 %) | 15, 7 | **26, 19** |
-| The same signs read as a limit | 2 | 0 |
-| Real begins of a 30 zone, 63 signs: right | 55 | 56, one is read as 80 |
-| Other real limits of 30, 40 and 70, 25 signs: right | 21 | 23 |
-| **Drawn ends of a zone, 2.5 pictures per second**: right | 32 of 123 (26 %) | **61 of 123 (50 %)** |
-| Only the clean ones of them | 19 of 59 | 31 of 59 |
-| **All of them, 7 pictures per second**: right | 17 of 38 | **28 of 38 (74 %)** |
-| **All of them, 10 pictures per second**: right | 21 of 42 | **31 of 42 (74 %)** |
-| Drawn begins of a zone, 2.5, 7 and 10 pictures per second: right | 125 of 182, 39 of 59, 27 of 54 | 140 of 182, 45 of 59, 38 of 54 |
-| Ends behind dark twigs, 2.5 and 10 pictures per second: right | 6 of 59, 16 of 48 | 16 of 59, 15 of 48 |
-| Begins behind dark twigs, the same: right | 43 of 83, 40 of 74 | 46 of 83, 51 of 74 |
-| `test_sequences.py --zones`, 10 pictures per second, slow drives, seed 24301: end, begin right | 0 of 13, 7 of 18 | 10 of 13, 12 of 18 |
-| Drawn ends of a limit or of all limits (278, 282): right | 126 of 132 | 123 of 132 |
-| **Boards for lanes with other signs on them**, `--lanes other`, seeds 24101-24109: wrong | 5 of 582 | **8 of 582** |
-| Weights, sizes, other boards for lanes, diversions, other zones and other things: wrong | 6 of 679 | 3 of 679 |
-| Limits that are small, blurred, without a companion, beside a board or on one pole with a weight: right | 249 of 274 | 249 of 274 |
-| Boards for lanes without signs and with those of the official drawings, `--lanes plain` and `printed`: wrong | 0 of 129, 0 of 64 | 0 of 129, 0 of 64 |
-| Round signs of `test_sequences.py`: silent, wrong | 5, 0 of 96 | 5, 0 of 96 |
-| 18 development drives as they are, 10 pictures per second: limits shown | 0 | 0 |
-
-Half of the drawn zone signs are clean, the others are small, turned, dirty, faded, half hidden or behind twigs. With the new version no end was shown
-as another limit.
-
-The real pictures come from Panoramax (CC BY-SA 4.0, tests only): 590 pictures near places where OpenStreetMap has a zone sign, and at exits of streets
-with a limit of 30. They were labelled by eye before the answers were looked at. Only places that the finder had found were labelled, so this says how
-well the reader works. It does not say how many signs the finder misses. In single drawn
-views of 12 to 64 pixels it misses 19 % of the ends and 3 % of the begins.
-
-**Why ends are still missed.** The finder often takes the whole white board for the round sign, for 4 of 10 drawn ends that it sees and for 4 of the 5 real
-ones that are missed. In such views the reader is even worse than before: it reads 31 % of 174 as an end, before it was 39 %. Where the finder places the
-round part well, it reads 89 %, before it was 63 %.
-
-**A new weakness.** Of 650 single views of a begin behind dark twigs 15 are read as an end of a zone, before it was none. In the drives none of 157
-begins behind twigs was shown as an end, but two of them made the limit unknown.
-
-**Boards for lanes with other signs on them** are read wrong a little more often: 8 of 582, before 5 of 582. After the training for boards it was 1 of
-325 (see `history.md`). With so few cases that can be chance. All but one of the wrong ones are the board 523-30 with a round sign on one of its two
-arrows: that sign counts at 7 of 60 boards, before at 4 of 60. It is meant for one lane, so it can be wrong for ours.
-
-**False ends in real streets.** In the sets T, U, both second checks and near road works 65 round places of at least 24 pixels are called an end
-with more than 70 %. By eye 21 of them are something else: trees, windows, a satellite dish, a company sign, and one real 30 behind a reflection.
-Before it was 31 of 71. None of these places reached the display with either version.
+The first two rows were used to choose between versions of this training, so they are not independent. The 21 new signs were not: they stand in 587
+pictures at exits of 30 zones, at least 114 m from every picture of the older tests. 129 of the pictures were searched by eye, in the others only
+places that the finder saw with a much lower limit (0.20 instead of 0.40) were looked at. So signs that it does not see at all are missing, and the
+true share is lower. **In these new pictures the training brings no more signs, it only makes some surer.** Of the 9 that are missed the finder does
+not see 8, and one in the shadow of leaves is read as "something else". So the finder is the next thing to repair. How many signs are read on the way
+past them is in "Check of the last training".
 
 ### What must not get worse
 
-New seeds for both versions, except those of the check of the training before (9101 to 9302). Drawings from a second program, four drives, two of them
-at night, 2.5 pictures per second if nothing else is said. "Wrong" is a changed or deleted limit. Real limits stand between these objects:
-434 of 436 are shown, before 433.
+New seeds, four drives, two of them at night, 2.5 pictures per second if nothing else is said, both versions on the same pictures. "Wrong" is a
+changed or deleted limit. The tables of the training before are in `history.md`.
 
 | Drawn, may change nothing | Wrong before | Wrong now |
 |---|---|---|
-| Boards for lanes with other limits and ends, seeds 12301-12302 | 0 of 105 | 0 of 105 |
-| "30 t", seeds 12101-12102 | 0 of 106 | 0 of 106 |
-| Weights, axle loads, widths, heights, lengths, distances, seeds 12201-12202 | 2 of 104 | 1 of 104 |
-| The same, small and blurred, seeds 12211-12212 | 2 of 105 | 1 of 105 |
-| "30 t" of the check before, seeds 9101-9103 | 1 of 162 | **2 of 162** |
-| Weights and sizes of the check before, seeds 9201-9203 | 2 of 158 | 0 of 158 |
-| Zebra crossings, barriers, round clocks, company signs and other things, seeds 12601-12602 | 3 of 105 | 3 of 105 |
+| Boards for lanes with other limits and ends of all kinds, seeds 24101-24105 | 8 of 322 | 8 of 322 |
+| Only the boards 523-30 with a round sign on one arrow, the same seeds | **7 of 34** | **7 of 34** |
+| Weights, axle loads, widths, heights, lengths, distances, seed 33201 | 1 of 54 | 1 of 54 |
+| The same, small and blurred, seed 33331 | 0 of 48 | 0 of 48 |
+| "30 t", seed 33281 | 0 of 27 | 0 of 27 |
+| Weights of `test_sequences.py --weights`, about 7 pictures per second, seed 33351 | 0 of 40 | 0 of 40 |
+| Signs and boards of a diversion, seed 33251 | 1 of 55 | 1 of 55 |
+| Zebra crossings, barriers, round clocks, company signs and other things, seed 33261 | 0 of 54 | 0 of 54 |
+| Begins and ends of other zones, five slow drives, seed 33271 | 0 of 38 | 0 of 38 |
 
 | Drawn, has to be shown | Right before | Right now |
 |---|---|---|
-| End signs, seeds 12401-12402 | 58 of 64 | 58 of 64 |
-| Limits that are small, blurred, turned, partly hidden, seeds 12501-12502 | 70 of 88 | 74 of 88 |
-| A limit or an end beside a board for lanes, seeds 12411-12412 | 84 of 87 | 83 of 87 |
-| A limit on one pole with a weight or a size, seed 12521 | 52 of 53 | 52 of 53 |
+| End signs of a limit or of all limits, seed 33401 | 43 of 45 | 43 of 45 |
+| Limits that are small, blurred, turned, partly hidden, seeds 33211-33212 | 62 of 88 | 62 of 88 |
+| A limit or an end beside a board for lanes, seed 33221 | 39 of 42 | 39 of 42 |
+| Other limits, seed 33241 | 23 of 23 | 23 of 23 |
+| A limit on one pole with a weight or a size, seeds 33291-33292 | 105 of 107 | 104 of 107 |
+| Town signs of `test_sequences.py --towns`, seed 33361 | 19 of 21 | 19 of 21 |
+| Limits that stand between all these objects | 216 of 218 | 216 of 218 |
 
 | `test_sequences.py`, round signs | Before | Now |
 |---|---|---|
-| Seeds 421-422, 53 that count: silent, wrong | 2, 2 | 3, 1 |
-| Seeds 5101-5102, 56 that count: silent, wrong | 2, 0 | **4, 1** |
-| New seeds 12711-12712, 49 that count: silent, wrong | 0, 1 | 1, 0 |
-| All three together, 158 that count: silent, wrong | 4, 3 | **8**, 2 |
+| Seeds 421-422, 53 that count: silent; wrong ones of all | 3; 1 | 3; 1 |
+| Seeds 5101-5102, 56 that count: silent; wrong ones of all | 4; 1 | 4; 1 |
 
-**That is a little worse than before.** The new silent ones are a 40, a 40 and an 80 "when wet" and a 50 with a harmless text. The new wrong one is a 100
-that is only for others. In single views of 3053 drawn plates the versions differ little: read as harmless are 10.4 % of "when wet" (before 10.2 %), 5.5 % of
-the hours (5.5 %), 9.4 % of the plates for others (9.7 %) and 62.0 % of the harmless texts (59.2 %).
+Three limits are lost and two are won: small ones, and one with an axle load on its pole. Both versions read the ones that were looked at with the
+same numbers, in two to four pictures. Such a sign just counts or just does not, probably because its place is computed a little differently from the
+pictures before, in which it cannot be read yet.
 
-**Not measured again with this version**: weights with 10 pictures per second and drawn town signs. The networks for town signs are the same files as before.
+**The boards 523-30 are not repaired.** The seeds are those of the check of the training before, which found this mistake. The reader reads the number
+of the round sign on the arrow, and it is a number that stands there. What it misses is that the sign is printed on a board for lanes.
+
+Boards for lanes in the sets `plain` and `printed` of `test_sequences.py` are in "Check of the last training". The networks for town signs are the same
+files as before.
 
 ### Real streets
 
 Real signs in pictures from Panoramax (CC BY-SA 4.0, tests only), labelled by eye. These sets are used after every training, so they are not
-independent of the choices any more; A had a say in the last one, too. One picture stands for 4 to 10 m of the way, so more signs are missed than with
-the app. The recall of the app on European roads is **not measured yet**.
+independent of the choices any more; A and B had a say in the last one, too. One picture stands for 4 to 10 m of the way, so more signs are missed
+than with the app. The recall of the app on European roads is **not measured yet**.
 
 | Test | Before | Now |
 |---|---|---|
 | Round signs, sequences A: right, silent, wrong | 30, 8, 0 | 30, 8, 0 |
-| Round signs, sequences B: right, silent, wrong | 16, 11, 1 | 17, 10, 0 |
+| Round signs, sequences B: right, silent, wrong | 17, 10, 0 | 17, 10, 0 |
 | T, 7267 pictures: entries of 29 towns, ends of 26 | 16, 14 | 16, 14 |
 | U, 9146 pictures: entries of 50, ends of 39 | 27, 24 | 27, 24 |
-| Second check, 7146 pictures: entries of 48, ends of 49 | 22, 25 | 23, 24 |
-| The same for the view of a phone, 2732 pictures: entries of 27, ends of 13 | 17, 8 | 17, 9 |
-| Round limits and ends that are shown near signs of road works, 10942 pictures | 68 | 69 |
+| Second check, 7146 pictures: entries of 48, ends of 49 | 23, 24 | 23, 24 |
+| The same for the view of a phone, 2732 pictures: entries of 27, ends of 13 | 17, 9 | 17, 9 |
+| Round limits and ends that are shown near signs of road works, 10942 pictures | 69 | 70 |
 | 18 development drives (USA) as they are, 2.5 pictures per second: limits shown | 0 | 0 |
 
-**The reader does not call more things an end.** Of all 77276 round places that the finder saw in T, U, both second checks and near road works, it
-calls 212 an end, before it was 240. 65 of them are more than 70 % sure and at least 24 pixels large, before it was 71. 23 were passed and counted as an
-end, before it was 25. The end of a town that the second check has less is one where a 50 stands: it is shown one picture later than before, too late
-for the test.
+**A few more things are called an end.** Of all 77276 round places that the finder saw in T, U, both second checks and near road works, 234 are called
+an end, before it was 212. 69 of them are more than 70 % sure and at least 24 pixels large, before it was 65. Ten of these are new: four real ends of
+a zone, and six trees, windows and houses. Six others are not called an end any more. 30 were passed and counted as an end, before it was 23. Three of
+them are new on the display, all three are real.
 
-**Won and lost**, looked at by eye, all of them real signs:
+**Won and lost** on the display, looked at by eye, all of them real signs:
 
 | Round limits and ends | Lost | Won |
 |---|---|---|
-| T | 1 (end of 50) | 2, one of them an end of a zone |
-| U | 3 (80, two 50) | 1 |
-| Second check | 1 (begin of a zone) | 2 begins of a zone |
-| The same for the view of a phone | 1 (faded 60) | 2, a begin and an end of a zone |
-| Near road works | 3 (three 30) | 3, and a "30, 22-6 h" is shown again as if it was always valid |
+| T | 0 | 0 |
+| U | 0 | 3: two 50 and an end of a zone |
+| Second check | 0 | 1: a 50 |
+| The same for the view of a phone | 1: a 100 | 1: an end of a zone |
+| Near road works | 0 | 1: an end of a limit |
 
-The lost begin of a zone and the one that was won in the view of a phone are the same sign. The 80 that was lost in U stands beside a town sign, and 50 is
-shown there now.
+The 100 is read well with both versions, but its computed height is now just above the limit for signs above the road. In the second check with the
+whole picture the same sign is shown. In T a 50 beside the end of a town is shown one or two pictures sooner, so the test counts two wrong ends of a
+town there instead of one.
 
 ### Town signs
 
-The finder and the reader of the town signs did not change in the last two trainings, so the drawn tests are the ones of the training for boards and
+The finder and the reader of the town signs did not change in the last four trainings, so the drawn tests are the ones of the training for boards and
 the tests before it. More about them is in `history.md`.
 
 | Test | Result |
@@ -381,14 +351,17 @@ it may show signs that the training has seen in another picture.
 
 | | Pictures | Before: right, right and sure (over 90 %), wrong and sure | Now |
 |---|---|---|---|
-| Limits | 995 | 86.3 %, 74.2 %, 0.20 % | 87.5 %, 76.6 %, 0.20 % |
-| Ends of a limit or of all limits | 301 | 74.1 %, 69.1 %, 0 | 74.8 %, **66.4 %**, 0 |
-| Ends of a 30 zone, read as an end | 88 | 2 % | 84 % |
-| Begins of a 30 zone, read as 30 | 85 | 76 % | 78 % |
+| Limits | 995 | 88.2 %, 78.3 %, 0.20 % | 88.5 %, 78.3 %, 0.20 % |
+| Ends of a limit or of all limits | 301 | 71.1 %, 69.1 %, 0 | 72.1 %, 69.8 %, 0 |
+| Ends of a 30 zone, read as an end | 88 | 76.1 %, 68.2 %, 0 | 76.1 %, 72.7 %, 0 |
+| Begins of a 30 zone, read as 30 | 85 | 81.2 %, 76.5 %, 1 picture | 80.0 %, 76.5 %, 1 picture |
 
-Of 6602 other signs, with these zones among them, 152 are surely read as a limit or an end, before it was 106. 62 of them are the ends of a 30 zone.
+One end of a 30 zone is now read as 30 with more than 50 %, before it was none. Of 644 other signs, every twelfth of those that are neither a limit
+nor a zone and some limits with rare numbers, none is surely read as a limit or an end with either version. Finder and reader work together here as in
+the app, so the numbers are not the same as in the tables of `history.md`, where only the reader was tested.
 
-**Drawn look-alikes** in single views of 12 to 64 pixels, used to compare the versions during the training:
+**Drawn look-alikes** in single views of 12 to 64 pixels, used to compare the versions during the training for ends of a zone. The last training did not
+change the answer for a single view:
 
 | Read as a limit or an end | Before | Now |
 |---|---|---|
@@ -404,13 +377,60 @@ In drives a sign needs several such views in the same place. The two that got wo
 places per picture, which the reader has to reject. Town signs: 81 % of 9 to 12 pixels height, 91 % up to 17, 97 % up to 27, 99 % above; 0.10
 places per picture where nothing is, and 40 % of the other boards.
 
-**Time**: 10.0 ms per picture, 2.2 ms of them for the town signs (processor time of one thread with reading the picture from a pipe,
-200 pictures of German streets, 1280 x 720 pixels, 2.1 GHz server processor), measured with the first readers, which have the same size. While other
-programs kept that processor busy it was 12.3 ms and 2.6 ms. Not measured on a phone.
+**Time**: 10.0 ms per picture, 2.2 ms of them for the town signs (processor time of one thread with reading the picture from a pipe, 200 pictures of
+German streets, 1280 x 720 pixels, 2.1 GHz server processor), measured with the first readers. The reader of today is a little larger. While other
+programs kept that processor busy it was 12.3 ms and 2.6 ms. The last training did not change it: 11.8 ms before and 11.9 ms now on a busy processor
+(middle of nine runs with 200 pictures). Not measured on a phone.
 
 The C++ code and the training code give the same results: with `signs.onnx` at most 0.00006 difference in a probability and 0.0002
 pixels in place and size. The files of the app have weights of 16 bits: for 43 yellow boards in real pictures at most 0.014 difference in a
 probability and 0.09 pixels.
+
+### Check of the last training
+
+Made after the training, with a third program for the drawings, new seeds and street pictures that no test and no training had used. Both versions saw
+the same pictures. The drawn boards are clean, small, turned, worn with "ZONE" above the ring, on a pole with a second board, dark in front of a
+bright sky, in the shadow of leaves, dirty or partly hidden, so more of them are missed than in the tests above. **The gain is real. But half of the
+real signs are still missed.**
+
+| Check | Before | Now |
+|---|---|---|
+| **25 real ends of a 30 zone on the way past them**, pictures of 1280 pixels: read as an end at least once, at least twice | 7, 3 | **12, 7** |
+| The same, pictures of 2048 pixels | 16, 8 | 17, 12 |
+| The same signs, only the picture in which they were found: right, right and sure (over 90 %) | 6, 4 | 7, 7 |
+| Other things in 573 new street pictures that are read as an end | 6 | 4 |
+| **Drawn ends of a zone, about 7 pictures per second**, seeds 44011 and 44031: right | 15 of 46 (33 %) | **29 of 46 (63 %)** |
+| The same, 2.5 pictures per second, seeds 44001, 44002 and 44021 | 25 of 64 (39 %) | 36 of 64 (56 %) |
+| The same, 10 pictures per second, seed 44041 | 9 of 19 (47 %) | 15 of 19 (79 %) |
+| Ends and begins with the second program of the tests above, 2.5 pictures per second, seed 44101: right | 9 of 19, 26 of 30 | 13 of 19, 25 of 30 |
+| Ends and begins of `test_sequences.py --zones`, 2.5 pictures per second, seed 44301: right | 6 of 13, 11 of 16 | 10 of 13, 11 of 16 |
+| Ends and begins behind dark twigs, 2.5 pictures per second, seed 44201: right | 0 of 20, 20 of 29 | 6 of 20, 19 of 29 |
+| An end that is read as another limit; that makes the limit unknown, all ends of this table | 0; 1 of 228 | 0; 0 of 228 |
+| Drawn begins of a zone, about 7, 2.5, 10 pictures per second: right | 45 of 66, 50 of 93, 22 of 28 | 40 of 66, 53 of 93, 19 of 28 |
+| Drawn ends of a limit or of all limits, seeds 41401-41402: right | 53 of 60 | 53 of 60 |
+| **Boards for lanes with other signs on them**, seeds 42911-42916: wrong | 1 of 395 | **2 of 395** |
+| Boards for lanes without signs, with those of the official drawings, with signs of the third program, seeds 42902, 42901, 41701: wrong | 0 of 63, 0 of 64, 0 of 52 | 0 of 63, 0 of 64, 0 of 52 |
+| Weights, sizes and other things; zones for something else and their ends: wrong | 1 of 160; 0 of 40 | 1 of 160; 0 of 40 |
+| Limits that are small, blurred, turned or partly hidden; other limits; a sign beside a board for lanes; a limit on one pole with a weight: right | 37 of 45; 41 of 45; 41 of 44; 51 of 54 | 37 of 45; 41 of 45; 41 of 44; 51 of 54 |
+| Round signs of `test_sequences.py`, seed 42701, 37 signs: silent, wrong | 2, 0 | 1, 0 |
+| 18 development drives (USA) as they are, 2.5 pictures per second, seed 45001: limits shown | not run again | 0 |
+
+**The real signs** stand at other exits of 30 zones, at least 250 m from every picture of the older tests, and got their label by eye before the
+answers were looked at. 17 of them were found by eye alone, the other 8 among places that the finder saw with a much lower limit (0.2 instead of 0.4).
+Of the 17 the version before read 5 at least once and 2 at least twice, now it is 9 and 5. All pictures from 75 m before a sign to 5 m behind it were
+used, 3 to 24 for each sign. The app takes more, about one per 1.2 m at 30 km/h.
+
+13 of the 25 signs are never read as an end in the pictures of 1280 pixels. In the picture in which they were found the finder gives 19 of them more
+than 0.2, but only 9 more than the 0.4 that the app asks for. So it does see most of them, it is only not sure enough. That is the next thing to
+repair.
+
+**The begins that are lost**, 5 with about 7 pictures per second and 4 with 10, all stand behind an end that the version before had missed: there 30
+was still on the display by chance. Of the 126 where both versions showed something else before, 60 are read now, before it was 57. For the driver it
+is a change all the same: if the end is read now and the next begin is missed, "general rules" is shown where 30 applies.
+
+**The one board for lanes more that is wrong now** is a 515-21. Both versions take its lines for an end in three pictures. Before, the doubt about
+what is below the sign kept that from counting. Now an end counts in spite of that doubt, see "The repair" above. The rule decides seldom: of 50 drawn
+ends that were read well on these ways, 3 had such a doubt.
 
 ## Known limits
 
@@ -422,26 +442,30 @@ probability and 0.09 pixels.
 - Before the direction of the camera is calibrated, places are less exact and more signs are missed.
 - 5 and 10 km/h did not occur in the drawn drives, 20 only twice, 10 once among the real German signs.
 - After a sign the limit appears 15 m later or more.
-- **The end of a zone (274.2) is still missed often**: in the first test 14 of 62 drawn ones with 2.5 pictures per second and 0 of 21 with 10, in the
-  independent check 62 of 123 and 11 of 42, with 7 pictures per second 10 of 38, of 31 real ones in single pictures 5. Then 30 stays on the display
-  until the next sign, a turn, or 300 m at more than twice the limit. The finder often sees this sign in one picture only, or takes the whole board
-  for its round part.
-- Dark twigs across a begin of a zone can look like the lines of its end: 15 of 650 drawn single views. Of 157 such begins in drives none was shown
-  as an end, two made the limit unknown.
+- **The end of a zone (274.2) is still missed often.** Drawn ones with about 7 pictures per second: 3 of 36, 3 of 31 and, in the check with more
+  difficult ones, 17 of 46. With 2.5: 11 of 41, 6 of 29 and 28 of 64. Of 25 real signs 13 were not read once on the way past them, mostly because the
+  finder is not sure enough. Then 30 stays on the display until the next sign, a turn, or 300 m at more than twice the limit.
+- **The begin of a zone (274.1) is missed more often than its end**, 17 of 60 and 7 of 36 drawn ones with about 7 pictures per second. Mostly the
+  number is read well, but the word "ZONE" below the ring is taken for a plate that cannot be read.
+- Dark twigs across a begin of a zone can look like the lines of its end: 8 of 481 drawn single views, before it was 9. In drives none of 26 such
+  begins was shown as an end, in the check before two of 157 made the limit unknown.
+- An end with a plate for others, for example lorries, counts for us if the plate cannot be read. With a plate that is read surely it does not. For
+  the same reason the lines of a board for lanes can now delete a limit a little more easily, see "Check of the last training".
 - The yellow sign for the end of a diversion (457.2, "Umleitung" crossed out in red) looks like the lower half of the end of a
   town. The network knows it now, and the comparison of colours in `sign_net` is the second line. In front of a wall in exactly the
   yellow of the sign neither of them is safe.
 - About 37 real boards for lanes were found for the test, and none of them was misread. None had a speed printed on it, so
   that case is tested with drawings only. 143 more official drawings of such boards could not be loaded from Wikimedia Commons and are
   not part of the test.
-- **Weights that look like speeds**: a few drawn ones are still shown as a limit, 4 of 635 (before 7), two of them half covered, two in full view. The
-  "t" cannot be read below 11 pixels, and not at all if it is covered. A real "6 t" with the letter close to the digit and a real ban for lorries
-  behind a bush were read as a limit in 15 % and 68 % of the single views by the reader before, that was not measured again. Only eight real signs of
-  this kind could be tested.
+- **Weights that look like speeds**: a few drawn ones are still shown as a limit, 4 of 635 in the training before the last one, two of them half
+  covered, two in full view. The "t" cannot be read below 11 pixels, and not at all if it is covered. A real "6 t" with the letter close to the digit
+  and a real ban for lorries behind a bush were read as a limit in 15 % and 68 % of the single views by the reader before, that was not measured
+  again. Only eight real signs of this kind could be tested.
 - Old limits with a small "km" behind the number (1970) are read less surely than others and are often missed.
 - Round company signs, some with a slash, and round clocks can be read as "general rules" and delete the limit: 3 of 105 look-alikes, all company
   signs. The badge on the back of a car is read like that as well, but it hangs too low to count.
-- A round sign printed on a board for lanes is ignored, also if it is the only one that announces a lower limit for our lane.
+- A round sign printed on a board for lanes is ignored, also if it is the only one that announces a lower limit for our lane. On the board 523-30, with
+  a round sign on one of two arrows, that does not always work: it counted at 7 of 34 drawn boards, though it is meant for one lane only.
 - The town sign of a side road on the right counts for us if it stands less than 10 m to the right and faces us. Seen once in the
   real pictures: 50 came 60 m too early.
 - The end of a town at another road 8.5 to 16 m to the left would count for us. None was seen in the real pictures.
@@ -544,11 +568,10 @@ python nets.py finder.pt reader.pt board_finder.pt board_reader.pt ../bundled/si
 python to_tflite.py ../bundled/signs.onnx ../bundled                                       # packages: ../convert/README.md
 ```
 
-Weights came after that. Only `sign` is trained, so the answers for the plates stay exactly the same, and with them both finders and the reader of
-the town signs. `--old` keeps the certainty for limits and ends, `--same` all old answers in real pictures without a label. The
-drawings and the covers were improved between the steps (more and smaller letters, then look-alikes that are half covered, at last "9t" with the letter close to
-a single digit), so a new run
-gives a similar network, not the same one.
+Weights came after that. Only `sign` is trained, so the answers for the plates stay exactly the same, and with them both finders and the reader of the
+town signs. `--old` keeps the certainty for limits and ends, `--same` all old answers in real pictures without a label. The drawings and the covers
+were improved between the steps (more and smaller letters, then look-alikes that are half covered, at last "9t" with the letter close to a single
+digit), so a new run gives a similar network, not the same one.
 
 ```
 cp reader.pt reader_old.pt
@@ -574,12 +597,12 @@ python nets.py finder.pt reader.pt board_finder.pt board_reader.pt ../bundled/si
 python to_tflite.py ../bundled/signs.onnx ../bundled
 ```
 
-Ends of a zone came last, again only in the reader of the round signs, in two parts. `sign` learns the zones. `plate` learns that the word "ZONE" below
-the ring names nobody: before, that made one of four zone signs void. Ends that the old reader was not sure about are free, everything else that
+Ends of a zone came last, again only in the reader of the round signs, in two parts. `sign` learns the zones. `plate` learns that the word "ZONE"
+below the ring names nobody: before, that made one of four zone signs void. Ends that the old reader was not sure about are free, everything else that
 it knew has to stay. In the step that makes `e.pt` plates that it was not sure about were free, too, but with that part alone the printed "60" of
-`test_signs` was shown, so only about a quarter of it is left. The drawings were improved between the steps (a red that the sun has taken, no plates below
-the boards), so a new run gives a similar network, not the same one. The first step was stopped after 1000 of 1500 steps. Two real signs "Lärmschutz"
-of set A and the printed "60" had a say in the choice of the last mixture.
+`test_signs` was shown, so only about a quarter of it is left. The drawings were improved between the steps (a red that the sun has taken, no plates
+below the boards), so a new run gives a similar network, not the same one. The first step was stopped after 1000 of 1500 steps. Two real signs
+"Lärmschutz" of set A and the printed "60" had a say in the choice of the last mixture.
 
 ```
 cp reader.pt reader_old.pt
@@ -609,6 +632,18 @@ $P --keep 3 --scenes w.npz --scenes x.npz --scenes v.npz --steps 800 --rate 7e-4
 $P --keep 2 --scenes v.npz --scenes x.npz --scenes w.npz --steps 1400 --rate 1e-3 --start reader_old.pt --out g.pt
 python mix.py g.pt f.pt plates.pt --share 0.5
 python mix.py plates.pt signs.pt reader.pt --share 1 --plate 0                             # the part for the plates of the one, the rest of the other
+python nets.py finder.pt reader.pt board_finder.pt board_reader.pt ../bundled/signs.onnx
+python to_tflite.py ../bundled/signs.onnx ../bundled
+```
+
+The last training is only for the part `far` of the reader of the round signs. It takes about 3 minutes of processor time. It begins as a copy of
+`fit` and learns from drawings with many ends of a zone, half of them seen as the finder sees them when it takes the whole board. `--keep` holds
+everything else. A version without it, for all signs, read the ends just as well but lost two real limits in set B, so limits have their own part now.
+
+```
+$Z --count 5000 --seed 91 --lanes 0.2 --measures 0.3 --zones 0.55 --ends 0.4 --out y.npz
+$Z --count 5000 --seed 92 --lanes 0.2 --measures 0.3 --zones 0.5 --ends 0.35 --out z.npz
+python train.py far --check check.npz --scenes y.npz --scenes z.npz --scenes e.npz --keep 5 --steps 3300 --batch 160 --rate 2.5e-3 --start reader.pt --out reader.pt
 python nets.py finder.pt reader.pt board_finder.pt board_reader.pt ../bundled/signs.onnx
 python to_tflite.py ../bundled/signs.onnx ../bundled
 ```

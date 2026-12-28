@@ -1,9 +1,11 @@
 """Trains the finder or the reader on scenes from make_scenes.py.
 
-usage: train.py finder|reader|sign|plate --scenes a.npz [--scenes b.npz] --check c.npz --steps 6000 --out finder.pt [--start old.pt]
+usage: train.py finder|reader|sign|plate|far --scenes a.npz [--scenes b.npz] --check c.npz --steps 6000 --out finder.pt [--start old.pt]
                 [--extra crops.npz [--extra ...]] [--same crops.npz [--same ...]] [--finder finder.pt]
 
 sign, plate: go on with a finished reader (--start) and change only the part that reads the signs or the plates.
+far: only the part that says how far the finder was off where no limit is read, so every single view is read as before, but the app looks again at a
+        better place. The finder often takes the white board of a zone for the round sign on it: that is learned, --keep holds all other corrections.
 --extra: views of things that are no sign but were taken for one, see mine.py. With `label` in the file: of real signs.
 --finder: whatever this finder takes for a sign in the scenes is taught, too. That is what the reader gets to see in the app.
 --keep: weight of the old answers for sign and plate, those of --old or else of --start. Where that reader was right about a sign for us before, it has to stay as
@@ -171,13 +173,16 @@ def add_mistakes(scenes, finder, limit=0.25):
 class Views:
     """Pool of sign and plate views, cut anew from the scenes with small mistakes of the finder."""
 
-    def __init__(self, scenes, rng, plates=False):
+    def __init__(self, scenes, rng, plates=False, boards=0):
         self.scenes, self.rng, self.plates = scenes, rng, plates         # plates: mostly signs that have one
+        self.boards = boards                   # share of the ends of zones where the finder takes the whole board for the sign
         self.known = [i for i, L in enumerate(scenes.labels) if len(L) and (L[:, 5] != 2).any()]
 
-    def off(self, x, y, d, end):
+    def off(self, x, y, d, end, zone=False):
         """The finder misses by a few percent, much more now and then, above all at the lines of an end; the app looks again after the correction."""
         r = self.rng
+        if zone and r.random() < (self.boards if end else 0.3 * self.boards):
+            return x + r.normal(0, 0.06) * d, y + r.normal(0.05, 0.08) * d, d * math.exp(r.normal(0.38, 0.16))
         k = 2.5 if end and r.random() < 0.3 else 1.0 if r.random() < 0.6 else 0.3
         return x + k * r.normal(0, 0.05) * d + r.normal(0, 0.2), y + k * r.normal(0, 0.05) * d + r.normal(0, 0.2), d * math.exp(k * r.normal(-0.03, 0.13))
 
@@ -192,7 +197,7 @@ class Views:
                 if self.plates and (plate == NO_PLATE_LABEL or (plate == 0 and r.random() < 0.7)):
                     continue
                 true = x, y, d
-                x, y, d = self.off(x, y, d, cls == END)
+                x, y, d = self.off(x, y, d, cls == END, plate == PLATES.index('info'))
                 S.append(view(m, x, y, d, True))
                 P.append(view(m, x, y, d, False))
                 a.append(int(cls))
@@ -252,7 +257,7 @@ def check_reader(net, views, count=6):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('part', choices=['finder', 'reader', 'sign', 'plate'])
+    ap.add_argument('part', choices=['finder', 'reader', 'sign', 'plate', 'far'])
     ap.add_argument('--scenes', action='append', required=True)
     ap.add_argument('--check', required=True)
     ap.add_argument('--extra', action='append')
@@ -276,19 +281,23 @@ def main():
     finder = a.part == 'finder'
     net = nets.Finder() if finder else nets.Reader(CLASSES, len(PLATES))
     if a.start:
-        net.load_state_dict(torch.load(a.start, weights_only=True))
+        weights = torch.load(a.start, weights_only=True)
+        if a.part == 'far':                                    # begins as a copy of `fit`
+            weights.update({k.replace('fit', 'far'): v for k, v in weights.items() if k.startswith('fit.')})
+        net.load_state_dict(weights)
     size = a.batch or (20 if finder else 160)
     if a.finder and not finder:
         guide = nets.Finder()
         guide.load_state_dict(torch.load(a.finder, weights_only=True))
         add_mistakes(scenes, guide)
         add_mistakes(check, guide)
-    views, held = Views(scenes, rng, a.part == 'plate'), Views(check, np.random.default_rng(3))
+    views, held = Views(scenes, rng, a.part == 'plate', 0.5 if a.part == 'far' else 0), Views(check, np.random.default_rng(3))
     extra = None
     if a.extra:
         extra = real_views(a.extra, OTHER)
     same = real_views(a.same, UNKNOWN) if a.same else None
-    learning = [*net.plate.parameters()] if a.part == 'plate' else [*net.sign.parameters(), *net.fit.parameters()] if a.part == 'sign' else [*net.parameters()]
+    parts = {'plate': [net.plate], 'far': [net.far], 'sign': [net.sign, net.fit, net.far]}.get(a.part, [net])
+    learning = [w for part in parts for w in part.parameters()]
     before = copy.deepcopy(net)
     if a.old:
         before.load_state_dict(torch.load(a.old, weights_only=True))
@@ -314,6 +323,16 @@ def main():
                     with torch.no_grad():
                         old = before.plate(p)
                     loss = loss + a.keep * like_before(net.plate(p), old, old.argmax(1), torch.ones(len(p), dtype=torch.bool))
+        elif a.part == 'far':
+            s, _, la, lb, lf, _ = views.batch(size)
+            net.eval()
+            with torch.no_grad():
+                x = net.sign[:6](nets.level(recolour(s, rng)))
+                goal = before.fit(x)                       # everything else is corrected like before
+            learn = (lb == PLATES.index('info')) & ((la == END) | (lf[:, 2] < -0.25))
+            goal[learn] = lf[learn]
+            off = F.smooth_l1_loss(net.far(x), goal, beta=0.03, reduction='none').mean(1)
+            loss = off[learn].mean() + a.keep * off[~learn].mean()
         else:
             s, p, la, lb, lf, _ = views.batch(size)
             for more in (extra, same):

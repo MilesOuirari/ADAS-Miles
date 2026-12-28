@@ -24,7 +24,7 @@ constexpr float  kBoardFound = 0.40f;
 constexpr size_t kMostBoards = 4;
 constexpr int    kFineWidth = 1280;             // wider pictures are reduced
 constexpr float  kMostOff = 0.35f;              // largest correction, in diameters or widths
-constexpr float  kLookAgain = 0.05f;            // a sign that was further off than this is read a second time
+constexpr float  kLookAgain = 0.05f;            // a sign that was further off than this is read again
 
 // The finder has one size for all pictures and is moved over them. An answer about a round sign depends on up to 60
 // pixels around it. One about a town sign on up to 122, but it learned to do with less at the borders of pictures.
@@ -283,8 +283,15 @@ void SignNet::read(const Image& image, std::vector<Disc>& discs, std::vector<Rea
     if (!loaded() || discs.empty() || image.width() < 2 || image.height() < 2) return;
     readings.resize(discs.size());
     for (size_t i = 0; i < discs.size(); ++i) {
-        const float off = impl_->readOne(image, discs[i], readings[i]);
-        if (off > kLookAgain && readings[i].sign[kOtherClass] < 0.95f) impl_->readOne(image, discs[i], readings[i]);
+        // The finder may take the whole white board of a zone for the round sign on it. Then the first look says "something
+        // else" but knows where the ring is, the second one comes close, and the third one reads it.
+        const float none = discs[i].board() ? 0.95f : 0.99f;
+        for (int look = 1; look <= 3; ++look) {
+            const float off = impl_->readOne(image, discs[i], readings[i]);
+            const auto& says = readings[i].sign;
+            if (off <= kLookAgain || says[kOtherClass] >= none) break;
+            if (look == 2 && (discs[i].board() || says[kEndClass] + says[kOtherClass] < 0.5f)) break;  // a limit is near enough by now
+        }
         auto& kind = readings[i].sign;
         if (kind[kTownEndClass] > 0.5f && upperHalfMissing(image, discs[i])) {
             kind[kOtherClass] += kind[kTownEndClass];

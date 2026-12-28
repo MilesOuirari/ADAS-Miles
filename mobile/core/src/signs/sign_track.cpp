@@ -153,6 +153,11 @@ bool SignTracker::judge(const Track& t, const Spot& car, PassedSign& out) const 
             for (Plate q : kinds) if (p[q] > p[out.plate] || out.plate == PLATE_NONE) out.plate = q;
             out.plate_sure = p[out.plate] / t.plate_weight > 0.6f;
         }
+        // Ends hardly ever have a plate. What cannot be read below one is most likely the word on the board of a zone.
+        if (best == kEndClass && !out.plate_sure) {
+            out.plate = PLATE_NONE;
+            out.plate_sure = true;
+        }
     }
     const Relative at = seenFrom(car, t.x, t.y);
     out.right = static_cast<float>(at.right);

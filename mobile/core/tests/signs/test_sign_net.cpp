@@ -206,6 +206,36 @@ void endOfDiversion() {
     }
 }
 
+/// The finder often takes the whole white board at the end of a zone for the sign. The reader has to find the ring on it.
+void ringOfAZone() {
+    struct Board { const char* name; float x, y, d; int smallest; };        // place of the ring in the drawing [px]
+    SignNet net;
+    CHECK(net.load(here() + "../../../models/bundled/signs.tflite", 1));
+    for (const Board& b : {Board{"zone_end.ppm", 61.0f, 45.7f, 73.0f, 4}, Board{"zone_end_20.ppm", 60.0f, 49.3f, 85.7f, 3}}) {
+        const Drawing art(b.name);
+        for (int k = 1; k <= b.smallest; ++k) for (const uint8_t behind : {uint8_t{60}, uint8_t{120}, uint8_t{190}}) {
+            Image m = picture(640, 480);
+            std::fill(m.rgb.begin(), m.rgb.end(), behind);
+            const int side = art.wide / k;
+            for (int j = 0; j < side; ++j) for (int i = 0; i < side; ++i) for (int c = 0; c < 3; ++c) {
+                int sum = 0;
+                for (int q = 0; q < k * k; ++q) sum += art.rgb[static_cast<size_t>(3 * ((k * j + q / k) * art.wide + k * i + q % k) + c)];
+                m.rgb[static_cast<size_t>(3 * ((200 + j) * 640 + 300 + i) + c)] = static_cast<uint8_t>(sum / (k * k));
+            }
+            const float half = 0.5f * static_cast<float>(side), s = 1.0f / static_cast<float>(k);
+            for (const float reach : {1.0f, 1.5f}) {                            // half as large again: that takes the third look
+                std::vector<Disc> one{{300 + half, 200 + half, reach * 2 * half, 1}};
+                std::vector<Reading> readings;
+                net.read(m, one, readings);
+                CHECK(readings[0].sign[kEndClass] > 0.5f);
+                NEAR(one[0].x, 300 + s * b.x, 0.1 * s * b.d + 0.5);
+                NEAR(one[0].y, 200 + s * b.y, 0.1 * s * b.d + 0.5);
+                NEAR(one[0].d, s * b.d, 0.15 * s * b.d);
+            }
+        }
+    }
+}
+
 /// The finder looks through windows: a sign on their border must be found once and at the right place.
 void borders(const std::string& drawing) {
     const Drawing art(drawing);
@@ -246,6 +276,7 @@ int main() {
     anyPicture();
     lowerHalfOnly();
     endOfDiversion();
+    ringOfAZone();
     borders("limit_50.ppm");
     borders("town.ppm");
     return REPORT();

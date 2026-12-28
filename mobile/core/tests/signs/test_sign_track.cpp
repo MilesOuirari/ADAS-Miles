@@ -180,6 +180,29 @@ void uncertainPlate() {
     }
 }
 
+/// "ZONE" below the ring of an end is often taken for a plate. Only a plate that was read well makes an end void.
+void plateBelowAnEnd() {
+    struct Case { std::array<float, PLATE_COUNT> plate; Plate seen; };
+    const Case cases[] = {{{0.2f, 0.1f, 0.4f, 0.1f, 0.2f}, PLATE_NONE},
+                          {{0.1f, 0.1f, 0.1f, 0.5f, 0.2f}, PLATE_NONE},
+                          {{0.0f, 0.0f, 0.3f, 0.0f, 0.7f}, PLATE_NONE},
+                          {{0.1f, 0.1f, 0.7f, 0.1f, 0.0f}, PLATE_OTHERS},
+                          {{0.0f, 0.1f, 0.1f, 0.8f, 0.0f}, PLATE_TIME}};
+    for (const Case& c : cases) for (const int kmh : {-1, 30}) {
+        Drive d;
+        SignTracker tracker;
+        std::vector<PassedSign> all;
+        d.run({Board{60, 4.5f, 2.4f, 0.6f, kmh}}, [&](const Spot& car, const std::vector<Disc>& discs, std::vector<Reading> readings) {
+            for (Reading& r : readings) r.plate = c.plate;
+            for (const auto& p : tracker.update(d.cam, d.pose, 0, car, discs, readings)) all.push_back(p);
+        });
+        CHECK(all.size() == 1 && all[0].sure && all[0].kmh == kmh);
+        if (all.empty()) continue;
+        CHECK(all[0].plate_sure == (kmh < 0 || c.seen != PLATE_NONE));       // a limit with an unknown plate stays in doubt
+        if (all[0].plate_sure) CHECK(all[0].plate == c.seen);
+    }
+}
+
 Board board(int kmh, float right = 5.0f, float size = 0.7f, float height = 2.0f) {
     return Board{60, right, height, size, kmh, PLATE_NONE, 0, true};
 }
@@ -298,6 +321,7 @@ int main() {
     waitingInFrontOfASign();
     oneGoodLook();
     uncertainPlate();
+    plateBelowAnEnd();
     townSigns();
     smallTownSign();
     townSignWithPoorMotion();
