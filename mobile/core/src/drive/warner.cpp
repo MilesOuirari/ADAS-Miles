@@ -14,8 +14,7 @@ constexpr float kFirmBraking     = 3.0f;      ///< CAUTION, when the speed diffe
 constexpr float kFirmSteady      = 3.6f;      ///< CAUTION, when it stays the same
 constexpr float kLeastClosing    = 1.5f;      ///< Slower approaches are parking and queueing [m/s]
 constexpr float kLeastSpeed      = 3.5f;      ///< [m/s]
-constexpr float kAccelNoise      = 0.6f;      ///< Measured acceleration of others below this counts as none
-constexpr float kDoubt           = 1.5f;      ///< Even if the other one is this many sigmas faster than measured,
+constexpr float kDoubt           = 1.3f;      ///< Even if the other one is this many sigmas faster than measured,
 constexpr float kDoubtShare      = 0.5f;      ///< this share of the braking must be needed
 constexpr float kPersonSpeed     = 110 / 3.6f;   ///< Faster only on motorways, where a "person" is a mistake
 constexpr float kPersonQuick     = 70 / 3.6f;    ///< Below, a short look at a person is enough
@@ -98,8 +97,6 @@ struct Border {
         rate += 0.3f * g * off / 0.2f;
     }
 };
-
-bool speedKnown(const EgoMotion& e) { return std::isfinite(e.speed) && e.speed_sigma < 3; }
 
 } // namespace
 
@@ -200,10 +197,10 @@ void Warner::Impl::judge(Known& k, const Track& o, const LiveState& s) {
     const bool  look = o.unseen < k.last.unseen + 0.5f * dt;       // measured again since the last call
     const bool  person = o.cls == ObjClass::PERSON;
     const float hidden = o.unseen - s.perf.age;                    // a slow phone does not hide anybody
-    const bool  own_known = speedKnown(s.ego);
+    const bool  own_known = speedSure(s.ego);
     const float closing = -o.vx;
-    const float speed = own_known ? s.ego.speed : std::max(0.0f, closing);
-    const float accel = own_known && std::isfinite(s.ego.accel) ? s.ego.accel : 0;
+    Approach a = approach(o, s.ego);
+    const float speed = a.speed, accel = own_known && std::isfinite(s.ego.accel) ? s.ego.accel : 0;
     const float curvature = std::isfinite(s.lanes.curvature) ? s.lanes.curvature : 0;
 
     k.farthest = std::max(k.farthest, o.x);
@@ -218,7 +215,7 @@ void Warner::Impl::judge(Known& k, const Track& o, const LiveState& s) {
     k.steady = hidden < 0.35f && std::fabs(o.vx - k.usual) < std::max(3.0f, 0.3f * closing) ? k.steady + dt : 0;
     const bool sure = o.reliable || (o.ttc_reliable && k.steady >= 0.7f);
 
-    const float other = speed + o.vx, contact = closing > 0.1f ? o.x / closing : kInf;
+    const float other = a.other_speed, contact = closing > 0.1f ? o.x / closing : kInf;
     const float reach = half_car + 0.5f * o.width + 0.3f;
     const float later = off + k.off_rate * std::min(contact, person ? 1.0f : 1.8f);
     const bool  leaves = off * k.off_rate > 0 && std::fabs(later) > reach;
@@ -226,17 +223,10 @@ void Warner::Impl::judge(Known& k, const Track& o, const LiveState& s) {
     const float sideways = std::fabs(curvature) * speed * speed;
     float settle = o.id == s.lead_id || (person && speed < kPersonQuick) ? 0.2f : 0.5f;
     if (own_known && other < 1.5f && sideways > 1.0f) settle = 0.8f;
-    bool ahead = o.in_path && sure && s.pose.valid && !leaves && k.in_path >= settle && k.credible(speed);
+    bool ahead = o.in_path && sure && !o.refuted && s.pose.valid && !leaves && k.in_path >= settle && k.credible(speed);
     if (own_known && other < 1.5f) ahead = ahead && std::fabs(off) < reach;
     if (own_known && other < -2.5f) ahead = ahead && sideways < 0.7f && std::fabs(off) < 0.9f && k.in_path >= 0.8f;
 
-    Approach a{};
-    a.gap = o.x;
-    a.speed = speed;
-    a.accel = std::min(accel, 1.0f);
-    a.other_speed = other;
-    const float push = (std::isfinite(o.ax) ? o.ax : 0) + accel;
-    a.other_accel = std::clamp(push > 0 ? std::max(0.0f, push - kAccelNoise) : std::min(0.0f, push + kAccelNoise), -9.0f, 1.5f);
     const bool moving = speed > kLeastSpeed && closing > kLeastClosing;
     const auto braking_needed = [&] {
         return ahead && moving ? brakingNeeded(a, kReaction * set.closing_sensitivity) * set.closing_sensitivity : 0;
@@ -266,7 +256,7 @@ void Warner::Impl::closingIn(const LiveState& s, bool person) {
     const AlertKind kind = person ? AlertKind::PERSON_AHEAD : AlertKind::CLOSING_IN;
     // Cyclists are vehicles, but the driver may as well expect them under "people".
     const auto wanted = [&](ObjClass c) {
-        if (person) return set.person && (!speedKnown(s.ego) || s.ego.speed < kPersonSpeed);
+        if (person) return set.person && (!speedSure(s.ego) || s.ego.speed < kPersonSpeed);
         return set.closing_in || (set.person && c == ObjClass::BICYCLE);
     };
     if (!wanted(person ? ObjClass::PERSON : ObjClass::BICYCLE)) { if (of(kind).on()) end(kind); return; }
@@ -296,7 +286,7 @@ void Warner::Impl::closingIn(const LiveState& s, bool person) {
 void Warner::Impl::tooClose(const LiveState& s) {
     Active& a = of(AlertKind::TOO_CLOSE);
     const Track* lead = s.lead();
-    const bool usable = set.too_close && s.pose.valid && speedKnown(s.ego) && lead && lead->reliable && lead->cls != ObjClass::PERSON &&
+    const bool usable = set.too_close && s.pose.valid && speedSure(s.ego) && lead && lead->reliable && lead->cls != ObjClass::PERSON &&
                         s.ego.speed + lead->vx > 5;
     const float gap = usable ? lead->x / std::max(0.1f, s.ego.speed) : kInf;
     // Somebody who just moved in front of us, or drives away, solves it without our driver.
@@ -338,7 +328,7 @@ void Warner::Impl::speeding(const LiveState& s) {
 void Warner::Impl::laneDrift(const LiveState& s) {
     Active& a = of(AlertKind::LANE_DRIFT);
     const LaneState& l = s.lanes;
-    const bool usable = set.lane_drift && l.valid && s.pose.valid && speedKnown(s.ego) && s.ego.speed > 60 / 3.6f &&
+    const bool usable = set.lane_drift && l.valid && s.pose.valid && speedSure(s.ego) && s.ego.speed > 60 / 3.6f &&
                         l.width > 2.4f && l.width < 4.5f && std::fabs(l.curvature) * s.ego.speed * s.ego.speed < 1.2f;
     left.update(usable ? l.left : LaneLine(), dt);
     right.update(usable ? l.right : LaneLine(), dt);
@@ -360,7 +350,7 @@ void Warner::Impl::laneDrift(const LiveState& s) {
 
 void Warner::Impl::leadMoved(const LiveState& s) {
     Active& a = of(AlertKind::LEAD_MOVED);
-    const bool standing = set.lead_moved && speedKnown(s.ego) && s.ego.speed < 0.4f;
+    const bool standing = set.lead_moved && speedSure(s.ego) && s.ego.speed < 0.4f;
     if (!standing) {
         waiting_behind = 0;
         if (a.on()) end(AlertKind::LEAD_MOVED);

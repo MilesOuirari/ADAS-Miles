@@ -34,13 +34,29 @@ Estimate combine(const Belief& start, const std::vector<Belief>& beliefs);
 class GroundSum {
 public:
     /// `pose` is the one the shifts were measured with, `now` the present knowledge.
-    /// False if the patches contradict each other.
+    /// False if the patches contradict each other or are still too few.
     bool add(const std::vector<GroundShift>& shifts, const CameraPose& pose, const Estimate& now);
     bool belief(Belief& out) const;
+    /// Pairs of pictures that agree with each other.
+    int  pairs() const { return pairs_ + (agreed_ ? static_cast<int>(few_.size()) : 0); }
+    /// Begins the next second. Patches that were too few go on waiting for others.
+    void next();
 
 private:
+    /// Two pictures and the patches found in both.
+    struct Pair {
+        double at[UNKNOWNS];                  ///< Pose they were measured with
+        std::vector<GroundShift> shifts;
+    };
+    static bool fit(std::vector<Pair>& pairs, const Estimate& now, bool search, Belief& out);
+    bool gather(Pair& pair, const Estimate& now);
+    void settle();
+
     Belief sum_;
-    int    pairs_ = 0;
+    int    pairs_ = 0;                        ///< In `sum_`
+    std::vector<Pair> few_;                   ///< With too few patches to be judged alone
+    Belief together_;                         ///< What they say together
+    bool   agreed_ = false;                   ///< They say something
 };
 
 } // namespace calib

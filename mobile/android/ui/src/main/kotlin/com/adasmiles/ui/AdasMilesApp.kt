@@ -74,6 +74,7 @@ import com.adasmiles.ui.cars.FillUpScreen
 import com.adasmiles.ui.design.Icons
 import com.adasmiles.ui.design.Miles
 import com.adasmiles.ui.design.MilesTheme
+import com.adasmiles.ui.design.NoRoom
 import com.adasmiles.ui.design.Space
 import com.adasmiles.ui.design.Text
 import com.adasmiles.ui.design.Type
@@ -135,6 +136,7 @@ internal fun isNight(look: Look, phone: Boolean, state: DriveState, now: Long): 
 fun AdasMilesApp(deps: UiDeps, info: WindowInfo = WindowInfo()) {
     val settings by deps.settings.settings.collectAsStateWithLifecycle()
     val phase by phaseOf(deps)
+    val full by deps.disk.full.collectAsStateWithLifecycle()
     val dark = isSystemInDarkTheme()
     val night by remember(deps, settings.look, dark) {
         deps.drive.state.map { isNight(settings.look, dark, it, deps.now()) }.distinctUntilChanged()
@@ -151,12 +153,15 @@ fun AdasMilesApp(deps: UiDeps, info: WindowInfo = WindowInfo()) {
     MilesTheme(night) {
         CompositionLocalProvider(LocalFormat provides rememberFormat(settings)) {
             Box(Modifier.fillMaxSize().background(Miles.colors.skyLow)) {
-                when (stageOf(settings, phase)) {
+                val stage = stageOf(settings, phase)
+                when (stage) {
                     Stage.DRIVE -> DriveHost(deps, night, info.pictureInPicture, destination, { destination = null })
                     Stage.WELCOME -> WelcomeScreen(deps, night)
                     Stage.APP -> if (info.pictureInPicture) deps.views.Scene(Scene.Parked, SceneLook(night = night, simple = true), Modifier.fillMaxSize())
                     else pages.SaveableStateProvider("pages") { Pages(deps, night) { destination = it } }
                 }
+                // Asks for nothing that could not wait until the drive is over.
+                if (full && stage != Stage.DRIVE) NoRoom(deps.disk::seen)
             }
         }
     }

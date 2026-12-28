@@ -110,6 +110,9 @@ was removed: 36 MB less in the app.
 Two warnings in both cases, both confirmed by the radar. These drives hold no moment with a contact closer than 2.4 s, so they say nothing about
 urgent warnings.
 
+Both columns are from the same day and compare the networks. Tracking and the search for the position of the camera have changed since: with 8 bits the vehicle ahead is
+now seen in 98.9, 98.2, 92.4 and 83.1 % of the moments, with a middle error of 5.4, 8.5, 5.8 and 2.8 %. Between 15 and 50 m it is shown 5 to 8 % too near.
+
 What 8 bits cost: scores change by 0.02 (rms), those of very large objects by 0.1 to 0.2 (measured on the few cells that say "sure" in
 the coarsest map). The network with floats does not have this weakness; an NPU or GPU that is fast enough runs that one.
 

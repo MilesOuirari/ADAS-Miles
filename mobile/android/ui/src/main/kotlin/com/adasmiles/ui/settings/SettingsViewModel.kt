@@ -29,7 +29,7 @@ class SettingsViewModel(private val deps: UiDeps) : ViewModel() {
         .combine(deps.secondPhone?.bluetooth ?: flowOf(true)) { allowed, on -> allowed && on }.distinctUntilChanged()
         .mapLatest { if (it) deps.system.pairedDevices() else emptyList() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), emptyList())
 
-    fun deleteTrips() { viewModelScope.launch { deps.trips.deleteAll(); deps.incidents?.deleteAll() } }
+    fun deleteTrips() { viewModelScope.launch { deps.disk.write { deps.trips.deleteAll(); deps.incidents?.deleteAll() } } }
 }
 
 /** Currencies to choose from: those of the countries around, then the big ones. The phone's own comes first. */

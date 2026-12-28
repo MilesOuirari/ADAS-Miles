@@ -72,7 +72,7 @@
     <string name="measure_right">Rechts der Mitte</string>
     <string name="ready_title">Fertig</string>
     <string name="ready_holder">Steck das Handy hoch oder quer in die Halterung. Die Kamera muss die Straße sehen, nicht nur die Motorhaube.</string>
-    <string name="ready_learns">Auf den ersten Kilometern lernt die Kamera, wie sie sitzt. Danach erscheinen Abstände.</string>
+    <string name="ready_learns">Auf den ersten Kilometern lernt die Kamera, wie sie sitzt. Danach erscheinen Abstände und Warnungen.</string>
     <string name="ready_home">Fertig</string>
     <string name="ready_demo">Demofahrt</string>
     <!-- Home -->
@@ -127,7 +127,7 @@
     <string name="sight_covered">Linse ist verdeckt</string>
     <string name="sight_shaking">Halterung wackelt</string>
     <string name="learning">Kamera lernt noch</string>
-    <string name="learning_detail">Abstände kommen gleich</string>
+    <string name="learning_detail">Abstände und Warnungen kommen gleich</string>
     <string name="trouble_camera">Kamera ist aus</string>
     <string name="trouble_hot">Handy ist zu heiß</string>
     <string name="trouble_no_warnings">Keine Warnungen</string>
@@ -250,6 +250,8 @@
     <string name="trip_delete_title">Diese Fahrt löschen?</string>
     <string name="trip_delete_text">Aufzeichnung und Diagramme sind dann endgültig weg.</string>
     <string name="trip_delete_logbook">Der Eintrag im Fahrtenbuch bleibt, bis du alle Fahrten löschst.</string>
+    <string name="no_room">Nicht gespeichert</string>
+    <string name="no_room_text">Auf dem Handy ist kein Platz mehr.</string>
     <string name="share_failed">Das hat nicht geklappt</string>
     <string name="share_failed_text">Die Datei konnte nicht geschrieben werden. Mach Speicher frei und versuch es noch einmal.</string>
     <string name="share_places">Orte mitschicken</string>

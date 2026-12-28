@@ -257,6 +257,25 @@ void brakesAgain() {
 }
 
 /// The phone needs its time for every picture: the warning comes from what was seen before.
+/// A second look contradicts: nothing comes nearer there. As soon as it does not any more, the warning comes.
+void refuted() {
+    Scene s;
+    s.speed = kmh(70);
+    s.actors = {car(110, 0)};
+    s.edit = [](LiveState& q, float) { for (Track& o : q.tracks) o.refuted = true; };
+    situation("refuted, stands there", s, 8, [](const Scene& r) { CHECK(r.count(CLOSING) == 0); });
+    s.edit = [](LiveState& q, float t) { for (Track& o : q.tracks) o.refuted = t < 2.5f; };
+    situation("refuted only at first", s, 8, [](const Scene& r) {
+        const float at = r.first(CLOSING, CRITICAL);
+        CHECK(r.first(CLOSING, CAUTION) >= 2.5f && at < 3.8f && r.contact - at > 1.5f);
+    });
+    // It says nothing about the distance to someone who drives along.
+    s.edit = [](LiveState& q, float) { for (Track& o : q.tracks) o.refuted = true; };
+    s.speed = kmh(100);
+    s.actors = {car(16, kmh(100))};
+    situation("refuted, but much too close", s, 10, [](const Scene& r) { CHECK(r.count(CLOSE) >= 1 && r.count(CLOSING) == 0); });
+}
+
 void lateResults() {
     for (const float latency : {0.15f, 0.3f, 0.45f}) {
         Scene s;
@@ -805,6 +824,7 @@ int main() {
     brakingFormula();
     closingIn();
     brakesAgain();
+    refuted();
     lateResults();
     closingInStaysSilent();
     onlyTimeToContact();

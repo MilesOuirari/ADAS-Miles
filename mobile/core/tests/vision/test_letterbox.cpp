@@ -79,12 +79,34 @@ int main() {
     CHECK(nightGamma(20) > 0.5f && nightGamma(20) < 0.7f);
     CHECK(nightGamma(55) > nightGamma(50) && nightGamma(50) > nightGamma(20));
 
-    // The headlights of an oncoming car do not make it day, a dull day does not become night, and the night ends.
-    Night dusk, dull;
-    CHECK(!dusk.at(1, 90) && dusk.at(2, 30));
-    for (double t = 2.1; t < 27; t += 0.1) CHECK(dusk.at(t, 90));
-    CHECK(!dusk.at(40, 90) && dusk.at(41, 30) && !dusk.at(3, 90));
-    CHECK(dull.at(1, 60) && !dull.at(1.1, 90));
+    // Day or night: a quarter of sky is enough above a dark road and dark houses, the lamps of a street are not.
+    const Part all{0, 0, 320, 240};
+    Image street = picture(320, 240);
+    const auto paint = [&](int y0, int y1, uint8_t v) { std::fill(street.rgb.begin() + y0 * 320 * 3, street.rgb.begin() + y1 * 320 * 3, v); };
+    paint(0, 240, 30);
+    paint(0, 30, 160);
+    CHECK(brightness(street, all) < 70 && skylight(street, all) == 160);
+    paint(0, 240, 30);
+    paint(0, 16, 250);
+    paint(120, 240, 250);
+    CHECK(skylight(street, all) == 30);
+    CHECK(skylight(Image{}, all) == 0);
+
+    // Neither street lamps in fog make it day nor a cloud night. After an underpass it is day again the sooner, the brighter it is.
+    Night n;
+    const auto over = [&](double from, double to, const auto& light, const auto& night) {
+        for (double t = from; t < to; t += 0.125) if (n.at(t, light(t)) != night(t)) return false;
+        return true;
+    };
+    const auto always = [](auto v) { return [v](double) { return v; }; };
+    CHECK(over(0, 40, [](double t) { const double k = std::fmod(t, 8); return k < 3 ? 30.0f : k < 6 ? 110.0f : 80.0f; }, always(true)));
+    CHECK(over(40, 60, always(185.0f), [](double t) { return t < 40.875; }));
+    CHECK(over(60, 70, always(75.0f), always(false)));
+    CHECK(over(70, 80, [](double t) { return t < 72 ? 60.0f : 80.0f; }, always(true)));
+    CHECK(over(80, 90, always(105.0f), [](double t) { return t < 84.875; }));
+    // The first picture of a recording decides at once.
+    CHECK(n.at(90, 30) && !n.at(5, 160));
+    CHECK(Night().at(0, 75));
 
     // Parts outside the picture and missing pixels are refused.
     CHECK(box.fill(i, {150, 0, 80, 64}, w, h, 1, t.data()) == 0);

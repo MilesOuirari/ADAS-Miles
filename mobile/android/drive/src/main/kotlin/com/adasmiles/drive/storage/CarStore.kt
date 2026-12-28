@@ -1,5 +1,7 @@
 package com.adasmiles.drive.storage
 
+import android.database.sqlite.SQLiteException
+import android.util.Log
 import com.adasmiles.contracts.CarProfile
 import com.adasmiles.contracts.CarRepository
 import com.adasmiles.contracts.FillUp
@@ -33,7 +35,7 @@ internal class CarStore(
     }
 
     /** Trips and logbook of the car stay. Its trips still need to know what it runs on. */
-    override suspend fun delete(id: Long) {
+    override suspend fun delete(id: Long) = dao.whole {
         dao.deleteFillUps(id)
         if (trips.hasTrips(id)) dao.remove(id) else dao.delete(id)
     }
@@ -43,16 +45,21 @@ internal class CarStore(
     /** Like [active], but asks the database: right after the start of the app the flow does not know the car yet. */
     suspend fun chosen(): CarProfile = dao.active().first()?.toProfile() ?: CarProfile()
 
-    /** The car of a new trip: always one that exists, so every trip belongs to a car. */
+    /**
+     * The car of a new trip: always one that exists, so every trip belongs to a car. Only on a full phone it is one that
+     * could not be stored: the drive begins all the same, because the warnings need no database.
+     */
     suspend fun forTrip(): CarProfile {
         val car = chosen()
-        return if (car.id != 0L) car else car.copy(name = defaultName).let { it.copy(id = save(it)) }
+        if (car.id != 0L) return car
+        val new = car.copy(name = defaultName)
+        return try { new.copy(id = save(new)) } catch (e: SQLiteException) { Log.e("miles", "new car: ${e.message}"); new }
     }
 
-    override suspend fun addFillUp(fillUp: FillUp) {
+    override suspend fun addFillUp(fillUp: FillUp) = dao.whole {
         dao.put(fillUp.toRow())
         val all = dao.fillUpsNow(fillUp.carId)
-        val newest = all.lastOrNull() ?: return
+        val newest = all.lastOrNull() ?: return@whole
         // Only the latest one says something about today; older ones may be entered later.
         if (newest.timeMillis == fillUp.timeMillis) {
             if (fillUp.pricePerUnit > 0) dao.setPrice(fillUp.carId, fillUp.pricePerUnit)
@@ -62,8 +69,8 @@ internal class CarStore(
         learn(fillUp.carId)
     }
 
-    override suspend fun deleteFillUp(id: Long) {
-        val old = dao.fillUp(id) ?: return
+    override suspend fun deleteFillUp(id: Long) = dao.whole {
+        val old = dao.fillUp(id) ?: return@whole
         dao.deleteFillUp(id)
         learn(old.carId)
     }

@@ -263,6 +263,7 @@ struct Emergency {
     float speed = 100 / 3.6f;                           ///< Own one [m/s]
     float brakes = 6;                                   ///< [m/s²]; 0 = found standing at body.ahead
     float dt = 0.1f, missed = 0;                        ///< Between two pictures [s], share of pictures without him
+    bool dark = false;                                  ///< Night: of a vehicle the band with its lamps is seen, no wheels
 };
 
 /// Drives behind him, he brakes, we do not. At most `never` of 100 runs may stay silent, and the
@@ -282,7 +283,11 @@ void warnsWhenBraking(const char* name, const Emergency& e, AlertKind kind, int 
         float heard = -1, t = 0;
         for (; b.ahead > 0.3f; t += e.dt) {
             if (e.brakes > 0 && t > 5) b.speed = std::max(-e.speed, b.speed - e.brakes * e.dt);
-            r.step([&](size_t, Detection&) { return between(0, 1, random) < e.missed; }, e.dt);
+            r.step([&](size_t, Detection& d) {
+                d.dark = e.dark;
+                if (e.dark) d.box.y1 -= 0.1f * d.box.height();
+                return between(0, 1, random) < e.missed;
+            }, e.dt);
             for (float later = 0; later < e.dt - 0.01f; later += 0.05f)
                 if (display(r, warner, later).kind == kind && heard < 0) heard = t + later;
         }
@@ -331,6 +336,20 @@ void standingInTheDark() {
     }
 }
 
+/// The boxes are less sure at night and yet must not hold back the warning that the car ahead brakes: it already waits for a
+/// second look at the picture.
+void brakingInTheDark() {
+    Emergency e;
+    e.dark = true;
+    e.speed = 80 / 3.6f;
+    e.body.ahead = 1.2f * e.speed;
+    e.body.score = 0.45f;
+    e.body.wander = 0.03f;
+    warnsWhenBraking("car brakes in the dark", e, AlertKind::CLOSING_IN, 2, 1.14f);
+    e.brakes = 8;
+    warnsWhenBraking("car brakes hard in the dark", e, AlertKind::CLOSING_IN, 2, 1.03f);
+}
+
 } // namespace
 
 int main() {
@@ -340,6 +359,7 @@ int main() {
     nothingInTheWay();
     unsteadyBoxes();
     standingInTheDark();
+    brakingInTheDark();
     realDanger();
     return REPORT();
 }

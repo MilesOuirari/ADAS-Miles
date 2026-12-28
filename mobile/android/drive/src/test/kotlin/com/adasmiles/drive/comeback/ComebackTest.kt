@@ -39,6 +39,7 @@ import com.adasmiles.drive.storage.MilesDatabase
 import com.adasmiles.drive.storage.TripFiles
 import com.adasmiles.drive.storage.TripStore
 import com.adasmiles.drive.storage.preferences
+import com.adasmiles.drive.storage.toRecord
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -129,7 +130,14 @@ class ComebackTest {
     }
 
     @Test fun `a drive goes on after a crash, with both parts of the trip`() {
-        begun().apply { drive(40); die() }
+        begun().apply {
+            // The trip is stored every five seconds on another thread, which may lag behind on a busy computer.
+            repeat(8) { n ->
+                drive(5)
+                steps.until("stored") { runBlocking { db.trips().unfinished().single().toRecord().totals.distanceM } > 100 * n + 80 }
+            }
+            die()
+        }
         val next = broughtBack()
         // At the same time the start of the app tidies up. The trip that has just begun is not one of those that were cut off.
         next.drive(1)

@@ -48,6 +48,8 @@ constexpr double kLongYellow = 5.0;        ///< Yellow takes three seconds; long
 constexpr double kInPicture  = 0.3;        ///< A light not found for so long is hidden, or never was one [s]
 constexpr double kFlicker    = 0.4;        ///< LED lights look dark in some pictures [s]
 constexpr double kChoice     = 0.3;        ///< Another light must fit this long before it becomes ours [s]
+constexpr float  kBeside     = 6.5f;       ///< Our light stands no further from the middle of our lane [m]
+constexpr float  kLeftEdge   = 1.75f;      ///< What is further left than this is not in our lane [m]
 
 /// Sizes, feet and directions are wrong in the same way as long as we stand at the same place: from there
 /// a second look tells little. Returns the factor for its uncertainty.
@@ -227,6 +229,8 @@ void Posts::lights(Time t, const Place& car, const SightPlane& sight, const Scen
         l.last = car;
         l.dark = s.light->dark;
         l.seen = t;
+        // Not yellow: at night that is what street lamps look like.
+        l.hint = s.light->colour == LightColour::RED || s.light->colour == LightColour::GREEN ? s.light->colour : LightColour::UNKNOWN;
     };
     struct Pair { float cost; size_t light, seen; };
     std::vector<Pair> pairs;
@@ -395,10 +399,11 @@ void Posts::forget(const Place& car) {
 /// there do not show the same we do not know which one counts.
 void Posts::judge(Time t, const std::vector<Section>& road) {
     struct Choice { size_t light; float way, off; };
-    std::vector<Choice> all;
+    std::vector<Choice> all, seen;                                // Lights that could be ours, and those in our picture that may contradict
+    const auto turns = [](const Light& l) { return std::max(l.left, l.right) > l.straight; };
     for (size_t i = 0; i < lights_.size(); ++i) {
         const Light& l = lights_[i];
-        if (l.belief < 0.5f || l.looks < 3 || !l.coloured || road.empty()) continue;
+        if (l.belief < 0.5f || l.looks < 3 || road.empty()) continue;
         float best = 4, off = 0, way = -1;
         for (const Section& s : road) {
             double x, y;
@@ -411,7 +416,8 @@ void Posts::judge(Time t, const std::vector<Section>& road) {
         if (x > best && x < 60) { off = static_cast<float>(y); way = road.back().way + static_cast<float>(x); }
         if (way < 2) continue;
         const bool above = l.place.z() > 4.2f;
-        if (above ? std::fabs(off) < 2.6f : off > 0.8f && off < 6.5f) all.push_back({i, way, off});
+        if (l.coloured && (above ? std::fabs(off) < 2.6f : off > 0.8f && off < kBeside)) all.push_back({i, way, off});
+        if (off > -kLeftEdge && off < kBeside && !turns(l) && t < l.seen + kInPicture) seen.push_back({i, way, off});
     }
     uint32_t choice = 0;
     if (!all.empty()) {
@@ -420,9 +426,18 @@ void Posts::judge(Time t, const std::vector<Section>& road) {
         bool clear = true;
         for (const Choice& c : all) {
             const Light& l = lights_[c.light];
-            if (c.way > first + 6 || std::max(l.left, l.right) > l.straight) continue;
+            if (c.way > first + 6 || turns(l)) continue;
             if (best && lights_[best->light].colour.at(t) != l.colour.at(t)) clear = false;
             if (!best || std::fabs(c.off - 2.2f) < std::fabs(best->off - 2.2f)) best = &c;
+        }
+        // Where a light stands is known to some metres only. So none that we see at this junction may contradict it, not even
+        // one whose colour is not sure: near lights are often too bright for that.
+        const LightColour ours = best ? lights_[best->light].colour.at(t) : LightColour::UNKNOWN;
+        for (const Choice& c : seen) {
+            const Light& l = lights_[c.light];
+            if (ours == LightColour::UNKNOWN || c.way > 1.25f * best->way + 5) continue;
+            const LightColour sure = l.colour.at(t), other = sure == LightColour::UNKNOWN ? l.hint : sure;
+            if (other != LightColour::UNKNOWN && other != LightColour::OFF && other != ours) clear = false;
         }
         if (best && clear) choice = lights_[best->light].id;
     }

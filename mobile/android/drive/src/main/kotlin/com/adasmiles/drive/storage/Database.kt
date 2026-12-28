@@ -12,6 +12,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import androidx.room.migration.Migration
@@ -100,6 +101,9 @@ internal interface CarDao {
     @Upsert suspend fun put(fillUp: FillUpRow): Long
     @Query("DELETE FROM fill_ups WHERE id = :id") suspend fun deleteFillUp(id: Long)
     @Query("DELETE FROM fill_ups WHERE carId = :carId") suspend fun deleteFillUps(carId: Long)
+
+    /** All of [work] or, if the phone is full halfway, nothing. */
+    @Transaction suspend fun whole(work: suspend () -> Unit) = work()
 }
 
 @Dao

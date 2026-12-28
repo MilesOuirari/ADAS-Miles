@@ -377,7 +377,7 @@ void warningsNeverWait() {
         if (first_warning == 0 && s.alert.kind == AlertKind::CLOSING_IN) first_warning = now() - begin;
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
-    CHECK(fake::scene_looks >= 1 && fake::scene_looks <= 3);              // one look, then it rests
+    CHECK(fake::scene_looks >= 2 && fake::scene_looks <= 4);              // one at the street and one at the car, then it rests
     CHECK(longest < 0.25 && first_warning > 0 && first_warning < 0.8);
     CHECK(s.perf.vision_fps > 10 && fake::map_disorder == 0);
     CHECK(s.around);
@@ -390,6 +390,59 @@ void warningsNeverWait() {
     engine->stateAt(now(), s);
     CHECK(!s.around);
     engine.reset();                                       // ends in the middle of the work
+}
+
+/// A vehicle that begins to become dangerous is looked at again, and only a clear contradiction takes the warning back.
+void looksAgain() {
+    const int road = static_cast<int>(Surface::ROAD), moving = static_cast<int>(Surface::MOVING);
+    const auto critical = [](const LiveState& s) { return s.alert.kind == AlertKind::CLOSING_IN && s.alert.level == AlertLevel::CRITICAL; };
+    struct { const char* name; const char* model; int shows; bool works, warns; } cases[] = {
+        {"only road", "scene", road, true, false}, {"a car", "scene", moving, true, true}, {"nothing to be told", "scene", -1, true, true},
+        {"network fails", "scene", road, false, true}, {"no network", "", road, true, true}};
+    for (const auto& c : cases) for (const int tier : {0, 1, 2}) for (const bool map : {true, false}) {
+        fake::clear();
+        fake::gap = 25; fake::closing = 14;
+        fake::close_shows = c.shows;
+        fake::scene_works = c.works;
+        Bench b;
+        EngineConfig k = street();
+        k.scene_model = c.model;
+        CHECK(b.engine.start(k));
+        b.engine.setTier(tier);
+        b.engine.setSurroundings(map);
+        b.run(3, 0.05);
+        if (critical(b.s) != c.warns) std::printf("    %s, tier %d\n", c.name, tier);
+        CHECK(critical(b.s) == c.warns && b.s.lead() && b.s.lead()->refuted == !c.warns);
+        CHECK((fake::closeups > 0) == (c.model[0] != 0 && c.works));
+    }
+    {   // Nobody is dangerous: not one look more.
+        fake::clear();
+        fake::closing = 1;
+        Bench b;
+        b.engine.start(street());
+        b.run(3, 0.05);
+        CHECK(fake::scene_looks > 0 && fake::closeups == 0 && !b.s.lead()->refuted);
+    }
+    {   // The picture shows a thing that does not grow, though the distance seems to shrink. No network needed.
+        fake::clear();
+        fake::gap = 25; fake::closing = 14;
+        Bench b;
+        for (int y = 0; y < b.camera.h; ++y) for (int x = 0; x < b.camera.w; ++x)
+            b.camera.buffer[static_cast<size_t>(y * b.camera.w + x)] = static_cast<uint8_t>(60 + (x * 37 + y * 11) % 90 + (x / 9 % 2) * 60);
+        b.engine.start(config());
+        b.run(3);
+        CHECK(b.s.lead() && b.s.lead()->refuted && b.s.alert.kind != AlertKind::CLOSING_IN);
+    }
+    {   // Before the position is known nobody is warned, and nobody looks again.
+        fake::clear();
+        fake::learning = true;
+        fake::gap = 25; fake::closing = 14;
+        fake::close_shows = road;
+        Bench b;
+        b.engine.start(street());
+        b.run(3);
+        CHECK(fake::closeups == 0 && b.s.alert.kind != AlertKind::CLOSING_IN);
+    }
 }
 
 void worksWithMissingParts() {
@@ -730,6 +783,7 @@ int main() {
     slowPhones();
     looksAround();
     warningsNeverWait();
+    looksAgain();
     worksWithMissingParts();
     calibrationIsKept();
     warnsOnce();

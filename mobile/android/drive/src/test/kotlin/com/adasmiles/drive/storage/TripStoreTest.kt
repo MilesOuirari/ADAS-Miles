@@ -269,7 +269,7 @@ class TripStoreTest {
     @Test fun `only the latest demo is kept and never in the logbook`() = runBlocking {
         drive()
         store.saveDemo(trip().copy(demo = true), points)
-        val second = store.saveDemo(trip().copy(demo = true), points)
+        val second = store.saveDemo(trip().copy(demo = true), points)!!
         store.complete(second, true)
         store.edit(second, TripPurpose.BUSINESS, BusinessDetails(), "x")
         store.tidy(90, true)

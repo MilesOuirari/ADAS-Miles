@@ -75,6 +75,7 @@ struct Rig {
         }
         if (!only_felt) car.pose = mountAt(car.t);
         car.speed = static_cast<float>(sensors->now.speed);
+        car.bump = static_cast<float>(sensors->now.body);       // The camera nods with the car
         return motion.at(car.t);
     }
     /// Seconds with a wrong pose that claims to be right, and without any.
@@ -115,7 +116,7 @@ void findsPose() {
         CHECK(!r.calibrator.pose().valid);
         const double time = r.drive(60, Rig::VALID);
         CHECK(r.calibrator.pose().valid);
-        CHECK(time > 5); CHECK(time < 12);              // not from two pictures, but soon
+        CHECK(time > 4); CHECK(time < 10);              // not from two pictures, but soon
         compare(r.calibrator.pose(), r.car.pose, 0.4, 0.05);
         r.drive(15);
         CHECK(r.calibrator.pose().valid);
@@ -192,7 +193,7 @@ void feelsMoves() {
     r.addSensors();
     r.drive(60, Rig::VALID);
     CHECK(r.calibrator.pose().valid);
-    r.drive(12);                                                // the sensors have to learn how this car shakes
+    r.drive(14);                                                // the sensors have to learn how this car shakes
     struct Case { double pitch, yaw, roll; };
     for (const Case& c : {Case{1.2, 0, 0}, Case{-1.2, 0, 0}, Case{0, 1.6, 0}, Case{0, 0, 5}, Case{-1.8, -1.8, -4}}) {
         r.turn(c.pitch, c.yaw, c.roll);
@@ -400,15 +401,97 @@ void wrongSavedHeight() {
         CHECK(r.drive(3, Rig::VALID) < 3);
         r.road.grain = 10;
         double wrong = 0;
+        bool kept = true;
         for (int i = 0; i < 100; ++i) {
             r.drive(0.05);
             const CameraPose p = r.calibrator.pose();
             if (p.valid && std::fabs(p.height / r.car.pose.height - 1) > 0.06) wrong += 0.1;
+            kept &= p.valid;
         }
+        CHECK(kept);                                    // Only the height was wrong: no reason to forget the angles
         std::printf("last height wrong by %.1f m, confirmed by lines: shown for %.1f s more\n", off, wrong);
         CHECK(wrong < 1.8);
         CHECK(r.calibrator.pose().valid);
         compare(r.calibrator.pose(), r.car.pose, 0.35, 0.05);
+    }
+}
+
+/// A motorway at night: painted lines, and of the asphalt only a spot here and there.
+Road darkMotorway(double lane_width, bool spots) {
+    Road road = scene::lane(lane_width);
+    road.asphalt = 25;
+    road.paint = 90;
+    road.sky = 8;
+    road.grain = 0;
+    road.noise = 1;
+    if (spots) road.extra = [](double along, double across, double gray) {
+        const int a = static_cast<int>(std::floor(along)), b = static_cast<int>(std::floor(across));
+        if (Car::random(a, b) < 0.99 || std::fabs(gray - 25) > 5) return gray;
+        return gray + 15 * Car::random(static_cast<int>(std::floor(along / 0.2)), static_cast<int>(std::floor(across / 0.2)));
+    };
+    return road;
+}
+
+/// The first drive with the app begins on a dark motorway: distances and warnings must not take a minute.
+void darkFirstDrive() {
+    struct Case { double height, lane_width; bool spots; double most; };
+    for (const Case& c : {Case{1.15, 3.65, true, 6}, Case{1.45, 3.75, true, 6}, Case{1.15, 3.65, false, 12}, Case{1.4, 3.5, false, 7}}) {
+        Rig r;
+        aim(r.car, 2, -1, 0.5, c.height);
+        r.car.speed = 31;
+        r.road = darkMotorway(c.lane_width, c.spots);
+        r.addSensors();                                 // On a road without texture only gravity tells roll
+        const double needed = r.drive(30, Rig::VALID);
+        const CameraPose p = r.calibrator.pose();
+        std::printf("dark motorway, camera %.2f m high, %s: valid after %.1f s, height %+.0f %% off\n", c.height,
+                    c.spots ? "some spots" : "lines only", needed, 100 * (p.height / r.car.pose.height - 1));
+        CHECK(p.valid);
+        CHECK(needed < c.most);
+        NEAR(p.pitch / kDegree, r.car.pose.pitch / kDegree, 0.35);
+        NEAR(p.height / c.height, 1, 0.08);
+    }
+}
+
+/// An old height that is 0.2 m wrong, in the dark: lines confirm the angles, and what the road shows is not much.
+void wrongSavedHeightInTheDark() {
+    struct Case { double speed, lane_width; bool spots; double off; };
+    for (const Case& c : {Case{31, 3.65, true, 0.2}, Case{31, 3.65, true, -0.2}, Case{31, 3.65, false, 0.2}, Case{31, 3.65, false, -0.2},
+                          Case{20, 3.6, true, 0.2}, Case{20, 3.3, true, 0.2}}) {
+        Rig r;
+        aim(r.car, 2, -1, 0, 1.3);
+        r.car.speed = c.speed;
+        r.road = darkMotorway(c.lane_width, c.spots);
+        r.calibrator.restore(lastTime(2, -1, 1.3 + c.off));
+        double wrong = 0, none = 0;
+        for (int i = 0; i < 120; ++i) {
+            r.drive(0.05);
+            const CameraPose p = r.calibrator.pose();
+            if (!p.valid) none += 0.1; else if (std::fabs(p.height / r.car.pose.height - 1) > 0.1) wrong += 0.1;
+        }
+        std::printf("dark road, %.0f m/s, last height wrong by %.1f m, %s: shown for %.1f s, nothing for %.1f s\n", c.speed, c.off,
+                    c.spots ? "some spots" : "lines only", wrong, none);
+        CHECK(wrong < 0.5);
+        CHECK(none < 4);
+    }
+}
+
+/// Fast on a country road with narrow lanes, which are no reason to doubt the right old height.
+void narrowCountryRoad() {
+    for (const double height : {1.15, 1.4}) {
+        Rig r;
+        aim(r.car, 2, -1, 0, height);
+        r.car.speed = 28;
+        r.road = darkMotorway(3.0, false);
+        r.calibrator.restore(lastTime(2, -1, height));
+        double most = 0;
+        for (int i = 0; i < 300; ++i) {
+            r.drive(0.05);
+            const CameraPose p = r.calibrator.pose();
+            if (p.valid) most = std::max(most, std::fabs(static_cast<double>(p.height / r.car.pose.height) - 1));
+        }
+        std::printf("narrow country road, right last height: at most %.0f %% off\n", 100 * most);
+        CHECK(r.calibrator.pose().valid);
+        CHECK(most < 0.05);
     }
 }
 
@@ -488,7 +571,7 @@ void putBack() {
     std::printf("taken out and put back: valid after %.1f s\n", needed);
     CHECK(r.calibrator.pose().valid);
     CHECK(needed < 4);
-    r.drive(10);                                        // It still speeds up, and this camera does not nod with the car
+    r.drive(10);                                        // It still speeds up
     compare(r.calibrator.pose(), r.car.pose, 0.4, 0.05);
 }
 
@@ -593,6 +676,9 @@ int main() {
     wrongSavedPose();
     wrongSavedPoseOnSmoothRoad();
     wrongSavedHeight();
+    darkFirstDrive();
+    wrongSavedHeightInTheDark();
+    narrowCountryRoad();
     strangeSavedHeight();
     savedPoseInLaneChange();
     savedPoseTurned();

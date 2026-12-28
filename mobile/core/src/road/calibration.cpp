@@ -19,20 +19,26 @@ using calib::SIZE;
 constexpr double kDegree = 3.14159265358979323846 / 180;
 constexpr double kChunk = 1.0;               // s of usable driving summed up in one belief
 constexpr size_t kKeep = 90;                 // beliefs, about two minutes of usable driving
-constexpr size_t kFirst = 6;                 // beliefs without any old position: never from a few pictures
+constexpr size_t kFirst = 4;                 // beliefs without any old position: with fewer a single hilltop decides
 constexpr size_t kSoon = 15;                 // beliefs until the camera must have confirmed what the sensors have measured
 constexpr float  kStays = 0.7f;              // of the needed accuracy is enough to stay valid: distances must not flicker
 constexpr int    kLoyal = 12;                // comparisons without success until an old position is doubted
 constexpr double kUsualHeight = 1.25;        // m
 constexpr double kUnsureHeight = 0.12;       // of the height, one standard deviation
+constexpr double kLane = 3.5, kMotorwayLane = 3.63;          // m, middle of the usual ones. Motorways: 3.5 to 3.75
+constexpr double kUnsureLanes = 0.10, kSameLanes = 0.05;     // of the width, one standard deviation
+constexpr float  kFast = 30;                 // m/s. Slower ones may be on a country road with narrow lanes
+constexpr size_t kLanes = 20;                // pictures
 constexpr double kSameHeight = 0.05;         // of the height
+constexpr double kHeightSeen = 0.045;        // of the height, one standard deviation: enough to judge an old one
 constexpr float  kNearlyStanding = 3;        // m/s, there the camera learns nothing about its position
 constexpr double kLongestHold = 20;          // s, then nobody knows what happened to the phone
 constexpr double kStaleLines = 2.5;          // s until the lane finder has forgotten what it saw before a turn of the phone
 
 /// Standard deviations that are good enough, the height as a share of it.
 struct Need { double pitch, yaw, roll, size; };
-constexpr Need kUseful{0.3 * kDegree, 0.4 * kDegree, 1.3 * kDegree, 0.06};     // The tracker counts on this pitch. Smooth roads tell no more about roll
+constexpr Need kUseful{0.3 * kDegree, 0.4 * kDegree, 1.3 * kDegree, 0.06};     // The tracker counts on this pitch
+constexpr Need kFresh{0.3 * kDegree, 0.4 * kDegree, 1.55 * kDegree, 0.06};     // On smooth roads only gravity tells roll
 constexpr Need kExact{0.14 * kDegree, 0.16 * kDegree, 1.3 * kDegree, 0.05};
 
 /// Two answers to the question where the phone points after the motion sensors felt a turn.
@@ -67,6 +73,12 @@ struct Doubt {
     bool settled() const { return score < -kEnough || heard > 4 * kEnough; }
 };
 
+/// True if patches of the road can hardly be found with `b` when `a` is right.
+bool differs(const CameraPose& a, const CameraPose& b) {
+    return std::fabs(a.pitch - b.pitch) > 0.15 * kDegree || std::fabs(a.yaw - b.yaw) > 0.3 * kDegree ||
+           std::fabs(a.roll - b.roll) > 0.5 * kDegree || std::fabs(a.height / b.height - 1) > 0.02f;
+}
+
 double median(std::vector<float>& v) {
     const size_t k = v.size() / 2;
     std::nth_element(v.begin(), v.begin() + static_cast<long>(k), v.end());
@@ -86,10 +98,11 @@ struct Calibrator::Impl {
 
     calib::GroundFlow flow;
     std::vector<calib::GroundShift> shifts;
-    int               attempt = 0;           ///< Which pitch angle to try for the patches
+    CameraPose        view;                  ///< Used for the patches. Only two pictures seen with the same one can be compared
+    int               attempt = 0;           ///< Which pitch angle to try for them
     int               misses = 0;            ///< Comparisons since they were last found where the old position expects them
     std::vector<Belief> beliefs;             ///< Oldest first
-    std::vector<float>  widths;              ///< Lane widths divided by the camera height
+    std::vector<float>  widths, fast_widths; ///< Lane widths divided by the camera height; the latter on motorways
     Belief     saved;                        ///< Known without these chunks: from the last drive or before a turn of the phone
     bool       have_saved = false;
     CameraPose home;                         ///< Where the phone sat before somebody took it out; valid once it is known
@@ -131,10 +144,11 @@ Belief Calibrator::Impl::start() const {
     b.add(YAW, 0, (trusted ? 20 : 5) * kDegree);           // Whoever turned the phone had a reason
     b.add(ROLL, gravity ? gravity_roll : 0.0, (gravity ? 1.5 : 2.5) * kDegree);
     b.add(SIZE, std::log(kUsualHeight), kUnsureHeight);
-    if (widths.size() > 100) {
-        // Lanes differ in width between countries and roads, so this counts little.
-        std::vector<float> w = widths;
-        b.add(SIZE, std::log(3.5 / median(w)), 0.10);
+    // Lanes differ in width between countries and roads, so this counts little. Only those of motorways are alike.
+    const bool motorway = fast_widths.size() >= kLanes;
+    if (motorway || widths.size() > 100) {
+        std::vector<float> w = motorway ? fast_widths : widths;
+        b.add(SIZE, std::log((motorway ? kMotorwayLane : kLane) / median(w)), motorway ? kSameLanes : kUnsureLanes);
     }
     return b;
 }
@@ -145,16 +159,20 @@ double Calibrator::Impl::accuracy(const Estimate& e, const Need& need) {
     return std::min({part(PITCH, need.pitch), part(YAW, need.yaw), part(ROLL, need.roll), part(SIZE, need.size)});
 }
 
-/// Lines may have confirmed the old position alone, and they know nothing about the height. The road has to agree:
-/// at the latest when it could have told the position without the old one. Wrong angles are noticed anyway.
+/// Lines may have confirmed the old position alone, and they know hardly anything about the height. The road has to agree:
+/// at the latest when it could have told the position without the old one. If it does not, only the height is forgotten:
+/// the angles were confirmed.
 void Calibrator::Impl::checkHeight() {
     if (!have_saved || height_seen) return;
     const Estimate alone = calib::combine(start(), beliefs);
     const double off = std::fabs(alone.mean[SIZE] - saved.value[SIZE] / saved.info[SIZE][SIZE]);
     const double unsure = std::hypot(alone.sigma[SIZE], 1 / std::sqrt(saved.info[SIZE][SIZE]));
-    const bool   enough = beliefs.size() >= kFirst && accuracy(alone, kUseful) >= 1;
-    if (enough && off < kSameHeight) height_seen = true;
-    else if (enough || off > 2 * unsure) have_saved = trusted = false;       // As if there had been none
+    const bool   enough = alone.sigma[SIZE] < kHeightSeen;
+    if (!enough && off < 2 * unsure) return;
+    height_seen = true;
+    if (off < kSameHeight || (enough && off < unsure)) return;
+    for (int k = 0; k < calib::UNKNOWNS; ++k) saved.info[SIZE][k] = saved.info[k][SIZE] = 0;
+    saved.value[SIZE] = 0;
 }
 
 void Calibrator::Impl::solve() {
@@ -171,7 +189,7 @@ void Calibrator::Impl::solve() {
     const bool   early = trusted && beliefs.size() < kSoon;
     const double needed = early ? 0 : trusted ? 3 : static_cast<double>(kFirst);
     const double seen = needed > 0 ? static_cast<double>(beliefs.size()) / needed : 1;
-    pose.progress = static_cast<float>(std::min({1.0, seen, accuracy(now, trusted && !early ? kExact : kUseful)}));
+    pose.progress = static_cast<float>(std::min({1.0, seen, accuracy(now, !trusted ? kFresh : early ? kUseful : kExact)}));
     pose.valid = !held && pose.progress >= (pose.valid ? kStays : 0.999f);
     if (pose.valid) pose.progress = 1;
     if (held) pose.progress = 0;
@@ -250,6 +268,8 @@ void Calibrator::Impl::finishChunk() {
             beliefs.erase(beliefs.begin(), beliefs.end() - static_cast<long>(fresh));
             have_saved = trusted = doubt.open = false;
             widths.clear();
+            fast_widths.clear();
+            ground = calib::GroundSum();
             flow.reset();
         }
         checkHeight();
@@ -261,7 +281,7 @@ void Calibrator::Impl::finishChunk() {
 
 void Calibrator::Impl::clearChunk() {
     pitch.clear(); yaw.clear();
-    ground = calib::GroundSum();
+    ground.next();
     chunk_time = 0;
     side_pull = 0;
     side_known = false;
@@ -282,10 +302,14 @@ void Calibrator::Impl::carryOn(const double (&mean)[calib::UNKNOWNS], const doub
 /// The phone sits where it was before.
 void Calibrator::Impl::believeClaim(const Belief& known, const Belief& seen) {
     claim.close();
+    const Estimate found = now;                            // Without the claim, so it may contradict its height
     saved = known;
-    beliefs.assign(1, seen);
     have_saved = trusted = true;
-    height_seen = seen.info[SIZE][SIZE] > 0;
+    height_seen = !(known.info[SIZE][SIZE] > 0);
+    checkHeight();
+    if (!(saved.info[SIZE][SIZE] > 0) && found.sigma[SIZE] < kUseful.size) saved.add(SIZE, found.mean[SIZE], found.sigma[SIZE]);
+    height_seen |= seen.info[SIZE][SIZE] > 0;
+    beliefs.assign(1, seen);
     doubt.open = false;
     clearChunk();
     flow.reset();
@@ -300,6 +324,7 @@ void Calibrator::Impl::take(const MountTurn& turn) {
     held = turn.kind == MountTurn::Kind::HELD;
     if (held) { claim.restart(); solve(); return; }
     clearChunk();                                          // Half of it was seen before the turn
+    ground = calib::GroundSum();
     if (turn.kind == MountTurn::Kind::LOST) {
         // As at the start of a drive: it mostly goes back into the same holder, and the road checks that.
         beliefs.clear();
@@ -377,6 +402,7 @@ void Calibrator::restore(const CameraPose& saved) {
 void Calibrator::update(const Image& image, const LaneFinder& finder, const LaneState& lanes,
                         const EgoMotion& ego, const MotionFilter& motion) {
     Impl& m = *impl_;
+    const float used = pose().height;                      // The finder has measured with this one
     const float dt = m.started ? static_cast<float>(image.t - m.last) : 0.0f;
     const uint32_t count = motion.mountTurns();
     if (!m.started) m.turns = count;                       // What happened before does not matter
@@ -430,7 +456,8 @@ void Calibrator::update(const Image& image, const LaneFinder& finder, const Lane
             lanes::aimAt((u - cam.cx) / cam.fx, (v - cam.cy) / cam.fy, m.claim.pose().roll, p, y);
             m.claim.sees(p - ego.pitch_offset, y);
             // While the claim steps back the finder works with another height.
-            if (!m.claim.stepsBack() && std::min(lanes.left.confidence, lanes.right.confidence) > 0.5f) m.claim.sees(lanes.width);
+            if (!m.claim.stepsBack() && std::min(lanes.left.confidence, lanes.right.confidence) > 0.5f)
+                m.claim.seesLane(lanes.width, ego.speed > kFast);
         }
         m.side_pull = std::max(m.side_pull, pull);
         useful = true;
@@ -450,7 +477,10 @@ void Calibrator::update(const Image& image, const LaneFinder& finder, const Lane
         m.side_known = false;
     }
     if (straight && lanes.valid && ego.speed > 14 && std::min(lanes.left.confidence, lanes.right.confidence) > 0.6f &&
-        m.widths.size() < 2000) m.widths.push_back(lanes.width / m.pose.height);
+        m.widths.size() < 2000) {
+        m.widths.push_back(lanes.width / used);
+        if (ego.speed > kFast) m.fast_widths.push_back(lanes.width / used);
+    }
 
     // Texture of the road.
     if (std::fabs(ego.yaw_rate) < 0.12f) {
@@ -461,10 +491,17 @@ void Calibrator::update(const Image& image, const LaneFinder& finder, const Lane
         Estimate known = search && m.have_saved ? calib::combine(m.start(), {}) : m.now;         // As if there was no old position
         if (m.have_saved && !m.height_seen) known.sigma[SIZE] = kUnsureHeight;                   // The road must be free to contradict
         CameraPose guess = m.pose;
-        if (search) guess.pitch = static_cast<float>(known.mean[PITCH] + kTry[m.attempt] * kDegree);
+        if (search && m.pitch.size() >= 3) {
+            // The borders of the lane tell where to look before the first chunk is complete.
+            guess.pitch = static_cast<float>(median(m.pitch));
+            guess.yaw = static_cast<float>(median(m.yaw));
+        } else if (search) {
+            guess.pitch = static_cast<float>(known.mean[PITCH] + kTry[m.attempt] * kDegree);
+        }
+        if (differs(guess, m.view)) m.view = guess;
         const bool rough = known.sigma[SIZE] > 0.06 || known.sigma[PITCH] > 0.5 * kDegree;
-        if (m.flow.update(image, guess, ego.pitch_offset, ahead, ego.yaw_rate * dt, rough ? 0.3f : 0.15f, m.shifts)) {
-            const bool fits = m.ground.add(m.shifts, guess, known);
+        if (m.flow.update(image, m.view, ego.pitch_offset, ahead, ego.yaw_rate * dt, rough ? 0.3f : 0.15f, m.shifts)) {
+            const bool fits = m.ground.add(m.shifts, m.view, known);
             if (!fits && search) m.attempt = (m.attempt + 1) % kTries;
             if (!search) m.misses = fits ? 0 : m.misses + 1;
             useful |= fits;

@@ -65,6 +65,8 @@ class TripViewModel(private val deps: UiDeps, private val saved: SavedStateHandl
 
     // Purpose. The draft lives in the saved state until it is saved.
 
+    init { deps.tripDrafts.remove(id)?.let(::keep) }
+
     val draft: StateFlow<TripDraft?> get() = draftFlow
     private val draftFlow = MutableStateFlow(saved.get<ArrayList<String>>("draft")?.let { TripDraft(TripPurpose.valueOf(it[0]), BusinessDetails(it[1], it[2], it[3], it[4]), it[5]) })
 
@@ -79,6 +81,10 @@ class TripViewModel(private val deps: UiDeps, private val saved: SavedStateHandl
     fun edit(change: (TripDraft) -> TripDraft) {
         val d = change(draftFlow.value ?: return)
         draftFlow.value = d
+        keep(d)
+    }
+
+    private fun keep(d: TripDraft) {
         saved["draft"] = arrayListOf(d.purpose.name, d.business.destination, d.business.reason, d.business.partner, d.business.detour, d.note)
     }
 
@@ -86,15 +92,19 @@ class TripViewModel(private val deps: UiDeps, private val saved: SavedStateHandl
         val d = draft.value ?: return
         viewModelScope.launch {
             // The page may be closing.
-            withContext(NonCancellable) { deps.trips.edit(id, d.purpose, d.business, d.note) }
-            saved["draft"] = null
+            val done = withContext(NonCancellable) {
+                val stored = deps.disk.write { deps.trips.edit(id, d.purpose, d.business, d.note) }
+                if (stored) deps.tripDrafts.remove(id) else deps.tripDrafts[id] = d
+                stored
+            }
+            if (done) saved["draft"] = null
         }
     }
 
     /** On the way out of the page. */
     fun saveChanges() { if (saved.get<ArrayList<String>>("draft") != null) save() }
 
-    fun delete(then: () -> Unit) { viewModelScope.launch { deps.trips.delete(id); then() } }
+    fun delete(then: () -> Unit) { viewModelScope.launch { if (deps.disk.write { deps.trips.delete(id) }) then() } }
 
     /** Without places unless the driver asks for them. */
     fun share(keepPlaces: Boolean) {

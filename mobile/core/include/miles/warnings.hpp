@@ -16,7 +16,8 @@ struct WarningSettings {
 /**
  * Decides when to warn. Rules: only `reliable` tracks and a valid camera pose
  * may cause CLOSING_IN, TOO_CLOSE or PERSON_AHEAD, where `ttc_reliable` is enough
- * for CLOSING_IN and PERSON_AHEAD; never from a single picture;
+ * for CLOSING_IN and PERSON_AHEAD; never from a single picture; a `refuted` track
+ * causes no CLOSING_IN;
  * an alert ends with hysteresis and does not repeat for the same cause within
  * a few seconds, unless hard braking is needed once more; the driver braking
  * already lowers urgency.

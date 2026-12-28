@@ -105,7 +105,8 @@ void braking() {
     if (p) NEAR(p->vx, 4, 0.8);
 }
 
-/// error / sigma over many random vehicles, calibration errors, noise and wandering boxes.
+/// error / sigma over many random vehicles, calibration errors, noise and wandering boxes. In some countries and on some
+/// drives everything looks larger or smaller than usual: that never averages out.
 void honestSigma() {
     std::mt19937 random(7);
     std::normal_distribution<float> n(0, 1);
@@ -114,10 +115,12 @@ void honestSigma() {
         Run r(25);
         r.camera.random.seed(static_cast<unsigned>(i));
         r.camera.noise = 0.8f;
-        r.camera.true_pitch_error = 0.004f * n(random);
+        r.camera.true_pitch_error = 0.0055f * n(random);
+        const float scale = 0.1f * static_cast<float>(i % 3 - 1);
+        r.camera.true_height_error = scale;
         Body b = body(12 + static_cast<float>(i % 50), 0, -0.5f);
-        b.width *= 1 + 0.06f * n(random);
-        b.height *= 1 + 0.08f * n(random);
+        b.width *= 1 + scale + 0.06f * n(random);
+        b.height *= 1 + scale + 0.08f * n(random);
         b.wander = 0.02f;
         r.bodies = {b};
         r.run(2.5f);
@@ -623,6 +626,183 @@ void restlessBoxes() {
     CHECK(within2 > 0.9 * total);
 }
 
+/// At night the wheels are black on black and the roof often is too: the box ends at the bumper, and below the roof.
+/// While we stand behind it no wrong size may be learned from that, and when it drives off the distance must not be too long.
+void darkCar() {
+    float near_sum = 0, far_sum = 0;
+    for (unsigned seed = 0; seed < 10; ++seed) {
+        Run r(0);
+        r.camera.random.seed(seed);
+        r.camera.noise = 0.7f;
+        r.bodies = {body(4, 0, 0)};
+        const auto lamps = [](size_t, Detection& d) {
+            const float metre = d.box.width() / 1.83f;
+            d.dark = true;
+            d.box.y0 += 0.25f * metre;
+            d.box.y1 -= 0.14f * metre;
+            return false;
+        };
+        const auto distance = [&](float truth) {
+            const std::vector<Track> all = r.tracker.tracks(r.t);
+            const Track* o = lead(all, r.tracker.leadId());
+            CHECK(o && o->reliable);
+            return o ? o->x / truth / 10 : 0;
+        };
+        for (int i = 0; i < 100; ++i) r.step(lamps);
+        near_sum += distance(4);
+        r.bodies[0].speed = 5;
+        for (int i = 0; i < 40; ++i) r.step(lamps);
+        far_sum += distance(24);
+    }
+    NEAR(near_sum, 1, 0.04);
+    NEAR(far_sum, 1, 0.04);
+}
+
+/// How much speed is seen in a standing gap to a car in the dark, on average.
+double speedInTheDark(float wander, float hidden, float jitter) {
+    double sum = 0;
+    int total = 0;
+    for (unsigned seed = 0; seed < 60; ++seed) {
+        Run r(25);
+        r.camera.random.seed(seed);
+        r.camera.noise = 0.4f;
+        r.bodies = {body(30, 0, 0)};
+        r.bodies[0].wander = wander;
+        std::mt19937 random(seed);
+        std::normal_distribution<float> n(0, 1);
+        for (int i = 0; i < 40; ++i) {
+            r.step([&](size_t, Detection& d) {
+                const float height = d.box.height();
+                d.dark = true;
+                d.score = 0.45f;
+                d.box.y0 += (hidden * std::clamp((17 - i) / 15.0f, 0.0f, 1.0f) + jitter * n(random)) * height;
+                d.box.y1 -= 0.08f * height;
+                return false;
+            });
+            for (const Track& o : r.tracker.tracks(r.t)) {
+                if (!(o.reliable || o.ttc_reliable)) continue;
+                ++total;
+                sum += o.vx * o.vx;
+            }
+        }
+    }
+    CHECK(total > 1500);
+    return std::sqrt(sum / std::max(1, total));
+}
+
+/// The sides of a car are hard to see in the dark. And of its height first only the band with the lamps is seen, then more
+/// and more up to the roof, or now this and now that. None of it is a movement.
+void darkMovement() {
+    CHECK(speedInTheDark(0.04f, 0, 0) < 0.78);
+    CHECK(speedInTheDark(0, 0.2f, 0) < 0.35);
+    CHECK(speedInTheDark(0, 0, 0.1f) < 0.24);
+}
+
+/// The lens hangs higher than the calibration says. While we stand behind a car of usual size, its width speaks against that.
+void wrongHeight() {
+    Run r(0);
+    r.camera.noise = 0.5f;
+    r.camera.true_height_error = 0.08f;
+    r.bodies = {body(5, 0, 0)};
+    r.run(15);
+    const std::vector<Track> all = r.tracker.tracks(r.t);
+    CHECK(all.size() == 1);
+    if (!all.empty()) NEAR(all[0].x, 5, 0.3);
+}
+
+/// The detector guesses the hidden end of a car behind another one, once more, once less. That is no movement.
+void guessedEnd() {
+    float sum = 0;
+    for (unsigned seed = 0; seed < 40; ++seed) {
+        Run r(20);
+        r.camera.random.seed(seed);
+        r.camera.noise = 0.7f;
+        r.bodies = {body(12, -1.3f, 0), body(28, -0.6f, 0)};
+        r.bodies[1].wander = 0.03f;
+        for (int i = 0; i < 60; ++i) {
+            r.step();
+            const std::vector<Track> all = r.tracker.tracks(r.t);
+            const Track* o = i < 30 ? nullptr : r.find(all, r.bodies[1]);
+            if (o) sum += o->vx / (40 * 30);
+        }
+    }
+    CHECK(sum > -0.35f);
+}
+
+/// We come closer to a car behind another one, and some boxes frame both. That is no harder braking.
+void oneBoxForTwo() {
+    float worst = 0;
+    int known = 0;
+    for (unsigned seed = 0; seed < 20; ++seed) {
+        Run r(25);
+        r.camera.random.seed(seed);
+        r.camera.noise = 0.4f;
+        r.bodies = {body(22, 0.8f, 0), body(62, -0.9f, -7)};
+        for (int i = 0; i < 40; ++i) {
+            r.step([i](size_t which, Detection& d) {
+                const float wide = d.box.width(), tall = d.box.height();
+                if (which == 1 && i > 20 && i % 4 < 2) d.box = {d.box.x0, d.box.y0 - 0.1f * tall, d.box.x1 + 0.4f * wide, d.box.y1 + 0.15f * tall};
+                return false;
+            });
+            for (const Track& o : r.tracker.tracks(r.t)) {
+                if (o.y > 0 || !(o.reliable || o.ttc_reliable) || i < 20) continue;
+                ++known;
+                worst = std::min(worst, o.vx);
+            }
+        }
+    }
+    CHECK(known > 100);
+    CHECK(worst > -11);
+}
+
+/// We come closer to a car. From one picture to the next its box takes in something beside it, and above it, and stays like that,
+/// but the wheels do not move down. The car is as far away as before.
+void sideJump() {
+    for (const float higher : {0.0f, 0.3f}) {
+        float worst = 0;
+        for (unsigned seed = 0; seed < 20; ++seed) {
+            Run r(25);
+            r.camera.random.seed(seed);
+            r.camera.noise = 0.4f;
+            r.bodies = {body(48, 0, -7)};
+            r.run(2);
+            for (int i = 0; i < 14; ++i) {
+                r.step([&](size_t, Detection& d) {
+                    d.box.x1 += 0.3f * d.box.width();
+                    d.box.y0 -= higher * d.box.height();
+                    return false;
+                });
+                for (const Track& o : r.tracker.tracks(r.t)) if (o.reliable || o.ttc_reliable) worst = std::min(worst, o.vx);
+            }
+            for (const Track& o : r.tracker.tracks(r.t)) NEAR(o.width, 1.3 * 1.83, 0.2);        // what stays is its size from now on
+        }
+        CHECK(worst > -9.5f);
+    }
+}
+
+/// A box that slowly takes in more than the car grows in width alone; height and lower edge stay where they are.
+/// Only what several of them show is a change of speed.
+void onlyWider() {
+    float worst = 0;
+    for (unsigned seed = 0; seed < 20; ++seed) {
+        Run r(25);
+        r.camera.random.seed(seed);
+        r.camera.noise = 0.4f;
+        r.bodies = {body(28, 0, 0)};
+        r.run(3);
+        for (int i = 0; i < 12; ++i) {
+            r.step([i](size_t, Detection& d) {
+                const float more = 0.02f * static_cast<float>(i + 1) * d.box.width();
+                d.box.x0 -= more / 2;
+                d.box.x1 += more / 2;
+                return false;
+            });
+            for (const Track& o : r.tracker.tracks(r.t)) if (o.reliable || o.ttc_reliable) worst = std::min(worst, o.vx);
+        }
+    }
+    CHECK(worst > -4.4f);
+}
+
 /// Wet road or a reflection right before the bonnet is no car. A flat sports car that came closer is one.
 void lowShapes() {
     for (const float height : {1.0f, 1.15f, 1.35f}) {
@@ -788,6 +968,13 @@ int main() {
     oneOddBox();
     honestSpeed();
     restlessBoxes();
+    darkCar();
+    darkMovement();
+    wrongHeight();
+    guessedEnd();
+    oneBoxForTwo();
+    sideJump();
+    onlyWider();
     lowShapes();
     paintedRoad();
     extrapolation();

@@ -102,18 +102,29 @@ public:
     const Box& box() const { return box_; }
 
 private:
-    enum State { DIST, RATE, PUSH, WIDTH, HEIGHT, GROUND, WIDE_ERROR, TALL_ERROR, N };
+    enum State { DIST, RATE, PUSH, WIDTH, HEIGHT, GROUND, SEAT, WIDE_ERROR, TALL_ERROR, N };
+    enum Cue { WIDE, TALL, LOW, CUES };    ///< What a box tells about the distance: its width, its height, its lower edge
     using Row = std::array<double, N>;
+    struct Clue {
+        bool   seen = false, complete = false;
+        double off = 0, noise = 0;         ///< Against what was expected, and the variance of that
+        Row    h{};                        ///< How it changes with the state
+    };
+    using Told = std::array<Clue, CUES>;
 
+    double lens() const;
     double groundVariance() const;
     void   begin(const Sighting& s, const Conditions& around);
     void   resize(const Sighting& s);
     void   vote(const Sighting& s);
+    double spread(const Row& h, double variance) const;
+    Told   tell(const Sighting& s) const;
+    bool   alone(const Told& told, Cue c, double share) const;
     double misfit(const Row& h, double innovation, double variance) const;
     void   correct(const Row& h, double innovation, double variance);
     bool   judgeShape(const Sighting& s, const Conditions& around);
     void   rear(const Sighting& s, float& lo, float& hi) const;
-    bool   measureRange(const Sighting& s, const Conditions& around);
+    bool   measureRange(const Sighting& s);
     void   measureSide(const Sighting& s);
     float  depthShare() const;             ///< Distance of the near end / of the far end
 
@@ -122,18 +133,20 @@ private:
     int  hits_ = 0;
     int  looks_ = 0, strange_ = 0;         ///< Boxes since `begun_`, and those in a row that did not fit
     int  turning_ = 0;                     ///< Boxes in a row that show the other side
+    std::array<double, CUES> lean_{};      ///< Lately the cues said closer (+) or further away (-) than expected, in sigmas
+    std::array<int, CUES> jumped_{};       ///< Boxes in a row of which only this size had jumped
     double unrest_ = 1;                    ///< How much more than usual its boxes jump, variance
     ObjClass cls_;
     float camera_height_, pitch_sigma_;
     float score_ = 0;
     std::array<float, static_cast<size_t>(ObjClass::COUNT)> votes_{};
-    bool turned_ = false, at_border_ = false;
+    bool turned_ = false, at_border_ = false, dark_ = false;
     int  cut_side_ = 0;
     Box  box_;
 
     /// ln distance, relative speed / distance, own acceleration of the object /
     /// distance, ln width, ln height, tilt of the ground below it against our pose,
-    /// slow errors of width and height of the box, as shares.
+    /// height of its lower edge over the road beyond the usual [m], slow errors of width and height of the box, as shares.
     std::array<double, N> z_{};
     std::array<Row, N>    p_{};
     float push_ = 0;                       ///< Relative acceleration / distance

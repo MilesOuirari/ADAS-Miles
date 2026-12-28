@@ -164,12 +164,12 @@ fun IncidentsScreen(deps: UiDeps, back: () -> Unit) {
                     Text(stringResource(R.string.incident_when, f.dayYear(t), f.clock(t)))
                     Hint(stringResource(if (c.kept) R.string.incident_kept else R.string.incident_temporary, f.number(c.seconds)))
                 }
-                IconButton(if (c.kept) Icons.lock else Icons.clock, stringResource(if (c.kept) R.string.incident_release else R.string.incident_keep_clip), { scope.launch { shelf.keep(c.id, !c.kept) } }, tint = if (c.kept) Miles.colors.accentInk else Miles.colors.quiet)
+                IconButton(if (c.kept) Icons.lock else Icons.clock, stringResource(if (c.kept) R.string.incident_release else R.string.incident_keep_clip), { scope.launch { deps.disk.write { shelf.keep(c.id, !c.kept) } } }, tint = if (c.kept) Miles.colors.accentInk else Miles.colors.quiet)
                 IconButton(Icons.share, stringResource(R.string.share), { scope.launch { shelf.share(c.id)?.let { deps.system.share(it, "video/mp4") } ?: run { failed = true } } })
                 IconButton(Icons.trash, stringResource(R.string.delete), { deleting = c.id })
             }
         }
     }
-    if (deleting != 0L) Confirm(stringResource(R.string.incident_delete), stringResource(R.string.incident_delete_text), stringResource(R.string.delete), { val id = deleting; deleting = 0; scope.launch { shelf?.delete(id) } }, { deleting = 0 })
+    if (deleting != 0L) Confirm(stringResource(R.string.incident_delete), stringResource(R.string.incident_delete_text), stringResource(R.string.delete), { val id = deleting; deleting = 0; scope.launch { deps.disk.write { shelf?.delete(id) } } }, { deleting = 0 })
     if (failed) ShareFailed { failed = false }
 }

@@ -157,6 +157,14 @@ int main() {
     CHECK(d.run(torn).empty());
     CHECK(d.run(i, {500, 500, 900, 900}).size() == 2);          // a crop outside the picture does no harm
 
+    // Black all over is night. A clear sky above a black road is none, although this picture is dark on average.
+    CHECK(d.run(i).front().dark);
+    Image noon = i;
+    noon.t = 100;
+    for (size_t k = 0; k < 192 * 20 * 3; ++k) noon.rgb[k] = k % 3 ? 200 : 0;
+    r = d.run(noon);
+    CHECK(r.size() == 2 && !r[0].dark && !r[1].dark);
+
     // The road crop: around the horizon, and where a bend leads.
     Intrinsics cam{1280, 960, 1000, 1000, 639.5f, 479.5f};
     CameraPose pose;

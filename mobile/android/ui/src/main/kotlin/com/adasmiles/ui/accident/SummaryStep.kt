@@ -109,7 +109,7 @@ private fun Videos(deps: UiDeps, time: Long) {
     if (going.isEmpty()) Note(pluralStringResource(R.plurals.accident_videos_kept, near.size, near.size), icon = Icons.record)
     else Note(
         pluralStringResource(R.plurals.accident_videos, going.size, going.size), icon = Icons.record, action = stringResource(R.string.incident_keep_clip),
-        onAction = { scope.launch { for (c in going) shelf.keep(c.id, true) } },
+        onAction = { scope.launch { deps.disk.write { for (c in going) shelf.keep(c.id, true) } } },
     )
 }
 

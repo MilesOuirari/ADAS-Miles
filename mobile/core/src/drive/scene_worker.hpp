@@ -2,6 +2,7 @@
 #define MILES_DRIVE_SCENE_WORKER_HPP
 
 #include "miles/surroundings.hpp"
+#include "vision/second_look.hpp"
 #include <condition_variable>
 #include <deque>
 #include <memory>
@@ -43,6 +44,13 @@ public:
     /// Moments must come in the order of time. The content of `picture` is taken away, another one comes back.
     void add(Moment moment, Image* picture = nullptr);
 
+    /// A vehicle that may become dangerous matters more than the street: it is looked at before all that waits. False if the
+    /// network is not ready, has not got to the last one yet, or did not rest long enough after it.
+    bool ask(Closeup closeup);
+    /// What it saw since the last call. The pictures in the closeups are gone.
+    struct Answer { Closeup of; SceneLook look; };
+    std::vector<Answer> answers();
+
     /// Latest map, null if nothing is known. Its time is honest: the caller moves it on.
     std::shared_ptr<const Surroundings> current() const;
 
@@ -57,17 +65,23 @@ private:
     void work();
     void load(std::unique_lock<std::mutex>& lock);
     void look(const Job& job, std::unique_lock<std::mutex>& lock);
+    void lookClose(std::unique_lock<std::mutex>& lock);
+    void took(double seconds);
+    double rest() const;
 
     mutable std::mutex      mutex_;               ///< Protects everything except reader_, map_ and a picture in work
     std::condition_variable wake_, idle_;
     std::thread             thread_;
     std::deque<Job>         jobs_;
+    Closeup                 closeup_;             ///< Waits if it has a track
+    bool                    closeup_out_ = false; ///< Waits or is being looked at
+    std::vector<Answer>     answers_;
     std::string             path_;
     int                     threads_ = 1;
     bool                    load_ = false, ready_ = false, working_ = false, stop_ = false;
     bool                    picture_out_ = false; ///< Waits in jobs_ or is being looked at
     unsigned                life_ = 0;            ///< Counts clear()
-    Time                    last_look_ = -1e18;
+    Time                    last_look_ = -1e18, last_close_ = -1e18;
     double                  pass_ = 0;            ///< Typical time of one look [s]
     bool                    settled_ = false;     ///< Somebody waits for every result: computing time does not matter
     std::shared_ptr<const Surroundings> result_;

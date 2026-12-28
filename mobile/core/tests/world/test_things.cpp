@@ -348,6 +348,54 @@ void whichIsOurs() {
     }
 }
 
+/// Where a light stands is known to some metres only: none that we see at the junction may contradict the one that seems ours.
+void whatOthersSay() {
+    /// What is said about our lane. The first light may be less sure of its colour, and is hidden after some seconds.
+    const auto ours = [](const std::vector<Light>& lights, float sure_of_first = 0.9f, double hidden_after = 99) {
+        Street s = road();
+        s.lights = lights;
+        Drive d(s);
+        const double end = d.t + hidden_after;
+        std::set<LightColour> said;
+        while (d.car.u < 45) {
+            if (d.t > end && s.lights.size() == lights.size()) s.lights.erase(s.lights.begin());
+            d.step();
+            SceneLook l = see(s, d.eye(), d.car);
+            for (SeenLight& o : l.lights) if (o.colour == lights[0].colour) o.colour_score = sure_of_first;
+            d.feed(l);
+            for (const Thing& o : d.map.current()->things) if (o.ours) said.insert(o.colour);
+        }
+        return said;
+    };
+    using C = LightColour;
+    const std::set<C> nothing, red = {C::RED}, green = {C::GREEN};
+    // Too low for one above our lane, too far left for one beside it, or behind the junction: it has a say all the same.
+    CHECK(ours({{70, -0.7, 3.5f, C::GREEN}, {74, 0.3, 5.2f, C::RED}}) == nothing);
+    CHECK(ours({{70, -0.7, 3.5f, C::RED}, {74, 0.3, 5.2f, C::GREEN}}) == nothing);
+    CHECK(ours({{80, 2.6, 2.4f, C::GREEN}, {70, 2.4, 2.4f, C::RED}}) == nothing);
+    CHECK(ours({{70, -0.7, 3.5f, C::RED}, {74, 0.3, 5.2f, C::RED}}) == red);
+    // Not so the next junction, those who turn left and those far to the right.
+    CHECK(ours({{90, 2.6, 2.4f, C::RED}, {60, 2.4, 2.4f, C::GREEN}}) == green);
+    CHECK(ours({{70, -5, 5.2f, C::RED}, {70, 2.4, 2.4f, C::GREEN}}) == green);
+    CHECK(ours({{70, 8.5, 2.4f, C::RED}, {70, 2.4, 2.4f, C::GREEN}}) == green);
+    CHECK(ours({{70, -5, 5.2f, C::GREEN}, {70, 2.4, 2.4f, C::RED}}) == red);
+    // A light too bright for a sure look raises a doubt as long as it is seen. A yellow one is a street lamp.
+    CHECK(ours({{60, 2.6, 2.4f, C::GREEN}, {70, 0.3, 5.2f, C::RED}}, 0.5f) == nothing);
+    CHECK(ours({{60, 2.6, 2.4f, C::GREEN}, {70, 0.3, 5.2f, C::RED}}, 0.5f, 2) == red);
+    CHECK(ours({{60, 2.6, 2.4f, C::YELLOW}, {70, 0.3, 5.2f, C::RED}}, 0.5f) == red);
+    // What the light above us showed before it left the picture says nothing about now.
+    Street s = road();
+    s.lights = {{28, -1, 3.5f, C::RED}, {45, 2.4, 2.4f, C::RED}};
+    Drive d(s);
+    while (d.car.u < 23) d.go(0.1);
+    d.speed = 0;
+    s.lights[1].colour = C::GREEN;
+    d.go(0.8);
+    bool shown = false;
+    for (const Thing& o : d.map.current()->things) shown = shown || (o.ours && o.colour == C::GREEN);
+    CHECK(shown);
+}
+
 void posts() {
     Street s = road();
     s.masts = {{50, 3, 0, 7.5f, 0.16f, Surface::POLE},  {50, 3, 7.5f, 7.9f, 0.7f, Surface::LAMP},
@@ -634,6 +682,7 @@ int main() {
     rearLamps();
     weakLights();
     whichIsOurs();
+    whatOthersSay();
     posts();
     postsNeedAWay();
     postsNeedSeveralLooks();

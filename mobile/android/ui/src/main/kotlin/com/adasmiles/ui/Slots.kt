@@ -16,6 +16,7 @@ import com.adasmiles.contracts.SecondPhone
 import com.adasmiles.contracts.SettingsRepository
 import com.adasmiles.contracts.TripRepository
 import com.adasmiles.contracts.ViewMode
+import com.adasmiles.ui.trips.TripDraft
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -45,7 +46,11 @@ class UiDeps(
     val secondPhone: SecondPhone? = null,
     /** Which chips work for the camera; null hides everything about them. */
     val chips: PhoneChips? = null,
-)
+) {
+    val disk = Disk()
+    /** What was typed about trips and found no room when their page was left, by the id of the trip. */
+    internal val tripDrafts = mutableMapOf<Long, TripDraft>()
+}
 
 /** What the activity knows about its window. The size is measured by the screens themselves. */
 @Immutable

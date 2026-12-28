@@ -15,7 +15,8 @@ constexpr size_t kLongLook = 40;              // without the road, for a new ang
 
 // With a height that is wrong by a quarter the lane has a width that hardly any lane has.
 constexpr float  kNarrow = 2.7f, kWide = 4.2f; // m
-constexpr int    kLanes = 3;                  // pictures
+constexpr float  kNarrowMotorway = 3.25f, kWideMotorway = 4.0f;
+constexpr int    kLanes = 3, kOdd = 12;       // pictures
 
 constexpr int    kTurn = 25;                  // Pictures, about ten per second
 
@@ -69,7 +70,7 @@ void Claim::open(const CameraPose& pose) {
 void Claim::restart() {
     pitch_.clear();
     yaw_.clear();
-    lanes_ = 0;
+    lanes_ = odd_ = 0;
     flow_.reset();
     ground_ = GroundSum();
     waited_ = compared_ = found_ = 0;
@@ -91,7 +92,10 @@ void Claim::sees(double pitch, double yaw) {
     keep(yaw_, yaw);
 }
 
-void Claim::sees(float lane_width) { if (lane_width > kNarrow && lane_width < kWide) ++lanes_; }
+void Claim::seesLane(float lane_width, bool motorway) {
+    if (lane_width > (motorway ? kNarrowMotorway : kNarrow) && lane_width < (motorway ? kWideMotorway : kWide)) ++lanes_;
+    else ++odd_;
+}
 
 void Claim::compares(const Image& image, float pitch_offset, float ahead, float turn) {
     Estimate wide;                            // The road must be free to contradict
@@ -101,7 +105,8 @@ void Claim::compares(const Image& image, float pitch_offset, float ahead, float 
     std::copy(sigma, sigma + UNKNOWNS, wide.sigma);
     if (!flow_.update(image, pose_, pitch_offset, ahead, turn, 0.3f, shifts_)) return;
     ++compared_;
-    found_ += ground_.add(shifts_, pose_, wide);
+    ground_.add(shifts_, pose_, wide);
+    found_ = ground_.pairs();
 }
 
 Claim::Word Claim::lines(size_t latest) const {
@@ -144,7 +149,7 @@ bool Claim::aim(const Word& lines, const Word& road) {
     }
     flow_.reset();
     ground_ = GroundSum();
-    compared_ = found_ = lanes_ = 0;
+    compared_ = found_ = lanes_ = odd_ = 0;
     return true;
 }
 
@@ -152,14 +157,17 @@ bool Claim::confirmed(Belief& known, Belief& seen) {
     ++waited_;
     Belief all;
     const Word l = lines(kLongLook), r = road(all);
-    const bool size = std::fabs(r.off[SIZE]) < kSizeOff;
-    bool sure = r.given && size && found_ >= kEnough && 2 * found_ >= compared_ && within(r.off[PITCH], r.off[YAW], kSure);
+    bool size = std::fabs(r.off[SIZE]) < kSizeOff;
+    // Another height needs more than a glance at the road.
+    const bool enough = found_ >= (size ? kEnough : 2 * kEnough) && 2 * found_ >= compared_;
+    bool sure = r.given && enough && within(r.off[PITCH], r.off[YAW], kSure);
     if (!sure && aim(l, r)) return false;
     if (l.given && r.given) {
-        sure |= size && within(l.off[PITCH], l.off[YAW], kBoth) && within(r.off[PITCH], r.off[YAW], kRoadToo);
+        sure |= (size || enough) && within(l.off[PITCH], l.off[YAW], kBoth) && within(r.off[PITCH], r.off[YAW], kRoadToo);
     } else if (l.given && within(pose_.pitch - claimed_.pitch, pose_.yaw - claimed_.yaw, kNudge)) {
         // The road says nothing. Both angles about right by chance: that hardly ever happens.
-        sure = pitch_.size() >= (aimed_ ? kLongLook : kLook) && within(l.off[PITCH], l.off[YAW], kLinesSure) && lanes_ >= kLanes;
+        size = lanes_ >= kLanes && lanes_ >= odd_;
+        sure = pitch_.size() >= (aimed_ ? kLongLook : kLook) && within(l.off[PITCH], l.off[YAW], kLinesSure) && (size || odd_ >= kOdd);
     }
     if (!sure) return false;
 
@@ -178,6 +186,7 @@ bool Claim::confirmed(Belief& known, Belief& seen) {
         known.add(ROLL, pose_.roll, 1.0 * kDegree);
         known.add(SIZE, std::log(pose_.height), 0.06);
     }
+    if (!size) known.info[SIZE][SIZE] = known.value[SIZE] = 0;
     return true;
 }
 

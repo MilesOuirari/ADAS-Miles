@@ -87,9 +87,11 @@ class WelcomeViewModel(private val deps: UiDeps, private val saved: SavedStateHa
     private fun saveCar() {
         val profile = car.profile() ?: return
         viewModelScope.launch {
-            val id = deps.cars.save(profile)
-            saved["f_id"] = id
-            deps.cars.choose(id)
+            deps.disk.write {
+                val id = deps.cars.save(profile)
+                saved["f_id"] = id
+                deps.cars.choose(id)
+            }
         }
     }
 }

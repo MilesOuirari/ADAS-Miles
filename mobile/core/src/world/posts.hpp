@@ -78,6 +78,7 @@ private:
         Place last = {};                                          ///< Where we were then
         Thing::Sight sight = {};                                  ///< In its last look
         Time  born = 0;
+        LightColour hint = LightColour::UNKNOWN;                  ///< Red or green if it looked like that last, however unsure
     };
     void lights(Time t, const Place& car, const SightPlane& sight, const SceneLook& look, const std::vector<Upright>& all,
                 const std::vector<Track>& tracks, uint32_t& next_id);

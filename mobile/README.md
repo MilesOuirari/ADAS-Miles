@@ -21,7 +21,7 @@ display; the two talk by Bluetooth.
 | `core/` | C++17: detection, direction and size of road users, tracking, lanes, the street around, self-calibration, traffic signs, warnings, trip file, 3D view. Runs on the phone and on the desktop |
 | `android/` | The app (Kotlin, Jetpack Compose) |
 | `models/` | Neural networks and their licences |
-| `docs/` | Methods, file formats, [the 3D view](docs/view.md), [networks on NPU and GPU](docs/acceleration.md), [test on the phone](docs/phone-test.md), [steps to the store](docs/launch.md) |
+| `docs/` | Methods, file formats, [the 3D view](docs/view.md), [networks on NPU and GPU](docs/acceleration.md), [the position of the camera](docs/calibration.md), [urgent warnings](docs/warnings.md), [test on the phone](docs/phone-test.md), [steps to the store](docs/launch.md) |
 
 ## What it sees today
 
@@ -29,9 +29,9 @@ Measured on recorded drives and pictures, not yet on a phone.
 
 | | Result |
 |---|---|
-| Vehicle ahead, compared with radar on 18 drives in the USA | By day 98, 99, 95 and 96 % seen at 0-15, 15-30, 30-50 and 50-80 m. In the dark 56, 87, 72 and 49 % |
-| Urgent warnings without a reason | None in the 18 drives used for development. In 28 other drives at night (27 minutes) four, three of them "Brake!": among the reasons are an arrow painted on the road and two cars taken for one. In 24 other drives by day (23 minutes) one milder warning. **Not good enough yet** |
-| Emergency right after the start, made up from recorded drives | "Brake!" comes before the contact in 222 of 232 cases if the phone sits as in the last drive, in 30 of 232 in the very first drive |
+| Vehicle ahead, compared with radar on 68 drives in the USA nobody had used before | By day 94, 96, 96 and 94 % seen at 0-15, 15-30, 30-50 and 50-80 m, in the dark 75, 86, 71 and 60 %. The distance is off by 6 to 12 % by day, mostly too near, and by 6 to 9 % in the dark (median) |
+| Urgent warnings without a reason | None in 68 drives nobody had used before (48 minutes at night, 20 by day) when the app finds the position of the camera by itself. In many runs of the 68 with small changes and the position up to half a degree wrong: 0.08 "Brake!" per hour by day, none at night. That is little more than an hour of driving, all in the USA |
+| Emergency, made up from recorded drives | "Brake!" comes before the contact in 224 of 232 cases if the phone sits as in the last drive, in 135 of 232 right after the start of the very first drive. In 47 others in 43, in the middle 1.6 s before. Late or missing: standing motorcycles, cars cutting in, standing vehicles at motorway speed |
 | Direction of vehicles | By day median error 2 degrees and about 1 of 250 turned round. A front is drawn for 7 to 9 of 10 cars that drive our way and for 3 of 10 oncoming ones, the others have neither front nor rear. At night that is so for nearly all oncoming and standing cars |
 | Traffic lights | By day 8 to 9 of 10 found when at least 20 pixels high. At night only those with a certain colour are shown, so most are missing. Now and then the red light of another lane is shown as ours |
 | Speed limit signs (Germany) | 79 % of the real signs read in one test set, 63 % in another, no wrong limit. The pictures lie 4 to 9 m apart, so a real drive should do better |
@@ -42,8 +42,9 @@ Measured on recorded drives and pictures, not yet on a phone.
 | Direction of people | Shown for a third to a half of them; for the others it is not certain |
 | Houses, side roads, junctions, street lamps | Mostly missing. A side road that is not drawn can still be there |
 
-Distances, warnings, houses, road edges and junctions need the position of the camera. The app finds it in about 10 seconds of driving, on a dark
-motorway sometimes only after more than a minute, and in about 2 seconds if the phone sits as in the last drive.
+Distances, warnings, houses, road edges and junctions need the position of the camera. The app finds it in about 5 seconds of driving, by day and at
+night, and in 1 to 2 seconds if the phone sits as in the last drive (see [calibration.md](docs/calibration.md)). How a warning comes about and how often it is
+wrong: [warnings.md](docs/warnings.md).
 
 ## Build
 

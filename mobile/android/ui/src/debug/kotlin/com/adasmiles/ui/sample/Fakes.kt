@@ -1,5 +1,6 @@
 package com.adasmiles.ui.sample
 
+import android.database.sqlite.SQLiteFullException
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -59,6 +60,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
+/** A phone that can be full: then every part that stores in the database fails as the real one does. */
+class FakeDisk {
+    var full = false
+    fun write() { if (full) throw SQLiteFullException("database or disk is full (code 13 SQLITE_FULL)") }
+}
+
 /** Everything the screens need, working in memory. Each part remembers what was asked of it. */
 class FakeApp(
     state: DriveState = DriveState(), settings: Settings = Samples.settings, pro: ProStatus = ProStatus(ProKind.TRIAL, 11),
@@ -66,15 +73,16 @@ class FakeApp(
     val views: ViewSlots = FakeViews(), clips: List<IncidentClip> = emptyList(), phones: List<PairedDevice> = emptyList(),
     accidents: List<AccidentReport> = emptyList(),
 ) {
+    val disk = FakeDisk()
     val drive = FakeDrive(state)
-    val trips = FakeTrips(trips)
-    val cars = FakeCars(cars)
+    val trips = FakeTrips(trips, disk)
+    val cars = FakeCars(cars, disk)
     val settings = FakeSettings(settings)
     val pro = FakePro(pro)
     val navigation = FakeNavigation()
     val system = FakeSystem(grants, phones)
     val link = FakeSecondPhone()
-    val incidents = FakeIncidents(clips)
+    val incidents = FakeIncidents(clips, disk)
     val accidents = FakeAccidents(accidents, this.cars)
     val chips = FakeChips()
     val deps = UiDeps(drive, this.trips, this.cars, this.settings, this.pro, navigation, views, system, this.accidents, incidents, version = "1.0", now = { Samples.NOW }, secondPhone = link, chips = chips)
@@ -91,7 +99,7 @@ class FakeDrive(start: DriveState) : DriveController {
     override fun finishedTripSeen() { calls += "seen"; state.update { it.copy(finishedTrip = null) } }
 }
 
-class FakeTrips(start: List<TripRecord>) : TripRepository {
+class FakeTrips(start: List<TripRecord>, private val disk: FakeDisk = FakeDisk()) : TripRepository {
     override val trips = MutableStateFlow(start)
     /** Their lines stay in the logbook. */
     private val gone = MutableStateFlow(emptyList<TripRecord>())
@@ -102,32 +110,37 @@ class FakeTrips(start: List<TripRecord>) : TripRepository {
     override fun trip(id: Long): Flow<TripRecord?> = trips.map { l -> l.find { it.id == id } }
     override suspend fun points(id: Long): List<TripPoint> = Samples.points
     override suspend fun edit(id: Long, purpose: TripPurpose, business: BusinessDetails, note: String) {
+        disk.write()
         calls += "edit"
         trips.update { l -> l.map { if (it.id == id) it.copy(purpose = purpose, business = business, note = note) else it } }
     }
-    override suspend fun delete(id: Long) { calls += "delete"; gone.update { l -> l + trips.value.filter { it.id == id } }; trips.update { l -> l.filter { it.id != id } } }
-    override suspend fun deleteAll() { calls += "deleteAll"; trips.value = emptyList(); gone.value = emptyList() }
+    override suspend fun delete(id: Long) { disk.write(); calls += "delete"; gone.update { l -> l + trips.value.filter { it.id == id } }; trips.update { l -> l.filter { it.id != id } } }
+    override suspend fun deleteAll() { disk.write(); calls += "deleteAll"; trips.value = emptyList(); gone.value = emptyList() }
     override suspend fun exportLogbook(carId: Long, fromMillis: Long, toMillis: Long, format: ExportFormat): String? { calls += "export $format of $carId"; return "content://logbook" }
     override suspend fun shareReplay(id: Long, keepPlaces: Boolean): String? { calls += "share places=$keepPlaces"; return "content://replay" }
 }
 
-class FakeCars(start: List<CarProfile>) : CarRepository {
+class FakeCars(start: List<CarProfile>, private val disk: FakeDisk = FakeDisk()) : CarRepository {
     override val cars = MutableStateFlow(start)
     override val active = MutableStateFlow(start.firstOrNull() ?: CarProfile())
     override val removed = MutableStateFlow(emptyList<CarProfile>())
     val fills = MutableStateFlow(Samples.fillUps)
     override fun fillUps(carId: Long): Flow<List<FillUp>> = fills.map { l -> l.filter { it.carId == carId } }
+    /** The next car finds the last room there is. */
+    var fullAfterSaving = false
     override suspend fun save(car: CarProfile): Long {
+        disk.write()
+        if (fullAfterSaving) { fullAfterSaving = false; disk.full = true }
         val id = if (car.id == 0L) (cars.value.maxOfOrNull { it.id } ?: 0) + 1 else car.id
         val saved = car.copy(id = id)
         cars.update { l -> if (l.any { it.id == id }) l.map { if (it.id == id) saved else it } else l + saved }
         if (active.value.id == id) active.value = saved
         return id
     }
-    override suspend fun delete(id: Long) { removed.update { l -> l + cars.value.filter { it.id == id } }; cars.update { l -> l.filter { it.id != id } }; if (active.value.id == id) active.value = cars.value.firstOrNull() ?: CarProfile() }
-    override suspend fun choose(id: Long) { cars.value.find { it.id == id }?.let { active.value = it } }
-    override suspend fun addFillUp(fillUp: FillUp) { fills.update { it + fillUp.copy(id = (it.maxOfOrNull(FillUp::id) ?: 0) + 1) } }
-    override suspend fun deleteFillUp(id: Long) { fills.update { l -> l.filter { it.id != id } } }
+    override suspend fun delete(id: Long) { disk.write(); removed.update { l -> l + cars.value.filter { it.id == id } }; cars.update { l -> l.filter { it.id != id } }; if (active.value.id == id) active.value = cars.value.firstOrNull() ?: CarProfile() }
+    override suspend fun choose(id: Long) { disk.write(); cars.value.find { it.id == id }?.let { active.value = it } }
+    override suspend fun addFillUp(fillUp: FillUp) { disk.write(); fills.update { it + fillUp.copy(id = (it.maxOfOrNull(FillUp::id) ?: 0) + 1) } }
+    override suspend fun deleteFillUp(id: Long) { disk.write(); fills.update { l -> l.filter { it.id != id } } }
 }
 
 class FakeSettings(start: Settings) : SettingsRepository {
@@ -218,11 +231,11 @@ class FakeAccidents(start: List<AccidentReport>, private val cars: FakeCars) : A
     override suspend fun export(id: Long): String? { calls += "export"; return document }
 }
 
-class FakeIncidents(start: List<IncidentClip>) : IncidentShelf {
+class FakeIncidents(start: List<IncidentClip>, private val disk: FakeDisk = FakeDisk()) : IncidentShelf {
     override val clips = MutableStateFlow(start)
-    override suspend fun keep(id: Long, kept: Boolean) = clips.update { l -> l.map { if (it.id == id) it.copy(kept = kept) else it } }
-    override suspend fun delete(id: Long) = clips.update { l -> l.filter { it.id != id } }
-    override suspend fun deleteAll() { clips.value = emptyList() }
+    override suspend fun keep(id: Long, kept: Boolean) { disk.write(); clips.update { l -> l.map { if (it.id == id) it.copy(kept = kept) else it } } }
+    override suspend fun delete(id: Long) { disk.write(); clips.update { l -> l.filter { it.id != id } } }
+    override suspend fun deleteAll() { disk.write(); clips.value = emptyList() }
     /** False: no room for the copy. */
     var room = true
     override suspend fun share(id: Long): String? = "content://incident/$id".takeIf { room }

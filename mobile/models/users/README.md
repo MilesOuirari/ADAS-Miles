@@ -53,6 +53,8 @@ The whole app on the same 18 drives (18 minutes, a third of them dark, radar as 
 | Shown without anything on the radar | 2 of 1592 checks | 3 of 1619 | 3 of 1602 |
 | Warnings (all confirmed) | 2 | 2, one of them 0.75 s later | 2, one of them 0.2 s earlier |
 
+The rows compare the networks, with the tracking of that time. With today's `users.int8` finds 98.9, 98.2, 92.4 and 83.1 %.
+
 The second line is no merit of the networks: the enlarged view cuts a car right in front of us, so such cars are now measured in the
 whole picture (`yolox::merge`). No drive has an emergency in it, so none of this shows how early an urgent warning comes. Large pictures
 make more of a wet road at night: the three false ones of `users_large` are from there.
@@ -85,8 +87,9 @@ why [../facing](../facing/README.md) exists.
   of them for our own lane and wrong; now 5, none for our lane, 4 of them beside distant green lights for up to 0.2 s. On 17 night scenes of a third camera
   (PandaSet) 15 before, about 8 of them wrong; now 4, all right. With the large networks 11 of these scenes showed 15 before and one now, a real light. Two limits
   were set after a look at these recordings (blue light, following a light for a second). Red neon signs are still taken for red lights now and then.
-  By day the shown colours are the same as before (1735 and 1731 moments). The price: right colours at night come later or not at all, above all where a lamp
-  blinds the camera.
+  The price: right colours at night come later or not at all, above all where a lamp blinds the camera. By day these rules cost nothing as long as the day is not
+  taken for night. First it was: a dark bonnet or an underpass was enough, and on 24 recorded day drives 1130 instead of 1276 moments (ten a second) showed
+  green for our lane. Measured in the upper half of the picture (`Night` in `core/src/vision/letterbox.hpp`) it is 1276 again.
 - Yellow (112 lights), red with yellow (69) and lights that are off are rare in the data; the drive above has hardly any. Their share of errors is not known.
 - False lights are mostly small round signs, direction boards, shop signs and dark gaps in trees.
 - German lights only: side by side lamps and lights without a black board are missing.

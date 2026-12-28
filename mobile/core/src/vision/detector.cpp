@@ -226,7 +226,7 @@ std::vector<Detection> Detector::run(const Image& image, const Box& road_crop) {
     const float horizon = twice ? (road_crop.y0 + road_crop.y1) / 2 : static_cast<float>(h) / 2;
     const Part whole = yolox::wholeView(w, h, eye.width, eye.height, horizon);
     const float light = brightness(image, whole), gamma = nightGamma(light);
-    const bool dark = impl_->night.at(image.t, light);
+    const bool dark = impl_->night.at(image.t, skylight(image, whole));
     impl_->look(eye, image, whole, false, gamma, found, impl_->lights);
     if (twice) {
         const Part part = yolox::enlargedView(road_crop, w, h, eye.width, eye.height);

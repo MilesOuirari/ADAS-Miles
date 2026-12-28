@@ -14,6 +14,9 @@ namespace {
 
 constexpr size_t kMostWaiting = 60;       ///< Several seconds of pictures; more means that the network hangs
 constexpr double kShare       = 3;        ///< From one look to the next at least this many times its duration: two thirds are rest
+constexpr double kTimesOff    = 0.005;    ///< Camera times are not exact [s]
+
+double since(std::chrono::steady_clock::time_point begin) { return std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count(); }
 
 /// Warnings come first when the processor has not enough time for everything.
 void stepBack() {
@@ -66,8 +69,8 @@ void SceneWorker::open(const std::string& model_path, int threads) {
 
 bool SceneWorker::wantsPicture(Time t, double interval) const {
     const std::lock_guard<std::mutex> lock(mutex_);
-    const double rest = std::max(interval, settled_ ? 0 : kShare * pass_);
-    return ready_ && !picture_out_ && (t < last_look_ || t >= last_look_ + rest - 0.005);
+    return ready_ && !picture_out_ && !closeup_out_ && (t < last_look_ || t >= last_look_ + std::max(interval, rest()) - kTimesOff) &&
+        (t < last_close_ || t >= last_close_ + rest() - kTimesOff);
 }
 
 void SceneWorker::add(Moment moment, Image* picture) {
@@ -87,6 +90,26 @@ void SceneWorker::add(Moment moment, Image* picture) {
     wake_.notify_one();
 }
 
+bool SceneWorker::ask(Closeup closeup) {
+    {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        const bool rested = closeup.t < last_close_ || closeup.t >= last_close_ + rest() - kTimesOff;
+        if (!thread_.joinable() || stop_ || !ready_ || !rested || closeup_out_ || !closeup.track) return false;
+        closeup_out_ = true;
+        last_close_ = closeup.t;
+        closeup_ = std::move(closeup);
+    }
+    wake_.notify_one();
+    return true;
+}
+
+std::vector<SceneWorker::Answer> SceneWorker::answers() {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<Answer> out;
+    out.swap(answers_);
+    return out;
+}
+
 std::shared_ptr<const Surroundings> SceneWorker::current() const {
     const std::lock_guard<std::mutex> lock(mutex_);
     return result_;
@@ -97,24 +120,28 @@ void SceneWorker::clear() {
     ++life_;
     if (!jobs_.empty() && std::any_of(jobs_.begin(), jobs_.end(), [](const Job& j) { return j.picture; })) picture_out_ = false;
     jobs_.clear();
+    if (closeup_.track) closeup_out_ = false;
+    closeup_ = Closeup();
+    answers_.clear();
     result_.reset();
-    last_look_ = -1e18;
+    last_look_ = last_close_ = -1e18;
 }
 
 void SceneWorker::settle() {
     std::unique_lock<std::mutex> lock(mutex_);
     settled_ = true;
-    if (thread_.joinable()) idle_.wait(lock, [this] { return jobs_.empty() && !working_ && !load_; });
+    if (thread_.joinable()) idle_.wait(lock, [this] { return jobs_.empty() && !closeup_.track && !working_ && !load_; });
 }
 
 void SceneWorker::work() {
     stepBack();
     std::unique_lock<std::mutex> lock(mutex_);
     for (;;) {
-        if (jobs_.empty() && !load_) idle_.notify_all();
-        wake_.wait(lock, [this] { return stop_ || load_ || !jobs_.empty(); });
+        if (jobs_.empty() && !closeup_.track && !load_) idle_.notify_all();
+        wake_.wait(lock, [this] { return stop_ || load_ || closeup_.track || !jobs_.empty(); });
         if (stop_) return;
         if (load_) { load(lock); continue; }
+        if (closeup_.track) { lookClose(lock); continue; }
         const Job job = std::move(jobs_.front());
         jobs_.pop_front();
         working_ = true;
@@ -136,15 +163,35 @@ void SceneWorker::load(std::unique_lock<std::mutex>& lock) {
     pass_ = 0;
 }
 
+double SceneWorker::rest() const { return settled_ ? 0 : kShare * pass_; }
+void   SceneWorker::took(double seconds) { pass_ = pass_ <= 0 ? seconds : pass_ + 0.3 * (seconds - pass_); }
+
+void SceneWorker::lookClose(std::unique_lock<std::mutex>& lock) {
+    Answer a;
+    a.of = std::move(closeup_);
+    closeup_ = Closeup();
+    const unsigned life = life_;
+    working_ = true;
+    lock.unlock();
+    const auto begin = std::chrono::steady_clock::now();
+    const bool ok = reader_.run(a.of.cut, a.look);
+    const double seconds = since(begin);
+    a.of.cut = Image();
+    lock.lock();
+    took(seconds);
+    working_ = closeup_out_ = false;
+    if (ok && life == life_) answers_.push_back(std::move(a));
+}
+
 void SceneWorker::look(const Job& job, std::unique_lock<std::mutex>& lock) {
     lock.unlock();
     if (map_life_ != job.life) { map_.reset(); map_life_ = job.life; }
     SceneLook seen;
-    double took = 0;
+    double seconds = 0;
     if (job.picture) {
         const auto begin = std::chrono::steady_clock::now();
         if (!reader_.run(picture_, seen)) seen = {};
-        took = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+        seconds = since(begin);
     }
     seen.lights = job.moment.lights;
     const Moment& m = job.moment;
@@ -153,7 +200,7 @@ void SceneWorker::look(const Job& job, std::unique_lock<std::mutex>& lock) {
     lock.lock();
     if (job.picture) {
         picture_out_ = false;
-        pass_ = pass_ <= 0 ? took : pass_ + 0.3 * (took - pass_);
+        took(seconds);
     }
     if (job.life == life_) result_ = std::move(result);
 }

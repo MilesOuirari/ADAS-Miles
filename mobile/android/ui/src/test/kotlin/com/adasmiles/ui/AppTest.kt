@@ -317,6 +317,114 @@ class AppTest {
         assertEquals(listOf("share content://incident/1 video/mp4"), app.system.calls)
     }
 
+    // A full phone: nothing may end the app, and what was typed stays
+
+    private val noRoom = "Auf dem Handy ist kein Platz mehr."
+    private fun Use.refused(what: String) { shows(noRoom); act.tap("OK"); hides(noRoom); shows(what) }
+
+    @Test fun withoutRoomACarStaysAsTyped() = use(FakeApp()) {
+        app.disk.full = true
+        act.tap("Auto")
+        act.tap("Auto bearbeiten")
+        rule.onNode(hasText(Samples.golf.name) and hasSetTextAction()).performTextReplacement("Der Rote")
+        act.tap("Speichern")
+        refused("Der Rote")
+        app.disk.full = false
+        act.tap("Speichern")
+        hides(noRoom)
+        assertEquals("Der Rote", app.cars.cars.value.single().name)
+        shows("Tankfüllungen")
+    }
+
+    @Test fun withoutRoomANewCarIsNotStoredTwice() = use(FakeApp()) {
+        act.tap("Auto")
+        act.tap("Auto hinzufügen")
+        act.type("golf")
+        act.tap("VW Golf VII 1.4 TSI")
+        app.cars.fullAfterSaving = true
+        act.tap("Speichern")
+        refused("Speichern")
+        app.disk.full = false
+        act.tap("Speichern")
+        assertEquals(2, app.cars.cars.value.size)
+        assertEquals("in use", app.cars.cars.value.last(), app.cars.active.value)
+    }
+
+    @Test fun withoutRoomAFillUpStaysAsTyped() = use(FakeApp()) {
+        app.disk.full = true
+        act.tap("Auto")
+        act.tap("Tankfüllung eintragen")
+        act.type("41,3")
+        act.tap("Speichern")
+        refused("41,3")
+        app.disk.full = false
+        act.tap("Speichern")
+        assertEquals(41.3, app.cars.fills.value.maxBy { it.id }.amount, 1e-9)
+    }
+
+    @Test fun withoutRoomThePurposeOfATripStaysAsTyped() = use(FakeApp(DriveState(finishedTrip = 9))) {
+        app.disk.full = true
+        act.tap("Dienstlich")
+        act.type("Messe Köln")
+        act.tap("Speichern")
+        refused("Messe Köln")
+        // Also for whoever leaves the page and comes back when there is room again.
+        back()
+        refused("Fahrt starten")
+        app.disk.full = false
+        act.tap("Fahrten")
+        act.tap("Bonn – Königswinter")
+        shows("Messe Köln")
+        back()
+        assertEquals("Messe Köln", app.trips.trips.value.first { it.id == 9L }.business.destination)
+        assertEquals("stored once", listOf("edit"), app.trips.calls)
+    }
+
+    @Test fun withoutRoomNothingIsDeleted() = use(FakeApp(DriveState(finishedTrip = 12), clips = listOf(IncidentClip(1, Samples.NOW, 24.0, false)))) {
+        app.disk.full = true
+        act.tap("Fahrt löschen")
+        act.tap("Löschen")
+        refused("Fahrt löschen")
+        back()
+        act.tap("Einstellungen")
+        act.tap("Gesicherte Videos")
+        act.tap("Behalten")
+        refused("Gesicherte Videos")
+        act.tap("Löschen")
+        act.tap("Löschen", last = true)
+        refused("Gesicherte Videos")
+        assertEquals(listOf(false), app.incidents.clips.value.map { it.kept })
+        assertTrue(app.trips.trips.value.any { it.id == 12L })
+    }
+
+    @Test fun withoutRoomTheFirstStartGoesOn() = use(newcomer()) {
+        repeat(3) { act.tap("Weiter") }
+        act.tap(accept)
+        act.tap("Zustimmen und weiter")
+        repeat(3) { act.tap("Jetzt nicht") }
+        act.type("golf")
+        act.tap("VW Golf VII 1.4 TSI")
+        app.disk.full = true
+        act.tap("Weiter")
+        refused("Demofahrt")
+        act.tap("Demofahrt")
+        assertEquals(listOf("demo"), app.drive.calls)
+    }
+
+    /** During a drive nothing covers the warnings. The driver reads it afterwards. */
+    @Test fun aFullPhoneSaysNothingDuringADrive() = use(FakeApp()) {
+        app.disk.full = true
+        act.tap("Auto")
+        act.tap("Tankfüllung eintragen")
+        act.type("41,3")
+        act.tap("Speichern")
+        shows(noRoom)
+        set(Samples.driving)
+        hides(noRoom)
+        set(DriveState())
+        shows(noRoom)
+    }
+
     // More than one car
 
     @Test fun litresAndKilowattHoursAreNotAdded() {

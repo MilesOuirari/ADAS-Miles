@@ -1,6 +1,7 @@
 package com.adasmiles.drive.storage
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import android.util.Log
 import androidx.room.withTransaction
 import com.adasmiles.contracts.BusinessDetails
@@ -72,13 +73,13 @@ internal class TripStore(
 
     suspend fun discard(id: Long) { remove(id, dao.get(id)?.file); current = null }
 
-    /** Only the latest demo is kept: it shows what a trip looks like, it is none. */
-    suspend fun saveDemo(trip: TripRecord, points: List<TripPoint>): Long {
-        dao.demos().forEach { remove(it.id, it.file) }
-        val id = dao.add(trip.toRow())
-        dao.putPoints(TripPointsRow(id, Points.write(points)))
-        return id
-    }
+    /** Only the latest demo is kept: it shows what a trip looks like, it is none. Null on a full phone: the demo ends all the same. */
+    suspend fun saveDemo(trip: TripRecord, points: List<TripPoint>): Long? = try {
+        db.withTransaction {
+            dao.demos().forEach { remove(it.id, it.file) }
+            dao.add(trip.toRow()).also { dao.putPoints(TripPointsRow(it, Points.write(points))) }
+        }
+    } catch (e: SQLiteException) { Log.e("miles", "demo: ${e.message}"); null }
 
     // After driving
 

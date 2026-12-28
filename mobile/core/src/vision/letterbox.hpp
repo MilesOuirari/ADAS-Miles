@@ -16,13 +16,19 @@ float brightness(const Image& image, const Part& part);
 /// pictures and find more of the dark cars this way; 1 = leave as it is.
 float nightGamma(float brightness);
 
-/// Whether it is night. Headlights and lamps make single pictures of the night as bright as a dull day, just when the
-/// other car is close: after a really dark picture it stays night for a while.
+/// Brightness 0..255 that one fifth of the upper half of a part exceeds. By day at least so much is sky or stands in the
+/// sun, also in front of a dark road or under trees. At night headlights and lamps are bright too, but they fill less.
+float skylight(const Image& image, const Part& part);
+
+/// Whether it is night. It begins with the first dark picture and ends the sooner, the brighter it is: after 5 s at 105,
+/// after 1 s at 185. So neither street lamps make it day nor a cloud night. The first picture decides at once.
 class Night {
 public:
-    bool at(Time t, float brightness);
+    bool at(Time t, float skylight);
 private:
-    Time seen_ = -1e18;                    ///< Last really dark picture
+    bool  night_ = true;
+    float light_ = 0;                      ///< Seen since the last picture that was not bright
+    Time  before_ = -1e18;                 ///< Picture before
 };
 
 /**

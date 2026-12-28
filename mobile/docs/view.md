@@ -35,8 +35,16 @@ nothing. It shows what the other parts know.
 - **At night a colour needs more.** Five looks in a row that agree, within two seconds, on a light that was followed for
   one second; yellow only after green, red with yellow only after red. Green ends half a second after the last look that
   confirms it, every colour ends after four metres of way without one.
-- **Night does not end between two street lamps.** Headlights and lamps make single pictures as bright as a dull day. After a
-  really dark picture the rules for the night hold for 30 seconds (`Night` in `letterbox.hpp`), so also after a tunnel.
+- **Night does not end between two street lamps, and a dark bonnet is no night.** What counts is how bright a fifth of
+  the upper half of the picture is at least: by day that is sky or stands in the sun, at night lamps and headlights fill
+  less. Below 70 of 255 it is night at once. Above 85 it becomes day, the sooner the brighter: after 5 seconds at 105,
+  after one at 185, so soon after an underpass (`Night` in `letterbox.hpp`).
+- **Rather no light for our lane than a wrong one.** Ours hangs above our lane or stands on its right. Where it stands is
+  known to some metres only, so all lights that are seen at the same junction have a say: from the left edge of our lane to
+  6.5 m on its right, and a quarter and 5 m further away than ours at most. If one of them shows another colour, none is
+  marked as ours. The same if it is not sure of its colour, but looks red or green: near lights are often too bright for a
+  sure look, and they are the most likely ones. Yellow does not count then, street lamps look like it. Lights left of our
+  lane have no say: while those who turn left have green, we often have red. Every light keeps the colour it shows.
 - **An alert comes first.** The surroundings step back while one is on. Nothing in them has an alert colour except the
   lamp of a traffic light.
 - **Nothing pops.** The ground takes 0.35 s to change, things fade in and out. A map older than 2.5 s fades away.

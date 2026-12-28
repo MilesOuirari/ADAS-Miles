@@ -9,7 +9,7 @@ namespace {
 constexpr float kPi         = 3.14159265f;
 constexpr float kMoveMemory = 0.8f;        ///< The tracker keeps correcting its speeds: older ones count that long [s]
 constexpr float kDoubtMemory = 0.2f, kAgainst = 0.7f;            ///< But this long if they speak against the answer [s], [logarithm of the odds]
-constexpr float kAheadDoubt = 1.3f, kSideDoubt = 4.0f;            ///< The tracker is too sure of its speeds: real error / the one it states
+constexpr float kSideDoubt = 4.0f;                                ///< The tracker is too sure of the speeds to the side: real error / the one it states
 constexpr float kPersonDoubt = 1.3f, kPersonTrust = 2.2f;         ///< People are narrow and close: their boxes hardly wander sideways, so each look counts more
 constexpr float kLookMemory = 0.4f;        ///< And so are directions of the network
 constexpr float kLeastNet   = 0.10f;       ///< The network is never better than this [rad]
@@ -77,7 +77,7 @@ void Heading::moved(const RoadUser& user, const Conditions& around, float dt) {
     const float slip = kSlip * std::hypot(ahead, right);
     // The tracker weighs growth against the place on the road. Where they do not agree nobody knows how it moves.
     const float apart = user.x() * growth_.rate();
-    const float sx = std::hypot(std::hypot(apart, slip), kAheadDoubt * user.sigmaVx() + 0.2f + 0.01f * user.x());
+    const float sx = std::hypot(std::hypot(apart, slip), user.sigmaVx() + 0.2f + 0.01f * user.x());
     const float sy = std::hypot((person_ ? kPersonDoubt : kSideDoubt) * user.sigmaVy() + 0.15f, slip);
     if (!std::isfinite(ahead + right + sx + sy)) return;
     const float fastest = person_ ? 3.0f : 30.0f, c = ahead * ahead / (sx * sx) + right * right / (sy * sy);

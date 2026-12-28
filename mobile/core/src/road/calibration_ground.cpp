@@ -94,6 +94,10 @@ bool GroundFlow::update(const Image& image, const CameraPose& pose, float pitch_
             for (int i = -2; i <= 2; ++i) for (int j = -2; j <= 2; ++j) look(rough.row + i, rough.col + j, 1);
             if (best.score < 0.75f) continue;
             const Best top = best;
+            // Best at the end of the range: the real place lies beyond it. Better where it was before: this goes along with the car,
+            // like the edge of its own light or a reflection of the bonnet, and is no road.
+            if (std::abs(top.row - r0 - base) >= reach_r || std::abs(top.col - c0 - shift_c) >= reach_c) continue;
+            if (correlate(r0, c0, r0, c0, 1) > top.score) continue;
             const float up = look(top.row - 1, top.col, 1), down = look(top.row + 1, top.col, 1);
             const float left = look(top.row, top.col - 1, 1), right = look(top.row, top.col + 1, 1);
             const float curve_r = up - 2 * top.score + down, curve_c = left - 2 * top.score + right;

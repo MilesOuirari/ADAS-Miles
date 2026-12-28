@@ -4,6 +4,7 @@
 #include "miles/picture.hpp"
 #include "miles/road.hpp"
 #include "miles/signs.hpp"
+#include "braking.hpp"
 #include "recorder.hpp"
 #include "scene_worker.hpp"
 #include "state_math.hpp"
@@ -23,6 +24,8 @@ constexpr float kStale      = 1.0f;       ///< Older results of the camera are n
 constexpr float kReliableTo = 0.6f;       ///< Distances last measured longer ago are not reliable [s]
 constexpr float kLimitStale = 5.0f;       ///< A limit may have changed when the camera was off this long [s]
 constexpr double kSlow       = 0.12;       ///< Pictures further apart than this are hard to follow for the calibration [s]
+constexpr float  kAlarming   = 1.5f;       ///< Braking that would be needed from which a vehicle is looked at again, half of what a warning takes [m/s²]
+constexpr float  kAlarmingClosing = 1.5f;  ///< Slower approaches never warn [m/s]
 constexpr double kLookSlow   = 0.25;       ///< When results take this long the processor is busy: the street around waits longer [s]
 constexpr double kLookRarely = 1.0;        ///< Between two looks at the street then, and while the car stands [s]
 constexpr double kAroundStale = 2.5;       ///< The map of the street is not shown any more [s]
@@ -46,6 +49,19 @@ double clockNow() {
 }
 
 bool speedKnown(const EgoMotion& e) { return std::isfinite(e.speed_sigma) && std::isfinite(e.speed); }
+
+/// Vehicles in our path that begin to become dangerous, the worst first.
+std::vector<const Track*> alarming(const std::vector<Track>& tracks, const EgoMotion& ego) {
+    std::vector<std::pair<float, const Track*>> all;
+    for (const Track& o : tracks) {
+        const float needed = o.in_path && o.vx < -kAlarmingClosing ? brakingNeeded(approach(o, ego), 1.0f) : 0;
+        if (needed >= kAlarming) all.push_back({needed, &o});
+    }
+    std::stable_sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<const Track*> out;
+    for (const auto& a : all) out.push_back(a.second);
+    return out;
+}
 
 /// Everything learned from one picture. Never changed once it is published.
 struct Seen {
@@ -88,6 +104,7 @@ struct Engine::Impl {
     Calibrator   calibrator;
     SightCheck   sight;
     Tracker      tracker;
+    SecondLook   doubts;                  ///< At vehicles that begin to become dangerous
     float        lens_offset = 0;         ///< Right of the middle of the car [m]
     float        lens_to_bumper = VehicleShape().lens_to_bumper;
     MotionFilter own;                     ///< Same input as `motion`; so the analysis never blocks the display
@@ -170,6 +187,7 @@ void Engine::Impl::fulfil() {
 void Engine::Impl::forgetScene() {
     finder.reset();
     tracker.reset();
+    doubts.reset();
     sight.reset();
     scene.clear();
 }
@@ -253,6 +271,12 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     if (!rests && watcher) watcher({p.t, image.cam, s->pose, ego, s->lanes, detections});
     if (!rests) tracker.update(p.t, image.cam, s->pose, ego, s->lanes, detections);
     s->tracks = tracker.tracks(p.t);
+    // Whoever begins to become dangerous is looked at again. Without a position nobody is warned anyway.
+    for (const SceneWorker::Answer& a : scene.answers()) doubts.answer(a.of.track, a.of.t, a.of.box, a.look);
+    Closeup closeup;
+    if (!rests) doubts.remember(image, s->tracks);
+    if (!rests && s->pose.valid) closeup = doubts.examine(image, alarming(s->tracks, ego), lens_to_bumper);
+    doubts.judge(p.t, s->tracks);
     std::optional<SceneWorker::Moment> moment;
     if (looks_around && surroundings && !rests && s->pose.valid) {
         moment = SceneWorker::Moment{p.t, image.cam, s->pose, ego, s->lanes, s->tracks, detector.lights(), lens_offset};
@@ -283,6 +307,7 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     s->perf.latency_ms = latency;
     s->perf.tier = tier;
     publish(std::move(s));
+    if (closeup.track && scene.ask(std::move(closeup)) && step_by_step) scene.settle();
     if (moment) lookAround(std::move(*moment));
 }
 

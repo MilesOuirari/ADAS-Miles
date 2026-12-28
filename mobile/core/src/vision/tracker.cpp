@@ -21,12 +21,12 @@ constexpr float  kSamePlace    = 0.5f;     ///< Overlap from which an unseen tra
 constexpr double kLongestGap   = 2.0;      ///< Pause between pictures after which all starts again [s]
 constexpr float  kKnownRange   = 0.15f;    ///< Largest uncertainty of a reliable track, share of the distance
 constexpr float  kRoughRange   = 0.3f;     ///< Enough to warn: time to contact does not depend on the distance
-constexpr float  kKnownSpeed   = 4.0f;     ///< Of its speed [m/s];
-constexpr float  kKnownFar     = 0.05f;    ///< far away, where there is time, per metre of distance;
-constexpr float  kKnownShare   = 0.15f;    ///< when it comes closer quickly, share of that speed
+constexpr float  kKnownSpeed   = 3.5f;     ///< Of its speed [m/s],
+constexpr float  kKnownShare   = 0.20f;    ///< or when it comes closer quickly, share of that speed: then the time left is known as well
 constexpr float  kSureScore    = 0.25f;    ///< Of a reliable track, where pictures without it count as 0;
 constexpr float  kSureFrom     = 50.0f;    ///< closer than this less will do, as there is less time [m]
-constexpr float  kShapeError   = 0.35f;    ///< Rounded rears, towbars, place of the lens in the car [m]
+constexpr float  kShapeError   = 0.5f;     ///< Rounded rears, towbars, place of the lens in the car [m]
+constexpr float  kScaleError   = 0.06f;    ///< Height of the lens and usual sizes, wrong in the same way for all vehicles: share of the distance
 constexpr float  kNearSlope    = 0.20f;    ///< Wheels seen this steeply are closer than about 6 m
 constexpr float  kLowestCar    = 1.25f;    ///< Few cars are lower than that [m]
 constexpr float  kFlatFar      = 20.0f;    ///< Further away the pitch tells nobody's height well enough [m]
@@ -310,7 +310,7 @@ std::vector<Track> Tracker::tracks(Time t) const {
         o.vx = u.vx();
         o.vy = u.vy(m.around.yaw_rate);
         o.ax = u.ax();
-        o.sigma_x = std::hypot(u.sigmaX(), kShapeError);
+        o.sigma_x = std::hypot(u.sigmaX(), kShapeError, kScaleError * u.x());
         o.sigma_vx = u.sigmaRate() * u.x();
         if (o.vx < -0.1f) o.ttc = o.x / -o.vx;
         o.width = u.width();
@@ -323,7 +323,7 @@ std::vector<Track> Tracker::tracks(Time t) const {
         o.unseen = static_cast<float>(t - u.lastSeen());
         o.in_path = f.in_path;
         const bool known = m.pose.valid && u.looks() >= 6 && t - u.begun() > 0.7 && o.unseen < 0.35f && u.score() > kSureScore * std::min(1.0f, u.x() / kSureFrom) &&
-                           o.sigma_vx < std::max({kKnownSpeed, kKnownFar * u.x(), -kKnownShare * u.vx()});
+                           o.sigma_vx < std::max(kKnownSpeed, -kKnownShare * u.vx());
         o.reliable = known && u.cuesAgree() && u.sigmaX() < kKnownRange * u.x();
         o.ttc_reliable = known && u.possible() && u.sigmaX() < kRoughRange * u.x();
         o.box = u.box();

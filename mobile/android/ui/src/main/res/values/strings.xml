@@ -73,7 +73,7 @@
     <string name="measure_right">Right of the middle</string>
     <string name="ready_title">All set</string>
     <string name="ready_holder">Put the phone upright or sideways into the holder. The camera must see the road and not the bonnet alone.</string>
-    <string name="ready_learns">On the first kilometres the camera learns how it is mounted. Distances appear after that.</string>
+    <string name="ready_learns">On the first kilometres the camera learns how it is mounted. Distances and warnings start after that.</string>
     <string name="ready_home">Finish</string>
     <string name="ready_demo">Demo drive</string>
     <!-- Home -->
@@ -128,7 +128,7 @@
     <string name="sight_covered">Lens is covered</string>
     <string name="sight_shaking">Holder shakes</string>
     <string name="learning">Camera is still learning</string>
-    <string name="learning_detail">Distances will follow</string>
+    <string name="learning_detail">Distances and warnings will follow</string>
     <string name="trouble_camera">Camera is off</string>
     <string name="trouble_hot">Phone is too hot</string>
     <string name="trouble_no_warnings">No warnings</string>
@@ -251,6 +251,8 @@
     <string name="trip_delete_title">Delete this trip?</string>
     <string name="trip_delete_text">Recording and diagrams are removed for good.</string>
     <string name="trip_delete_logbook">Its line in the logbook stays until you delete all trips.</string>
+    <string name="no_room">Not saved</string>
+    <string name="no_room_text">There is no room left on the phone.</string>
     <string name="share_failed">That did not work</string>
     <string name="share_failed_text">The file could not be written. Free some space and try again.</string>
     <string name="share_places">Include places</string>

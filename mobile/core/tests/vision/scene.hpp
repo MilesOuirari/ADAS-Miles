@@ -32,6 +32,7 @@ struct Camera {
     CameraPose   pose;
     VehicleShape car;
     float        true_pitch_error = 0;     ///< What the calibration got wrong [rad]
+    float        true_height_error = 0;    ///< The same for the height of the lens, relative
     float        noise = 0;                ///< Of every box edge [px]
     std::mt19937 random{1};
 
@@ -48,6 +49,7 @@ struct Camera {
     bool see(const Body& b, Detection& d) {
         RoadView view{cam, pose, 0};
         view.pose.pitch += true_pitch_error;
+        view.pose.height *= 1 + true_height_error;
         const float x = b.ahead + car.lens_to_bumper, y = b.right - car.lens_offset;
         const float width = b.width * (1 + b.too_wide), height = b.height * (1 + b.too_tall);
         Box box{1e9f, 1e9f, -1e9f, -1e9f};

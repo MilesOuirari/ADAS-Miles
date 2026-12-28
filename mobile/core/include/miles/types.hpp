@@ -146,6 +146,9 @@ struct Track {
     bool     in_path  = false;     ///< Overlaps the own path
     bool     reliable = false;     ///< Independent distance cues agree
     bool     ttc_reliable = false; ///< Enough is known to warn: growth in the picture shows ttc on hilly roads and for any size
+    /// A second look contradicts the danger: only road lies there, or it does not grow as it would if it came nearer.
+    /// Looked at only when it begins to become dangerous; false also means that nobody looked.
+    bool     refuted = false;
     float    heading       = 0;    ///< Direction it faces in the vehicle frame, clockwise; 0 = same as ours [rad]
     /// One standard deviation [rad]. Above 1: it is known how the vehicle stands, but not which end is the front, so `heading`
     /// may be the other way round. Infinite: nothing is known. Whoever draws it must not show a front that nobody saw.

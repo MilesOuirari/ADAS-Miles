@@ -44,8 +44,8 @@ class CarViewModel(private val deps: UiDeps) : ViewModel() {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CarUi(deps.cars.active.value))
 
-    fun choose(id: Long) { viewModelScope.launch { deps.cars.choose(id) } }
-    fun deleteFillUp(id: Long) { viewModelScope.launch { deps.cars.deleteFillUp(id) } }
+    fun choose(id: Long) { viewModelScope.launch { deps.disk.write { deps.cars.choose(id) } } }
+    fun deleteFillUp(id: Long) { viewModelScope.launch { deps.disk.write { deps.cars.deleteFillUp(id) } } }
 }
 
 /** Nobody has said what it is: a drive makes such a car by itself. It may have been refuelled and renamed since. */
@@ -64,7 +64,7 @@ fun learnedOf(car: CarProfile): Learned = when {
 }
 
 /** Entries about one car; id 0 is a new one. */
-class CarEditViewModel(private val deps: UiDeps, saved: SavedStateHandle, private val id: Long) : ViewModel() {
+class CarEditViewModel(private val deps: UiDeps, private val saved: SavedStateHandle, private val id: Long) : ViewModel() {
     val form = CarForm(saved)
     private val format get() = Format(Locale.getDefault(), deps.settings.settings.value.miles)
     val ready: StateFlow<Boolean> get() = readyFlow
@@ -84,13 +84,17 @@ class CarEditViewModel(private val deps: UiDeps, saved: SavedStateHandle, privat
     fun save(then: () -> Unit) {
         val car = form.profile() ?: return
         viewModelScope.launch {
-            val saved = deps.cars.save(car)
-            if (id == 0L) deps.cars.choose(saved)
-            then()
+            val done = deps.disk.write {
+                val stored = deps.cars.save(car)
+                // Should the next step fail, a second try means this car and no further one.
+                saved["f_id"] = stored
+                if (id == 0L) deps.cars.choose(stored)
+            }
+            if (done) then()
         }
     }
 
-    fun delete(then: () -> Unit) { viewModelScope.launch { deps.cars.delete(id); then() } }
+    fun delete(then: () -> Unit) { viewModelScope.launch { if (deps.disk.write { deps.cars.delete(id) }) then() } }
 }
 
 /** One fill-up as typed. */
@@ -137,8 +141,8 @@ class FillUpViewModel(private val deps: UiDeps, private val saved: SavedStateHan
         val a = amountOf(amount.value) ?: return
         val p = priceOf(price.value) ?: return
         viewModelScope.launch {
-            deps.cars.addFillUp(FillUp(carId = carId, timeMillis = day.value, amount = a, pricePerUnit = p, full = full.value, odometerKm = odometerOf(odometer.value)))
-            then()
+            val new = FillUp(carId = carId, timeMillis = day.value, amount = a, pricePerUnit = p, full = full.value, odometerKm = odometerOf(odometer.value))
+            if (deps.disk.write { deps.cars.addFillUp(new) }) then()
         }
     }
 }

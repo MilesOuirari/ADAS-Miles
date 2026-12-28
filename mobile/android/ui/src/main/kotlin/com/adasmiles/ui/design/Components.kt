@@ -361,6 +361,13 @@ fun ShareFailed(onSeen: () -> Unit) = AlertDialog(
     text = { Text(stringResource(R.string.share_failed_text), style = Type.body) }, shape = Shapes.panel,
 )
 
+/** The phone is full: what the driver just wanted to store or delete stays as it was. */
+@Composable
+fun NoRoom(onSeen: () -> Unit) = AlertDialog(
+    onSeen, confirmButton = { TextButton(stringResource(R.string.ok), onSeen) }, title = { Text(stringResource(R.string.no_room)) },
+    text = { Text(stringResource(R.string.no_room_text), style = Type.body) }, shape = Shapes.panel,
+)
+
 /** Share of a whole as a thin line. */
 @Composable
 fun Meter(share: Float, modifier: Modifier = Modifier, color: Color = Miles.colors.accentInk, height: Dp = 6.dp) {

@@ -1,6 +1,7 @@
 #include "letterbox.hpp"
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace miles {
 namespace {
@@ -11,31 +12,45 @@ bool holds(const Image& image, const Part& p) {
            image.rgb.size() >= static_cast<size_t>(image.width()) * static_cast<size_t>(image.height()) * 3;
 }
 
+/// Calls `see(r + g + b)` for a sparse grid, which is enough.
+template <class See> void upperHalf(const Image& image, const Part& part, See see) {
+    if (!holds(image, part)) return;
+    for (int y = part.y; y < part.y + (part.height + 1) / 2; y += 8) for (int x = part.x; x < part.x + part.width; x += 8) {
+        const uint8_t* p = &image.rgb[(static_cast<size_t>(y) * static_cast<size_t>(image.width()) + static_cast<size_t>(x)) * 3];
+        see(static_cast<uint32_t>(p[0]) + p[1] + p[2]);
+    }
+}
+
 } // namespace
 
 float brightness(const Image& image, const Part& part) {
-    if (!holds(image, part)) return 0;
-    uint32_t sum = 0, count = 0;           // a sparse grid is enough
-    for (int y = part.y; y < part.y + (part.height + 1) / 2; y += 8) for (int x = part.x; x < part.x + part.width; x += 8) {
-        const uint8_t* p = &image.rgb[(static_cast<size_t>(y) * static_cast<size_t>(image.width()) + static_cast<size_t>(x)) * 3];
-        sum += static_cast<uint32_t>(p[0]) + p[1] + p[2];
-        count += 3;
-    }
-    return static_cast<float>(sum) / static_cast<float>(count);
+    uint32_t sum = 0, count = 0;
+    upperHalf(image, part, [&](uint32_t grey) { sum += grey; count += 3; });
+    return count ? static_cast<float>(sum) / static_cast<float>(count) : 0;
 }
 
-constexpr float kNight = 45.0f, kDay = 70.0f;                    ///< Brightness: none of our recordings by day was ever below the first one
+float skylight(const Image& image, const Part& part) {
+    std::array<uint32_t, 256> darker{};    // how many samples have each brightness, then: at most
+    upperHalf(image, part, [&](uint32_t grey) { ++darker[grey / 3]; });
+    std::partial_sum(darker.begin(), darker.end(), darker.begin());
+    if (darker.back() == 0) return 0;
+    return static_cast<float>(std::lower_bound(darker.begin(), darker.end(), darker.back() - darker.back() / 5) - darker.begin());
+}
 
 float nightGamma(float brightness) {
-    constexpr float kStrongest = 0.6f;
+    constexpr float kNight = 45, kDay = 70, kStrongest = 0.6f;       // none of our recordings by day was ever below the first one
     return kStrongest + (1 - kStrongest) * std::clamp((brightness - kNight) / (kDay - kNight), 0.0f, 1.0f);
 }
 
-bool Night::at(Time t, float brightness) {
-    constexpr double kStays = 30;          // [s]; between two really dark pictures of a night drive more than 20 passed
-    if (brightness < kNight) seen_ = t;
-    else if (t < seen_) seen_ = -1e18;     // the clock was set back: another recording
-    return brightness < kDay || t < seen_ + kStays;
+bool Night::at(Time t, float skylight) {
+    constexpr float kDark = 70, kBright = 85;
+    constexpr float kEnough = 100;         // brightness above kBright, times seconds. Street lamps in fog came to 40.
+    if (t < before_) *this = Night();      // another recording
+    light_ = skylight < kBright ? 0 : light_ + (skylight - kBright) * static_cast<float>(t - before_);
+    before_ = t;
+    if (skylight < kDark) night_ = true;
+    else if (light_ >= kEnough) night_ = false;
+    return night_;
 }
 
 void Letterbox::Filter::build(int in, int out, float step) {
