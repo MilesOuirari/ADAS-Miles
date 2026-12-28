@@ -1,7 +1,7 @@
 """Draws training scenes and stores them as JPEG bytes with their labels.
 
 usage: make_scenes.py [--boards] --art <svg folder> --fonts <font folder> --back <folder> [--back ...]
-                      [--holes holes.json] [--lanes 0.2] [--measures 0.2] --count 12000 --seed 1 --out scenes_1.npz
+                      [--holes holes.json] [--lanes 0.2] [--measures 0.2] [--zones 0.08] --count 12000 --seed 1 --out scenes_1.npz
 """
 import argparse
 import json
@@ -32,13 +32,14 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument('--lanes', type=float, default=0.2, help='share of the boards for lanes among the look-alikes of round signs')
     ap.add_argument('--measures', type=float, default=0.2, help='share of the weights, widths, heights and lengths among the others')
+    ap.add_argument('--zones', type=float, default=0.08, help='share of the zone signs among the limits, the ends and the look-alikes')
     a = ap.parse_args()
     cv2.setNumThreads(1)
     holes = json.load(open(a.holes)) if a.holes else None
     if a.boards:
         maker = BoardScenes(a.art, a.fonts, a.back, a.seed, holes)
     else:
-        maker = SceneMaker(a.art, a.fonts, a.back, a.seed, holes, lanes=a.lanes, measures=a.measures)
+        maker = SceneMaker(a.art, a.fonts, a.back, a.seed, holes, lanes=a.lanes, measures=a.measures, zones=a.zones)
     scenes = []
     for i in range(a.count):
         picture, found = maker.make()

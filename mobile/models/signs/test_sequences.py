@@ -113,6 +113,22 @@ def layout_weights(maker, length, speed, rng):
     return posts, truth
 
 
+def layout_zones(maker, length, rng):
+    """Begins of a zone (274.1), their ends (274.2), and between them zones for something else and their ends, which change nothing."""
+    posts, truth, way, inside = [], [], 70.0, False
+    while way < length - 15:
+        kind = 'other' if rng.random() < 0.25 else 'end' if inside else 'begin'
+        paint, value = maker.shop.paint, rng.choice([30, 30, 30, 20])
+        art = (paint.other_zone() if kind == 'other' else paint.zone(value, kind == 'end')).prepare()
+        inside = inside if kind == 'other' else kind == 'begin'
+        size = rng.choice([0.6, 0.84, 0.84]) * art.disc[2]     # the boards are 0.6 or 0.84 m wide
+        posts.append(Post(way, rng.choice([1, 1, 1, -1]) * rng.uniform(2.8, 5.4), rng.uniform(2.0, 2.8), size, [(art, 1.0 / art.disc[2], 0.0)], 0, group='zone ' + kind))
+        posts[-1].turn = rng.gauss(0, 9)
+        truth.append(dict(way=way, group='zone ' + kind, want={'begin': value, 'end': -1, 'other': None}[kind], wet=False))
+        way += rng.uniform(60, 100)
+    return posts, truth
+
+
 def layout_towns(maker, boards, length, speed, rng):
     """Town signs, alone or with a limit, and other boards."""
     posts, truth, way = [], [], 70.0
@@ -251,6 +267,8 @@ def run(args, name, seed):
         posts, truth = layout_lanes(maker, args.boards, args.lanes, way[-1], rng)
     elif args.weights:
         posts, truth = layout_weights(maker, way[-1], float(np.median(v)), rng)
+    elif args.zones:
+        posts, truth = layout_zones(maker, way[-1], rng)
     elif args.towns:
         posts, truth = layout_towns(maker, BoardShop(args.art, args.fonts, seed + 7000), way[-1], float(np.median(v)), rng)
     else:
@@ -352,6 +370,7 @@ def main():
     ap.add_argument('--lanes', choices=['plain', 'printed', 'other'], help='boards for lanes at road works: without round signs, with those of the '
                     'official drawings, with other ones in their place')
     ap.add_argument('--weights', action='store_true', help='weights and sizes in a red ring, with a limit now and then')
+    ap.add_argument('--zones', action='store_true', help='begins and ends of 30 and 20 zones, and other zones. For slow drives: nobody drives fast there')
     ap.add_argument('--keep', type=int, default=0, help='store every Nth picture')
     args = ap.parse_args()
     cv2.setNumThreads(1)

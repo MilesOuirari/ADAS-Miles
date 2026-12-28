@@ -234,6 +234,25 @@ void boardsForLanes() {
     CHECK(w.limit.kmh == 80);
 }
 
+/// A 30 zone and its end, which is grey under black lines that cross the whole board. If the end is missed, the 30 stays though 50 is
+/// allowed. The end of another zone looks alike, but the limit stays. The word below the ring is no plate that would make the sign void.
+void zones() {
+    World w;
+    w.speed = 12;
+    for (float right : {4.0f, 5.0f}) {
+        w.drive(75, {board("zone", right, 0.84f)});
+        CHECK(w.limit.kmh == 30);
+        w.drive(75, {board("zone_end_parking", right, 0.84f)});
+        CHECK(w.limit.kmh == 30);
+        w.drive(75, {board("zone_end", right, 0.84f)});
+        CHECK(w.limit.kmh == -1);
+        w.drive(75, {board("zone", right, 0.6f)});
+        CHECK(w.limit.kmh == 30);
+        w.drive(75, {board("zone_end_20", right, 0.6f)});
+        CHECK(w.limit.kmh == -1);
+    }
+}
+
 /// The camera rests, for example because the phone is hot: a sign may stand on the way.
 void pause() {
     World w;
@@ -339,6 +358,7 @@ int main() {
     lookAlikes();
     weightsLikeLimits();
     boardsForLanes();
+    zones();
     pause();
     unknownMovement();
     brokenInput();

@@ -34,8 +34,9 @@ Measured on recorded drives and pictures, not yet on a phone.
 | Emergency right after the start, made up from recorded drives | "Brake!" comes before the contact in 222 of 232 cases if the phone sits as in the last drive, in 30 of 232 in the very first drive |
 | Direction of vehicles | By day median error 2 degrees and about 1 of 250 turned round. A front is drawn for 7 to 9 of 10 cars that drive our way and for 3 of 10 oncoming ones, the others have neither front nor rear. At night that is so for nearly all oncoming and standing cars |
 | Traffic lights | By day 8 to 9 of 10 found when at least 20 pixels high. At night only those with a certain colour are shown, so most are missing. Now and then the red light of another lane is shown as ours |
-| Speed limit signs (Germany) | 79 % of the real signs read in one test set, 59 % in another, with one wrong limit. The pictures lie 4 to 9 m apart, so a real drive should do better. The end of a 30 zone is missed in half of the cases: 30 stays until the next sign |
-| Things that look like a speed limit, drawn | Shown as a limit: 5 of 533 signs for weight or size ("30 t" among them: 1 of 216), boards for lanes at road works 1 of 160 |
+| Speed limit signs (Germany) | 79 % of the real signs read in one test set, 63 % in another, no wrong limit. The pictures lie 4 to 9 m apart, so a real drive should do better |
+| End of a 30 zone | 26 of 31 real signs read in single pictures. In drives with drawn signs about one of four is missed, half of them on a hot or slow phone: then 30 stays until the next sign |
+| Things that look like a speed limit, drawn | Signs for weight or size shown as a limit: 4 of 635 ("30 t": 2 of 162). Boards for lanes at road works that changed the limit: 8 of 775 |
 | Yellow town signs | About half of the real signs read, 1 of 52 shown limits was wrong |
 | Edges of the road | 0.2 to 0.3 m off up to 20 m on open streets, up to 1 m in narrow ones |
 | Direction of people | Shown for a third to a half of them; for the others it is not certain |

@@ -188,22 +188,121 @@ class Painter:
             p.paste(digits, (0, 0), digits)
         return Art(np.array(p), END_LIMIT if value else END_ALL, value, name='end')
 
+    # -- zones ---------------------------------------------------------------------------
     def zone(self, value, end=False):
-        """White rectangle "ZONE 30" with a round sign inside. The round part is what counts."""
-        inner = self.end(value) if end else self.limit(value)
-        r = self.rng
-        h = round(SIZE * r.uniform(1.0, 1.35))
-        p = Image.new('RGBA', (SIZE, h), (255, 255, 255, 255))
-        s = round(SIZE * r.uniform(0.62, 0.8))
-        x, y = (SIZE - s) // 2, r.randint(8, 24)
-        ring = Image.fromarray(inner.rgba).resize((s, s), Image.LANCZOS)
-        p.paste(ring, (x, y), ring)
-        if h - y - s > 40:
-            g = 150 if end else 15
-            self.text(p, 'ZONE', (30, y + s + 8, SIZE - 30, min(h - 8, y + s + 60)), (g, g, g, 255))
-        art = Art(np.array(p), inner.kind, inner.value, name='zone')
-        art.disc = (0.5, (y + s / 2) / SIZE, s / SIZE)
+        """White board "ZONE 30" with a round sign on it (274.1), or its end in grey under black lines (274.2). The round part is what
+        counts. The lines cross the whole board: they leave the ring and still mean the end, unlike the line of a lane."""
+        grey = self.zone_grey() if end else None
+        if end:
+            ring = self.grey_ring(str(value), grey)
+        else:
+            ring = self.limit(value).rgba
+            if self.rng.random() < 0.4:                        # the sun takes the red first: without lines it is still no end
+                rgb = ring[..., :3].astype(np.float32)
+                red = np.clip((rgb[..., :1] - rgb[..., 1:].min(2, keepdims=True)) / 150, 0, 1)
+                ring = np.dstack([rgb + (255 - rgb) * red * self.rng.uniform(0.3, 0.9), ring[..., 3]]).astype(np.uint8)
+            ring = Image.fromarray(ring)
+        art = self.zone_board(ring, grey)
+        art.kind, art.value = END_LIMIT if end else LIMIT, value
         return art
+
+    def other_zone(self):
+        """Zones for something else (242, 244, 270, 290) and their ends. The ends look like the one of a 30 zone, but the limit stays."""
+        r = self.rng
+        grey = self.zone_grey() if r.random() < 0.75 else None
+        c, kind = SIZE / 2, r.choice(['text', 'parking', 'figures'])
+        if kind == 'text':
+            words = r.choice([['Umwelt'], ['UMWELT', 'ZONE'], ['Umwelt', 'ZONE'], [r.choice(['LKW', 'BUS', 'P', 'TAXI', '3,5t', '7,5t', '12t'])]])
+            p = self.grey_ring('', grey) if grey else self.ring()[0]
+            for i, word in enumerate(words):
+                y, h = c + (i - (len(words) - 1) / 2) * 0.24 * SIZE, 0.09 * SIZE
+                self.text(p, word, (0.2 * SIZE, y - h, 0.8 * SIZE, y + h), grey or (12, 12, 12, 255))
+        else:
+            p = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+            d = ImageDraw.Draw(p)
+            blue = (r.randint(0, 40), r.randint(60, 105), r.randint(140, 200), 255)
+            if kind == 'parking':                              # no stopping: one stroke or a cross over the disc
+                pale, rim = r.randint(170, 240), grey or (195, 20, 35, 255)
+                disc(d, c - 1, rim)
+                disc(d, 0.8 * c, (pale, pale, pale, 255) if grey else blue)
+                for s in (1, -1)[:r.choice([1, 1, 2])]:
+                    d.line([0.44 * c, c - 0.56 * s * c, 1.56 * c, c + 0.56 * s * c], fill=rim, width=round(0.17 * c))
+            else:                                              # white people and bicycles on a disc
+                disc(d, c - 1, grey or blue)
+                for _ in range(r.randint(2, 4)):
+                    x, y, w, h = c + r.uniform(-0.4, 0.4) * c, c + r.uniform(-0.2, 0.2) * c, r.uniform(0.05, 0.22) * c, r.uniform(0.12, 0.4) * c
+                    d.rounded_rectangle([x - w, y - h, x + w, y + h], radius=0.6 * min(w, h), fill=(255, 255, 255, 255))
+                    d.ellipse([x - 0.1 * c, y - h - 0.2 * c, x + 0.1 * c, y - h], fill=(255, 255, 255, 255))
+        art = self.zone_board(p, grey)
+        art.ignore = True
+        return art
+
+    def zone_grey(self):
+        g = self.rng.randint(85, 175) if self.rng.random() < 0.8 else self.rng.randint(30, 85)
+        return g, g, g + self.rng.randint(-4, 6), 255
+
+    def grey_ring(self, number, grey):
+        """Round part of the end of a zone: ring and number in one grey, in France also a darker number."""
+        p, inner = self.ring((255, 255, 255, 255), grey)
+        if number:
+            k = self.rng.randint(20, 110)
+            self.number(p, inner, number, grey if self.rng.random() < 0.8 else (k, k, k, 255))
+        return p
+
+    def zone_board(self, ring, grey):
+        """Board with this round part. `grey`: colour of its text if it is an end, which has lines across, or None."""
+        r = self.rng
+        tall = 1.0 if r.random() < 0.7 else r.uniform(1.0, 1.45)
+        w, h = 2 * SIZE, round(2 * SIZE * tall)
+        g = r.randint(238, 255)
+        p = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(p)
+        d.rounded_rectangle([0, 0, w - 1, h - 1], radius=r.uniform(0.02, 0.07) * w, fill=(g, g, g, 255))
+        inset, edge = r.uniform(0.0, 0.025) * w, r.uniform(0.008, 0.022) * w
+        s, high = round(w * r.uniform(0.58, 0.76)), r.uniform(0.09, 0.15) * w
+        above = tall > 1.15 and r.random() < 0.6               # France: the word stands above the ring
+        gap = r.uniform(0.2, 0.45) * max(4, h - s - high)      # from the ring to the edge that is next to it
+        x, y = (w - s) // 2 + r.randint(-6, 6), round(h - s - gap if above else gap)
+        ring = ring.resize((s, s), Image.LANCZOS)
+        band = r.random() < 0.25                               # old signs and France have one wide line instead of three to five
+        lines = self.zone_lines(w, h, inset + edge, band) if grey else None
+        under = r.random() < (0.6 if band else 0.1)            # the lines stop at the ring
+        if grey and under:
+            p.paste(*lines)
+        p.paste(ring, (x, y), ring)
+        half, mid = r.uniform(0.2, 0.34) * w, y / 2 if above else (y + s + h) / 2
+        ink = grey if grey and r.random() < 0.8 else (15, 15, 15, 255)
+        self.text(p, 'FIN DE ZONE' if above and grey else 'ZONE', (w / 2 - half, mid - high / 2, w / 2 + half, mid + high / 2), ink)
+        if grey and not under:
+            p.paste(*lines)
+        if r.random() < 0.85:
+            ink = (15, 15, 15, 255) if r.random() < 0.85 else (150, 150, 150, 255)
+            d.rounded_rectangle([inset, inset, w - 1 - inset, h - 1 - inset], radius=0.045 * w, outline=ink, width=round(edge))
+        art = Art(np.array(p.resize((SIZE, h // 2), Image.LANCZOS)), name='zone')
+        art.disc = ((x + s / 2) / w, (y + s / 2) / w, s / w)
+        art.below = 0 if above else PLATES.index('info')       # the word below the ring says nothing about who is meant
+        return art
+
+    def zone_lines(self, w, h, inset, band):
+        """Lines from the lower left to the upper right corner of a board: three to five thin ones, or one wide `band`.
+        -> what `paste` needs: colour, place and mask."""
+        r = self.rng
+        bar = Image.new('L', (3 * w, 3 * w), 0)                # larger than the board, to be turned
+        d, c, dark = ImageDraw.Draw(bar), 1.5 * w, r.randint(5, 50)
+        if not band:
+            n, step = r.choice([3, 4, 5, 5, 5]), r.uniform(0.03, 0.05) * w
+            wide = r.uniform(0.35, 0.55) * step
+        else:
+            n, step, wide = 1, 0, r.uniform(0.05, 0.15) * w
+            dark = dark if r.random() < 0.5 else r.randint(60, 150)
+        for i in range(n):
+            y = c + (i - (n - 1) / 2) * step
+            d.rectangle([0, y - wide / 2, 3 * w, y + wide / 2], fill=255)
+        bar = bar.rotate(math.degrees(math.atan2(h, w)) + r.gauss(0, 2.5), Image.BICUBIC)
+        x, y, m = round(w + r.gauss(0, 0.015) * w), round(c - h / 2 + r.gauss(0, 0.025) * w), max(1, round(inset))
+        inside = np.zeros((h, w), np.uint8)
+        inside[m:-m, m:-m] = np.array(bar.crop((x, y, x + w, y + h)))[m:-m, m:-m]
+        return Image.new('RGBA', (w, h), (dark, dark, dark, 255)), (0, 0), Image.fromarray(inside)
 
     # -- look-alikes ---------------------------------------------------------------------
     def odd_text(self):
@@ -250,7 +349,7 @@ class Painter:
         name = self.pick_font()
         font, bold = self.font(name, 160), r.randint(0, 2 if 'Bold' in name else 6)
         whole, _, part = number.partition(',')
-        small = r.uniform(0.4, 0.8) if r.random() < (0.5 if len(number) == 1 else 0.8) else 1.0
+        small = r.uniform(0.35, 0.8) if r.random() < (0.5 if len(number) == 1 else 0.8) else 1.0
         pieces = [(whole, 1.0, 0.0)]
         if part:                                               # "5,5": the digit behind the comma is often smaller
             pieces.append((',' + part, r.choice([1.0, r.uniform(0.6, 0.85)]), 0.02))
@@ -291,13 +390,13 @@ class Painter:
         p, inner = self.ring()
         d = ImageDraw.Draw(p)
         c, ink = SIZE / 2, (10, 10, 12, 255)
-        kind = r.choices(['weight', 'below', 'lorry', 'axle', 'width', 'height', 'length', 'gap'], [44, 13, 8, 9, 7, 8, 5, 6])[0]
+        kind = r.choices(['weight', 'below', 'lorry', 'axle', 'width', 'height', 'length', 'gap'], [42, 17, 8, 8, 7, 8, 5, 5])[0]
         unit = 'm' if kind in ('width', 'height', 'length', 'gap') else 't'
         k = r.random()
         if k < 0.25:                                           # "9t" looks like 90
             number = str(r.randint(2, 9))
         elif k < 0.75:
-            number = str(r.choice([*VALUES, 7, 30, 30, 40, 60, 80] if unit == 't' else [*VALUES, 7]))
+            number = str(r.choice([*VALUES, 7, 30, 30, 40, 60, 80, 90, 100, 110, 120, 130] if unit == 't' else [*VALUES, 7]))
         else:
             number = r.choice([2.8, 3.5, 3.5, 5.5, 7.5, 9, 12, 15, 16, 18, 24, 25, 26, 38, 44]) if unit == 't' else r.randint(18, 48) / 10
             number = f'{number:g}'.replace('.', ',')
@@ -812,9 +911,10 @@ class Stock:
 class Shop:
     """Hands out sign and plate pictures in useful proportions."""
 
-    def __init__(self, svg_dir, font_dir, seed, lanes=0.2, measures=0.2):
+    def __init__(self, svg_dir, font_dir, seed, lanes=0.2, measures=0.2, zones=0.08):
         self.rng = random.Random(seed)
         self.lanes, self.measures = lanes, measures            # shares of the boards for lanes and of the weights and sizes among the look-alikes
+        self.zones = zones                                     # share of zone signs among the limits, the ends and the look-alikes
         self.paint = Painter(font_dir, self.rng)
         signs, self.plates = load_official(svg_dir)
         self.limits = {a.value: a for a in signs if a.kind == LIMIT}
@@ -832,19 +932,19 @@ class Shop:
         k = r.random()
         if k < 0.15:
             return self.paint.led(str(v), LIMIT, v)
-        if k < 0.23:
+        if r.random() < self.zones:
             return self.paint.zone(r.choice([v, 30, 30, 20]))
-        sign = self.limits[v] if k < 0.60 and v in self.limits else self.paint.limit(v)
+        sign = self.limits[v] if k < 0.57 and v in self.limits else self.paint.limit(v)
         return self.paint.carrier(sign) if r.random() < 0.12 else sign
 
     def new_end(self):
         r, v = self.rng, self.rng.choice(VALUES)
+        if r.random() < self.zones:
+            return self.paint.zone(r.choice([30, 30, 30, 20, 20, v]), end=True)
         k = r.random()
-        if k < 0.35:
+        if k < 0.38:
             return r.choice(self.end_all) if self.end_all and r.random() < 0.5 else self.paint.end()
-        if k < 0.42:
-            return self.paint.zone(r.choice([30, 30, 20, v]), end=True)
-        sign = self.ends[v] if k < 0.70 and v in self.ends else self.paint.end(v)
+        sign = self.ends[v] if k < 0.68 and v in self.ends else self.paint.end(v)
         return self.paint.carrier(sign) if r.random() < 0.12 else sign
 
     def new_other(self):
@@ -853,6 +953,8 @@ class Shop:
             return self.paint.lanes(self.printed if r.random() < 0.6 else None)
         if r.random() < self.measures:
             return self.paint.measure()
+        if r.random() < self.zones:
+            return self.paint.other_zone()
         if r.random() < 0.2:
             return r.choice([self.paint.bridge, self.paint.bridge, self.paint.clock, self.paint.clock, self.paint.logo])()
         if r.random() < 0.06:

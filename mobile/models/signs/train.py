@@ -8,6 +8,7 @@ sign, plate: go on with a finished reader (--start) and change only the part tha
 --finder: whatever this finder takes for a sign in the scenes is taught, too. That is what the reader gets to see in the app.
 --keep: weight of the old answers for sign and plate, those of --old or else of --start. Where that reader was right about a sign for us before, it has to stay as
         sure as it was. So it learns new look-alikes without losing real signs, which look a little different from the drawn ones.
+        Ends that it was not sure about are free.
         With --extra, plate keeps all old answers there, because nobody has labelled the plates in real pictures.
 --same: views of real pictures without labels, as many as of --extra. With --keep, sign keeps every old answer there, right or wrong, and the place too.
 """
@@ -23,7 +24,7 @@ import torch.nn.functional as F
 
 import nets
 from artwork import PLATES
-from scene import CLASSES, NO_PLATE_LABEL, OTHER
+from scene import CLASSES, END, NO_PLATE_LABEL, OTHER
 
 
 UNKNOWN = -100          # label that cross_entropy leaves out
@@ -174,10 +175,10 @@ class Views:
         self.scenes, self.rng, self.plates = scenes, rng, plates         # plates: mostly signs that have one
         self.known = [i for i, L in enumerate(scenes.labels) if len(L) and (L[:, 5] != 2).any()]
 
-    def off(self, x, y, d):
-        """The finder misses by a few percent, much more now and then; the app looks again after the correction."""
+    def off(self, x, y, d, end):
+        """The finder misses by a few percent, much more now and then, above all at the lines of an end; the app looks again after the correction."""
         r = self.rng
-        k = 1.0 if r.random() < 0.6 else 0.3
+        k = 2.5 if end and r.random() < 0.3 else 1.0 if r.random() < 0.6 else 0.3
         return x + k * r.normal(0, 0.05) * d + r.normal(0, 0.2), y + k * r.normal(0, 0.05) * d + r.normal(0, 0.2), d * math.exp(k * r.normal(-0.03, 0.13))
 
     def batch(self, n):
@@ -191,7 +192,7 @@ class Views:
                 if self.plates and (plate == NO_PLATE_LABEL or (plate == 0 and r.random() < 0.7)):
                     continue
                 true = x, y, d
-                x, y, d = self.off(x, y, d)
+                x, y, d = self.off(x, y, d, cls == END)
                 S.append(view(m, x, y, d, True))
                 P.append(view(m, x, y, d, False))
                 a.append(int(cls))
@@ -333,7 +334,8 @@ def main():
                 with torch.no_grad():
                     old, _, place = before(s, p)
                 free = la == UNKNOWN
-                loss = loss + a.keep * like_before(qs, old, torch.where(free, old.argmax(1), la), la != OTHER)
+                unsure = (la == END) & (old.softmax(1)[:, END] < 0.9)      # ends that have to be read better than before
+                loss = loss + a.keep * like_before(qs, old, torch.where(free, old.argmax(1), la), (la != OTHER) & ~unsure)
                 if free.any():
                     loss = loss + 4 * a.keep * F.smooth_l1_loss(qf[free], place[free], beta=0.03)
         opt.zero_grad()

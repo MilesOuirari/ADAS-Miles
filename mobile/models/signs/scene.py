@@ -71,9 +71,9 @@ class Backgrounds:
 
 
 class SceneMaker:
-    def __init__(self, svg_dir, font_dir, background_dirs, seed, holes=None, size=256, lanes=0.2, measures=0.2):
+    def __init__(self, svg_dir, font_dir, background_dirs, seed, holes=None, size=256, lanes=0.2, measures=0.2, zones=0.08):
         self.rng, self.np = random.Random(seed), np.random.default_rng(seed)
-        self.shop = Shop(svg_dir, font_dir, seed + 1, lanes, measures)
+        self.shop = Shop(svg_dir, font_dir, seed + 1, lanes, measures, zones)
         self.back = Backgrounds(background_dirs, self.rng, holes)
         self.size, self.palest = size, 0.3                     # share of the colour that a pale camera leaves
         self.noise = self.np.standard_normal((1024, 1024, 3), np.float32)
@@ -98,7 +98,7 @@ class SceneMaker:
             parts.insert(0, (shop.board(), r.uniform(0.9, 1.3), 0.0))
             parts[1] = (main, 1.0 / main.disc[2], r.uniform(0.02, 0.12))
         plate = 0
-        if r.random() < 0.5:
+        if main.name != 'zone' and r.random() < 0.5:           # a plate below the board of a zone would hang outside of the view: a guess helps nobody
             plate = r.choice([1, 1, 2, 2, 3, 3, 4, 4])
             kinds = [plate]
             if r.random() < 0.2:                               # two plates: the more special one counts
@@ -207,7 +207,7 @@ class SceneMaker:
                 continue
             cls, asp = class_of(art), art.rgba.shape[0] / art.rgba.shape[1]
             below = plate if i + 1 < len(parts) and parts[i + 1][0].name.startswith(('plate', 'Zusatz')) else art.below
-            if art.led or art.name in ('zone', 'lanes'):
+            if art.led or art.name == 'lanes':
                 below = None
             for *q, plate_there in [(*art.disc, below)] + art.spots:   # other boards are no signs for the finder, and the reader has to know them
                 mx, my = centre + basis @ np.array([q[0] - 0.5, q[1] - 0.5 * asp]) * width
