@@ -1,14 +1,31 @@
 # Parts made by others, one per line: name | source | licence | holder
 # Each "== name" further below starts the text of a licence.
 Inter | rsms.me/inter | SIL Open Font License 1.1 | The Inter Project Authors
-Kotlin, kotlinx.coroutines, kotlinx.serialization | kotlinlang.org | Apache License 2.0 | JetBrains s.r.o. and contributors
-Android Jetpack: Activity, CameraX, Compose, Core, DataStore, ExifInterface, Lifecycle, Navigation, Room | developer.android.com/jetpack | Apache License 2.0 | The Android Open Source Project
+Kotlin, kotlinx.atomicfu, kotlinx.coroutines, kotlinx.serialization, JetBrains annotations | kotlinlang.org | Apache License 2.0 | JetBrains s.r.o. and contributors
+Android Jetpack: Activity, Annotation, Arch Core, Autofill, CameraX, Collection, Compose, Concurrent, Core, CustomView, DataStore, Emoji2, ExifInterface, Fragment, Graphics, Interpolator, Lifecycle, Loader, Navigation, NavigationEvent, ProfileInstaller, Room, SavedState, SQLite, Startup, Tracing, VersionedParcelable, ViewPager, Window | developer.android.com/jetpack | Apache License 2.0 | The Android Open Source Project
 LiteRT with its parts for GPU and NPU (runs the neural networks) | ai.google.dev/edge/litert | Apache License 2.0, parts under other free licences: see assets/notices in the installed package | The TensorFlow Authors, Google LLC and contributors
 Qualcomm AI Runtime (runs the neural networks on the NPU of Qualcomm chips) | qualcomm.com/developer | Qualcomm AI Stack License | Qualcomm Technologies, Inc.
 YOLOX (recognises vehicles and people; changed: other picture size and file format, weights with 16 and 8 bits, added parts for lights, directions and surfaces) | github.com/Megvii-BaseDetection/YOLOX | Apache License 2.0 | Megvii Inc.
 Protocol Buffers (part of DataStore) | protobuf.dev | BSD 3-Clause License | Google Inc.
 Okio (used by DataStore) | square.github.io/okio | Apache License 2.0 | Square, Inc.
 Google Play Billing Library | developer.android.com/google/play/billing | Android Software Development Kit License | Google LLC
+Google Play services: Base (needed by Google Play Billing) | developers.google.com/android | Android Software Development Kit License | Google LLC
+Google Play services: Basement (needed by Google Play Billing) | developers.google.com/android | Android Software Development Kit License | Google LLC
+Google Play services: Location (needed by Google Play Billing; the app does not use it) | developers.google.com/android | Android Software Development Kit License | Google LLC
+Google Play services: Places Placereport (needed by Google Play Billing; the app does not use it) | developers.google.com/android | Android Software Development Kit License | Google LLC
+Google Play services: Tasks (needed by Google Play Billing) | developers.google.com/android | Android Software Development Kit License | Google LLC
+Google Data Transport: API, Runtime, CCT backend (needed by Google Play Billing; without the Internet permission it cannot send anything) | github.com/firebase/firebase-android-sdk | Apache License 2.0 | Google LLC
+Firebase Encoders, Firebase Encoders JSON, Firebase Encoders Proto (needed by Google Data Transport) | github.com/firebase/firebase-android-sdk | Apache License 2.0 | Google LLC
+Dagger (needed by Google Data Transport) | dagger.dev | Apache License 2.0 | The Dagger Authors
+Jakarta Dependency Injection (needed by Dagger) | github.com/jakartaee/inject | Apache License 2.0 | Eclipse Foundation and contributors
+javax.inject, JSR 330 (needed by Dagger) | github.com/javax-inject/javax-inject | Apache License 2.0 | The JSR-330 Expert Group
+AutoValue annotations | github.com/google/auto | Apache License 2.0 | Google LLC
+ListenableFuture of Guava | github.com/google/guava | Apache License 2.0 | The Guava Authors
+JSpecify annotations | jspecify.dev | Apache License 2.0 | The JSpecify Authors
+Animal Sniffer annotations (inside the libraries of Google) | github.com/mojohaus/animal-sniffer | MIT License | Kohsuke Kawaguchi and codehaus.org
+Checker Framework annotations (inside the libraries of Google) | checkerframework.org | MIT License | The Checker Framework developers
+JSR 305 annotations (inside the libraries of Google) | jcp.org/en/jsr/detail?id=305 | BSD 3-Clause License | JSR305 expert group
+apksig, Error Prone annotations, Guava, J2ObjC annotations, JsInterop annotations, JSR 250 annotations, SafeParcelable (inside the libraries of Google) | source.android.com, github.com/google | Apache License 2.0 | Google LLC, The Android Open Source Project, The Guava Authors
 A2D2, Audi Autonomous Driving Dataset (street pictures for training the networks for road, buildings, lights and directions; no picture is part of the app) | a2d2.audi | CC BY-ND 4.0 | Audi AG
 comma10k (street pictures for training the network for the road; no picture is part of the app) | github.com/commaai/comma10k | MIT License | comma.ai
 comma2k19 (street pictures as backgrounds for training the sign reader; no picture is part of the app) | github.com/commaai/comma2k19 | MIT License | comma.ai
@@ -296,6 +313,95 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+== BSD 3-Clause License (JSR 305)
+Copyright (c) 2007-2009, JSR305 expert group
+All rights reserved.
+
+http://www.opensource.org/licenses/bsd-license.php
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright notice,
+      this list of conditions and the following disclaimer in the documentation
+      and/or other materials provided with the distribution.
+    * Neither the name of the JSR305 expert group nor the names of its
+      contributors may be used to endorse or promote products derived from
+      this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+== MIT License (Animal Sniffer)
+The MIT License
+
+Copyright (c) 2008 Kohsuke Kawaguchi and codehaus.org.
+Copyright (c) 2009 codehaus.org.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+== MIT License (Checker Framework annotations)
+A few parts of the Checker Framework have more permissive licenses.
+
+ * The annotations are licensed under the MIT License.  (The text of this
+   license appears below.)  More specifically, all the parts of the Checker
+   Framework that you might want to include with your own program use the
+   MIT License.  This is the checker-qual.jar file and all the files that
+   appear in it:  every file in a qual/ directory, plus utility files such
+   as NullnessUtil.java, RegexUtil.java, SignednessUtil.java, etc.
+   In addition, the cleanroom implementations of third-party annotations,
+   which the Checker Framework recognizes as aliases for its own
+   annotations, are licensed under the MIT License.
+
+===========================================================================
+
+MIT License:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 == Qualcomm AI Stack License
 TERMS AND CONDITIONS OF USE

@@ -126,7 +126,7 @@ class DriveUiMaker {
         /** Without these the camera sees nothing, nobody hears its warnings, or nothing is recorded. The rest can wait until after the drive. */
         private val TROUBLE = listOf(
             Problem.NO_CAMERA_PERMISSION, Problem.CAMERA_FAILED, Problem.CAMERA_BUSY, Problem.MODEL_FAILED, Problem.TOO_HOT, Problem.SOUND_OFF,
-            Problem.NO_LOCATION_PERMISSION, Problem.LOCATION_OFF, Problem.NO_GYROSCOPE, Problem.STORAGE_FULL,
+            Problem.NO_LOCATION_PERMISSION, Problem.LOCATION_OFF, Problem.NO_GYROSCOPE, Problem.NETWORKS_MISSING, Problem.STORAGE_FULL,
         )
 
         /**

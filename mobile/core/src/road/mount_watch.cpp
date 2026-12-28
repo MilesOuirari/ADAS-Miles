@@ -12,6 +12,7 @@ constexpr int    kGaps[] = {10, 30, 55};                   // Entries between th
 constexpr int    kWindow = 2 * kLong + 55;
 constexpr double kMaybe[] = {0.65, 0.65, 0.5};             // Smallest scores that are reported; the camera is slow to notice roll
 constexpr double kTooFast[] = {5 * kDegree, 8 * kDegree, 8 * kDegree};   // Within half a second no car does this
+constexpr double kGrip = 3.5;                              // Up to this push to the side tyres hardly drift [m/s²]
 constexpr double kCreeping = 0.22;                         // Fastest turn of a car at less than 1 m/s [rad/s]
 constexpr double kWander = 3;                              // Sigmas that noise may turn the angle
 constexpr double kPatience = 15;                           // Time for putting the phone back [s]
@@ -90,6 +91,7 @@ void MountWatch::sample(Time t, double dt, const Input& in) {
     e.speed = in.speed;
     e.turning = std::fabs(in.yaw_rate);
     e.accel = moving * in.accel;
+    e.pushed = std::fabs(right_);
     e.bend = in.standing ? 0 : in.yaw_rate / std::max(in.speed, 3.0);
     e.blows = blows_ += in.blow * dt;
     e.standing = in.standing;
@@ -116,12 +118,13 @@ void MountWatch::sample(Time t, double dt, const Input& in) {
 
 MountWatch::Turn MountWatch::compare(int gap) const {
     const int size = 2 * kLong + gap;
-    double turning = 0, before = 0, after = 0, bent = 0;
+    double turning = 0, before = 0, after = 0, bent = 0, pushed = 0;
     int standing = 0;
     for (int i = 0; i < size; ++i) {
         const Entry& e = back(i);
         turning += e.turning / size;
         standing += e.standing;
+        pushed = std::max(pushed, e.pushed);
         if (i < kLong) { after += e.accel / kLong; bent += e.bend / kLong; }
         if (i >= kLong + gap) { before += e.accel / kLong; bent -= e.bend / kLong; }
     }
@@ -136,6 +139,8 @@ MountWatch::Turn MountWatch::compare(int gap) const {
     // How far in front of the rear axle the phone sits differs from car to car,
     // and up to a few m/s a ramp cannot be told from a phone that tips.
     const double ahead = 1.2 * std::fabs(bent), ramp = 10 * kDegree * slow;
+    // Whoever swerves round an obstacle drifts: up to some degrees the car does not go where it points.
+    const double drift = 0.7 * kDegree * std::max(0.0, pushed - kGrip);
 
     Turn out;
     out.t = now_ - 0.5 * size * kPeriod;
@@ -146,7 +151,7 @@ MountWatch::Turn MountWatch::compare(int gap) const {
         // car only leans when somebody gets in.
         double most = s.rest + kWander * std::sqrt(noise_[k] * (pause + kLong * kPeriod));
         if (k == PITCH) most += stands ? 1.0 * kDegree : (0.35 + 5 / v + 0.25 * std::fabs(after - before)) * kDegree + ramp + blow;
-        if (k == YAW)   most += stands ? 0.4 * kDegree : (0.35 + 3 / v + 5 * turning + 0.2 * pause) * kDegree + crawling + ahead + blow;
+        if (k == YAW)   most += stands ? 0.4 * kDegree : (0.35 + 3 / v + 5 * turning + 0.2 * pause) * kDegree + crawling + ahead + drift + blow;
         if (k == ROLL)  most += stands ? 1.8 * kDegree : (1 + slow) * (3.0 + 1 / v + 3 * turning + 1.5 * pause) * kDegree;
         // Blows and brakes shake the accelerometer, but only a turn shows in the gyroscope.
         const Steps  g = steps(gap, [&](int i) { return back(i).gyro[k]; });

@@ -55,6 +55,7 @@ private fun trouble(p: Problem) = when (p) {
     Problem.NO_LOCATION_PERMISSION, Problem.LOCATION_OFF -> Words(R.string.trouble_location, R.string.trouble_no_speed, Icons.satellite)
     Problem.NO_GYROSCOPE -> Words(R.string.trouble_gyroscope, R.string.trouble_less_exact, Icons.phone)
     Problem.STORAGE_FULL -> Words(R.string.trouble_storage, R.string.trouble_not_recorded, Icons.storage)
+    Problem.NETWORKS_MISSING -> Words(R.string.trouble_storage, R.string.trouble_no_lights, Icons.storage)
     Problem.SOUND_OFF -> Words(R.string.trouble_sound, R.string.trouble_sound_text, Icons.speakerLow)
     Problem.NOTIFICATIONS_OFF -> Words(R.string.trouble_notifications, null, Icons.bell)
 }

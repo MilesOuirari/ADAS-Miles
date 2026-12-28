@@ -15,10 +15,10 @@ nothing. It shows what the other parts know.
 | Side roads, junctions | The ground itself; `RoadArm` only continues a mouth by up to 11 m where the map says little | Fades into the empty ground |
 | Zebra crossings, stop lines, arrows | Cells CROSSING and MARKING that fill a rectangle | A patch that fills no rectangle is left out |
 | Lane lines | `LiveState::lanes`; they win over MARKING cells beside them | Paler, then away |
-| Traffic lights | `Thing` TRAFFIC_LIGHT. White rim and larger: meant for our lane | Colour not known: all lamps dark |
-| Street lamps, poles, signs | `Thing`. None between the edges of our road: lamps on wires above it are left out | Paler. A sign is drawn as a post without a plate (`kSignPlates` in `street_art.cpp`): too many of them are none. A traffic sign that was read is shown elsewhere |
+| Traffic lights | `Thing` TRAFFIC_LIGHT. White rim and larger: meant for our lane | Colour not known: all lamps dark. In the dark a light that has not proven a colour yet is not shown at all |
+| Street lamps, poles, signs | `Thing`, after four looks on at least six metres of way that all fit its place. None between the edges of our road: lamps on wires above it are left out | Paler. A sign is drawn as a post without a plate (`kSignPlates` in `street_art.cpp`): too many of them are none. A traffic sign that was read is shown elsewhere |
 | Trees, houses, walls, guard rails | `Thing` | Paler. Nobody saw how deep a house is, so its back has no edges and ends softly. A house whose foot was hidden (confidence up to 0.45) has no edges and windows at all. The windows are a rhythm, not a real front |
-| Direction of cars, cycles, people | `Track::heading` while `heading_sigma` is below 0.5 rad (0.8 once it is shown), the shortest way round | Along the road |
+| Direction of cars, cycles, people | `Track::heading` while `heading_sigma` is below 0.5 rad (0.8 once it is shown), the shortest way round | Above 1 rad: it is known how the vehicle stands, but not which end is the front. It gets a body without front and rear (`neutral.cpp`): no lamps, no windscreen, the same after half a turn. Infinite: the same body, as deep as wide. The direction of the road is never taken for its own |
 | Size and place of cars | `Track::body` | Usual size of the kind, placed by its nearest point |
 
 ## Rules
@@ -29,6 +29,14 @@ nothing. It shows what the other parts know.
 - **Nothing hides the road.** Where the road lies behind a house or tree, 90 % of it is transparent. Cars and people are
   always drawn over them. Trees above 6 m are drawn lower than they are, near trees do not lean over our lane, and one
   right beside the eye fades away.
+- **Front and rear are shown only if they are known.** In the dark and on small cars the picture cannot tell them apart,
+  only the movement can, and at night it must be clearer than by day. An oncoming car drawn from behind would be worse than
+  one without a direction. At night nearly all oncoming and standing cars are drawn that way.
+- **At night a colour needs more.** Five looks in a row that agree, within two seconds, on a light that was followed for
+  one second; yellow only after green, red with yellow only after red. Green ends half a second after the last look that
+  confirms it, every colour ends after four metres of way without one.
+- **Night does not end between two street lamps.** Headlights and lamps make single pictures as bright as a dull day. After a
+  really dark picture the rules for the night hold for 30 seconds (`Night` in `letterbox.hpp`), so also after a tunnel.
 - **An alert comes first.** The surroundings step back while one is on. Nothing in them has an alert colour except the
   lamp of a traffic light.
 - **Nothing pops.** The ground takes 0.35 s to change, things fade in and out. A map older than 2.5 s fades away.
@@ -69,6 +77,8 @@ a country road, and bad data (holes, flicker, wrong labels).
 
     view_shot --list
     view_shot town.png --scene junction --size 1080x2340 --day
+
+The scene `faceless` shows the bodies without front and rear.
 
 `tests/view` checks numbers (`test_street`, `test_scene`) and pixels (`test_view`; needs OpenGL ES 3, a software renderer
 is enough).

@@ -4,6 +4,7 @@
 #include "gl.hpp"
 #include "look.hpp"
 #include "miles/log.hpp"
+#include "neutral.hpp"
 #include "scene.hpp"
 #include "shaders.hpp"
 #include "street.hpp"
@@ -34,9 +35,14 @@ V4 with(V3 v, float w) { return {v.x, v.y, v.z, w}; }
 
 enum DecalKind { BAKED_SHADOW, VAGUE_SHADOW, LIGHT, BAND, RING, CROSSING, BAR };
 
+/// The models of the file, then those without front and rear.
+constexpr int kBodyCount = kModelCount + kNeutralCount;
+constexpr int bodyOf(ModelId id) { return static_cast<int>(id); }
+constexpr int bodyOf(NeutralId id) { return kModelCount + static_cast<int>(id); }
+
 /// Everything needed to draw one model.
 struct Item {
-    ModelId model = ModelId::OWN;
+    int     body = bodyOf(ModelId::OWN);
     int     lod = 0;
     float   distance = 0;
     M4      bones[kMaxBones];
@@ -51,6 +57,7 @@ struct LiveView::Impl {
 
     AssetLoader assets;
     ModelFile   models;
+    Model       neutral[kNeutralCount];
     bool        models_ok = false;
     bool        ready = false;
 
@@ -64,7 +71,7 @@ struct LiveView::Impl {
     Buffer       frame_buffer;
     VertexArray  empty;
     Texture      shadows;
-    Mesh         meshes[kModelCount][2];
+    Mesh         meshes[kBodyCount][2];
     Stream       strips, decals, glows;
     SmoothTarget smooth;
 
@@ -92,6 +99,7 @@ struct LiveView::Impl {
             std::vector<uint8_t> data;
             models_ok = assets && assets("view/models.bin", data) && readModels(data, models);
             if (!models_ok) { logError("view/models.bin is missing or damaged"); return false; }
+            for (int i = 0; i < kNeutralCount; ++i) neutral[i] = neutralModel(static_cast<NeutralId>(i));
         }
         using namespace glsl;
         const std::string head = kFrame, color = head + kColor;
@@ -131,7 +139,7 @@ struct LiveView::Impl {
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
         glGenVertexArrays(1, &n);
         empty.reset(n);
-        for (int m = 0; m < kModelCount; ++m) for (int l = 0; l < 2; ++l) meshes[m][l].upload(models.models[m].lods[l]);
+        for (int m = 0; m < kBodyCount; ++m) for (int l = 0; l < 2; ++l) meshes[m][l].upload(shape(m).lods[l]);
         createShadows();
         strips.create({4, 4}, 0);
         decals.create({4, 4, 4}, 1);
@@ -143,15 +151,17 @@ struct LiveView::Impl {
         return true;
     }
 
+    const Model& shape(int body) const { return body < kModelCount ? models.models[body] : neutral[body - kModelCount]; }
+
     void createShadows() {
         GLuint n = 0;
         glGenTextures(1, &n);
         shadows.reset(n);
         glBindTexture(GL_TEXTURE_2D_ARRAY, n);
-        glTexStorage3D(GL_TEXTURE_2D_ARRAY, 6, GL_R8, kShadowWidth, kShadowLength, kModelCount);
+        glTexStorage3D(GL_TEXTURE_2D_ARRAY, 6, GL_R8, kShadowWidth, kShadowLength, kBodyCount);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        for (int m = 0; m < kModelCount; ++m)
-            glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, m, kShadowWidth, kShadowLength, 1, GL_RED, GL_UNSIGNED_BYTE, models.models[m].shadow.data());
+        for (int m = 0; m < kBodyCount; ++m)
+            glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, m, kShadowWidth, kShadowLength, 1, GL_RED, GL_UNSIGNED_BYTE, shape(m).shadow.data());
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
@@ -192,14 +202,14 @@ struct LiveView::Impl {
     }
     /// Turns the parts of a model. `distance`: way travelled, `steer`: front wheels to the right.
     void pose(Item& item, const M4& place, V3 scale, float distance, float speed, float steering) const {
-        const Model& m = models.models[static_cast<size_t>(item.model)];
+        const Model& m = shape(item.body);
         item.bone_count = static_cast<int>(m.bones.size());
         const float step = clamp(speed / 1.3f, 0.0f, 1.0f);
         const float phase = 2.0f * kPi * std::fmod(distance / 1.45f, 1.0f);
         const auto thigh_turn = [&](float side) { return step * (0.40f * std::sin(phase + side) + 0.04f); };
         const auto knee_turn  = [&](float side) { return -step * (0.08f + 0.80f * std::max(0.0f, std::cos(phase + side))); };
         float drop = 0;
-        if (item.model == ModelId::PERSON) {     // the lower foot stays on the ground
+        if (item.body == bodyOf(ModelId::PERSON)) {     // the lower foot stays on the ground
             drop = 1.0f;
             for (const float side : {0.0f, kPi}) {
                 const float a = thigh_turn(side);
@@ -248,7 +258,7 @@ struct LiveView::Impl {
         if (p.paint >= 0) glUniform4fv(p.paint, 1, &item.paint.x);
         if (p.tint >= 0)  glUniform4fv(p.tint, 1, &item.tint.x);
         if (p.lamps >= 0) glUniform4fv(p.lamps, 1, &item.lamps.x);
-        meshes[static_cast<size_t>(item.model)][lod].draw();
+        meshes[item.body][lod].draw();
     }
 
     // ─── Collect ───────────────────────────────────────────────────────
@@ -256,9 +266,9 @@ struct LiveView::Impl {
         for (const float v : {at.x, at.y, std::sin(heading), std::cos(heading), half_length, half_width,
                               static_cast<float>(kind), layer, color.x, color.y, color.z, strength}) decal_data.push_back(v);
     }
-    void addShadow(ModelId id, V2 at, float heading, V3 scale, float strength) {
-        const V3 size = models.models[static_cast<size_t>(id)].size;
-        addDecal(BAKED_SHADOW, static_cast<float>(id), at, heading, 0.5f * size.x * scale.x + kShadowMargin,
+    void addShadow(int body, V2 at, float heading, V3 scale, float strength) {
+        const V3 size = shape(body).size;
+        addDecal(BAKED_SHADOW, static_cast<float>(body), at, heading, 0.5f * size.x * scale.x + kShadowMargin,
                  0.5f * size.z * scale.z + kShadowMargin, {0, 0, 0}, strength);
     }
     void addGlow(V3 at, float radius, float stretch, V3 color) {
@@ -293,7 +303,7 @@ struct LiveView::Impl {
         pose(own, base, {1, 1, 1}, static_cast<float>(std::fmod(scene.travelled, 2.0 * 3.14159265 * 0.360 * 50.0)), 0, steer);
         own.bones[0] = body;
         items.push_back(own);
-        addShadow(ModelId::OWN, {kOwnCentre, 0}, 0, {1, 1, 1}, look.shadow * camera.own_car);
+        addShadow(bodyOf(ModelId::OWN), {kOwnCentre, 0}, 0, {1, 1, 1}, look.shadow * camera.own_car);
         if (scene.brake * camera.own_car > 0.02f) {
             const float k = scene.brake * camera.own_car * (0.45f + 0.55f * look.lamps);
             addDecal(LIGHT, 0, {kOwnCentre - 3.4f, 0}, 0, 2.0f, 1.9f, V3{0.55f, 0.03f, 0.02f}, 0.20f * k);
@@ -346,14 +356,17 @@ struct LiveView::Impl {
     }
 
     void addActor(const Actor& a) {
-        const Model& m = models.models[static_cast<size_t>(a.model)];
-        const V3 scale{a.length / m.size.x, a.height / m.size.y, a.width / m.size.z};
+        // Lamps, windscreen and wheels would claim a direction. While one body takes the place of the other both are faint.
+        const bool person = a.model == ModelId::PERSON, faces = person || a.front >= 0.5f;
+        const float change = person ? 1.0f : mix(0.3f, 1.0f, std::fabs(2.0f * a.front - 1.0f));
         Item i;
-        i.model = a.model;
+        i.body = faces ? bodyOf(a.model) : bodyOf(neutralFor(a.model));
+        const Model& m = shape(i.body);
+        const V3 scale{a.length / m.size.x, a.height / m.size.y, a.width / m.size.z};
         i.distance = std::hypot(a.pos.x - camera.eye.x, a.pos.y - camera.eye.z);
         i.lod = i.distance > 32.0f ? 1 : 0;
         const float far = 1.0f - smoothstep(90.0f, 130.0f, a.pos.x);
-        const float strength = a.alpha * far;
+        const float strength = a.alpha * far * change;
         // Uncertain ones are paler: half transparent and closer to the colour of the background.
         const float pale = 1.0f - a.certainty;
         const V3 paint = mix(look.traffic, look.lead, std::max(a.lead, a.focus));
@@ -366,10 +379,10 @@ struct LiveView::Impl {
         pose(i, place, scale, a.travelled, std::fabs(a.speed), a.speed < 0 ? -steering : steering);
         items.push_back(i);
 
-        addShadow(a.model, a.pos, a.heading, scale, look.shadow * strength * a.certainty);
+        addShadow(i.body, a.pos, a.heading, scale, look.shadow * strength * a.certainty);
         if (pale > 0.01f) addDecal(VAGUE_SHADOW, 0, a.pos, a.heading, 0.5f * a.length + 1.0f, 0.5f * a.width + 0.9f, {0, 0, 0}, 0.35f * look.shadow * strength * pale);
 
-        if (a.brake > 0.02f) {
+        if (a.brake > 0.02f && faces) {
             const float k = a.brake * strength;
             const V2 rear = a.pos - 0.5f * a.length * V2{std::cos(a.heading), std::sin(a.heading)};
             addDecal(LIGHT, 0, rear - 1.0f * V2{std::cos(a.heading), std::sin(a.heading)}, a.heading, 1.8f, 0.5f * a.width + 0.9f, V3{0.60f, 0.03f, 0.02f}, 0.5f * k * (0.4f + 0.6f * look.lamps));
@@ -393,7 +406,8 @@ struct LiveView::Impl {
             addDecal(RING, 0, a.pos, 0, r, r, color, shown);
             return;
         }
-        const float half = 1.6f, sn = std::sin(a.heading), cs = std::cos(a.heading);
+        // Behind it. Without a front that is the end nearer to us.
+        const float half = 1.6f, end = a.front < 0.5f && std::cos(a.heading) < 0 ? -1.0f : 1.0f, sn = end * std::sin(a.heading), cs = end * std::cos(a.heading);
         const float gap = 0.5f * a.length + half + 0.25f;
         addDecal(BAND, 0, {a.pos.x - gap * cs, a.pos.y - gap * sn}, a.heading, half, 0.5f * a.width + 0.45f, color, 0.95f * shown);
     }

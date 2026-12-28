@@ -3,8 +3,12 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <csignal>
+#include <cstdio>
 #include <deque>
+#include <fstream>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <unistd.h>
 
@@ -17,20 +21,17 @@ using Maps = std::vector<std::vector<float>>;
 constexpr float kSlower = 1.3f;                ///< A chip that needs this much longer than the next one is left
 constexpr size_t kPasses = 30;                 ///< Passes for the typical time
 constexpr auto kAnswer = Watched::Wait(500);   ///< During the drive: then the CPU takes over
-constexpr auto kPatience = Watched::Wait(120000), kFirstAnswer = Watched::Wait(5000);      ///< During the trial
+constexpr auto kFirstAnswer = Watched::Wait(5000);         ///< During the trial
+constexpr int  kReturns = 3;                   ///< Most returns to a chip per network and drive
+constexpr int  kProbes = 10;                   ///< Passes that show how quick a chip is that comes back
 
 std::mutex host_lock;
 NetHost    the_host;
 OpenRunner replacement;
+std::atomic<bool> careful{false};
+std::atomic<int64_t> cool_since{0};            ///< Ticks of the clock, 0 = the phone is not cool
 
 float since(Clock::time_point t) { return std::chrono::duration<float, std::milli>(Clock::now() - t).count(); }
-
-float median(std::vector<float> v) {
-    if (v.empty()) return 0;
-    const auto middle = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-    std::nth_element(v.begin(), middle, v.end());
-    return *middle;
-}
 
 Maps buffers(const std::vector<NetMap>& maps) {
     Maps b;
@@ -61,11 +62,21 @@ std::string fileName(const std::string& path) {
     return path.substr(slash == std::string::npos ? 0 : slash + 1);
 }
 
-/// What is known about the chips up to `highest`.
+/// What is known about the chips up to `highest`, without those that hang at the moment.
 std::vector<Known> allowed(const std::string& path, const NetHost& host, Chip highest) {
-    std::vector<Known> known = NetState(path, host).load();
-    known.erase(std::remove_if(known.begin(), known.end(), [&](const Known& k) { return k.way.chip > highest; }), known.end());
+    const NetState state(path, host);
+    const Chip most = careful ? Chip::CPU : highest;
+    std::vector<Known> known = state.load();
+    known.erase(std::remove_if(known.begin(), known.end(), [&](const Known& k) {
+        return k.way.chip > most || NetHang::now(state.hangFile(k.way));
+    }), known.end());
     return known;
+}
+
+/// Since when the phone is cool, null if it is not.
+std::optional<Clock::time_point> coolSince() {
+    const int64_t ticks = cool_since;
+    return ticks == 0 ? std::nullopt : std::optional(Clock::time_point(Clock::duration(ticks)));
 }
 
 /// Where a network writes down how it is doing.
@@ -115,6 +126,18 @@ NetHost netHost() {
     return the_host;
 }
 
+NetTimes& netTimes() {
+    static NetTimes times;
+    return times;
+}
+
+void setPhoneCool(bool cool) {
+    int64_t before = cool_since;
+    if (cool != (before != 0)) cool_since = cool ? Clock::now().time_since_epoch().count() : 0;
+}
+
+void setNetsCareful(bool yes) { careful = yes; }
+
 void replaceRunner(OpenRunner open) {
     const std::lock_guard<std::mutex> hold(host_lock);
     replacement = std::move(open);
@@ -126,10 +149,6 @@ std::unique_ptr<Runner> openRunner(const std::string& path, Way way, int threads
         const std::lock_guard<std::mutex> hold(host_lock);
         other = replacement;
     }
-    // A driver gets one network at a time to prepare. If it hangs, the other chip does not have to wait for it.
-    static std::mutex preparing[3];
-    std::unique_lock<std::mutex> alone(preparing[static_cast<size_t>(way.chip)], std::defer_lock);
-    if (way.chip != Chip::CPU) alone.lock();
     return other ? other(path, way, threads, host, problem) : openLiteRt(path, way, threads, host, problem);
 }
 
@@ -141,20 +160,37 @@ struct Net::Impl {
     std::vector<NetMap> inputs, outputs;
     Maps in, out;
 
+    /// The CPU gets the network ready while the chip that has become slow still works.
+    struct Relief {
+        std::atomic<bool> done{false};
+        std::unique_ptr<Runner> runner;
+        Way way;
+    };
+    /// A chip that was too slow. It may have been the heat.
+    struct Resting { Known chip; Clock::time_point since; };
+
     std::unique_ptr<Runner>  cpu;              // open while the fast chip prepares itself or if there is none
     Way                      cpu_way;
     std::unique_ptr<Watched> fast, coming;     // `coming` opens in the background
+    std::shared_ptr<Relief>  relief;
+    std::vector<Resting>     resting;
+    int  returns = 0;
+    bool returning = false;                    // `coming` is one of those that rested
     bool promised = false;                     // a fast chip was called at some time
     std::deque<float> times;
     size_t passes = 0;
     std::shared_ptr<Board> board = std::make_shared<Board>();
 
-    bool openCpu() {
-        std::string problem;
+    Way bestOnCpu() const {
         const Known* k = nullptr;
         for (const Known& o : known) if (o.way.chip == Chip::CPU && o.problem.empty() && o.ms > 0 && (!k || o.ms < k->ms)) k = &o;
         // Before the first trial nothing is known, but with 8 bits every CPU is two to four times faster.
-        cpu_way = k ? k->way : Way{Chip::CPU, access(netFile(path, true).c_str(), R_OK) == 0};
+        return k ? k->way : Way{Chip::CPU, access(netFile(path, true).c_str(), R_OK) == 0};
+    }
+
+    bool openCpu() {
+        std::string problem;
+        cpu_way = bestOnCpu();
         cpu = openRunner(path, cpu_way, threads, host, problem);
         if (!cpu && cpu_way.bytes) {
             forbid(cpu_way);
@@ -169,27 +205,82 @@ struct Net::Impl {
         known.erase(std::remove_if(known.begin(), known.end(), [&](const Known& k) { return k.way == way; }), known.end());
     }
 
+    /// Not used for now, but it may come back when the phone is cool.
+    void rest(Way way) {
+        if (const Known* k = find(known, way)) resting.push_back({*k, Clock::now()});
+        forbid(way);
+    }
+
     /// Prepares the best chip in the background if it is not the one at work.
-    void callBest() {
+    void callBest(bool comes_back = false) {
         const Known* best = bestWay(known);
         if (!best || best->way.chip == Chip::CPU || (fast && fast->way() == best->way)) return;
-        coming = std::make_unique<Watched>(path, best->way, threads, host, testPicture(inputs, 0));
+        coming = std::make_unique<Watched>(path, best->way, threads, host, testPicture(inputs, 0), Watched::Wish{comes_back ? kProbes : 0, false});
+        returning = comes_back;
         promised = true;
     }
 
+    /// Takes the present chip away without waiting for its driver: the next picture is already there.
+    void leaveChip() {
+        Watched::leave(std::move(fast));
+        fast.reset();
+        forgetTimes();
+    }
+
     void welcome() {
-        if (!coming || coming->state() == Watched::State::OPENING) return;
-        if (coming->state() == Watched::State::READY && sameMaps(coming->maps().inputs, inputs) && sameMaps(coming->maps().outputs, outputs)) {
-            logInfo("net: %s now on %s", path.c_str(), wayName(coming->way()).c_str());
-            fast = std::move(coming);
-            cpu.reset();
-            forgetTimes();
-            return;
+        if (relief && relief->done) {
+            const std::shared_ptr<Relief> r = std::move(relief);
+            relief.reset();
+            if (r->runner && fast && !coming) {
+                leaveChip();
+                cpu = std::move(r->runner);
+                cpu_way = r->way;
+                logInfo("net: %s now on %s", path.c_str(), wayName(cpu_way).c_str());
+            }
         }
-        logError("net: %s cannot be used (%s)", wayName(coming->way()).c_str(), coming->problem().c_str());
-        forbid(coming->way());
+        if (!coming) return;
+        const Way way = coming->way();
+        if (coming->state() == Watched::State::OPENING) {
+            if (!coming->overdue()) return;
+            logError("net: %s does not come back while it prepares %s", wayName(way).c_str(), path.c_str());
+            coming->giveUp();
+        } else if (coming->state() == Watched::State::READY && sameMaps(coming->maps().inputs, inputs) && sameMaps(coming->maps().outputs, outputs)) {
+            const float now = ms();
+            if (!returning || now <= 0 || coming->probeMs() * kSlower < now) {
+                logInfo("net: %s now on %s", path.c_str(), wayName(way).c_str());
+                leaveChip();
+                fast = std::move(coming);
+                cpu.reset();
+                return;
+            }
+            logInfo("net: %s is still slow (%.1f ms)", wayName(way).c_str(), static_cast<double>(coming->probeMs()));
+            rest(way);
+            Watched::leave(std::move(coming));
+            coming.reset();
+            return;
+        } else {
+            logError("net: %s cannot be used (%s)", wayName(way).c_str(), coming->problem().c_str());
+        }
+        forbid(way);
         coming.reset();
         callBest();
+    }
+
+    /// Asks a chip again that was left because it was slow, now that the phone has been cool for a while.
+    void comeBack() {
+        if (resting.empty() || coming || relief || returns >= kReturns) return;
+        const auto cool = coolSince();
+        const auto long_ago = Clock::now() - netTimes().cool;
+        if (!cool || *cool > long_ago) return;
+        const NetState state(path, host);
+        std::vector<Known> all = known;
+        for (const Resting& r : resting) if (r.since <= long_ago && !NetHang::now(state.hangFile(r.chip.way))) all.push_back(r.chip);
+        const Known* best = bestWay(all);
+        if (!best || find(known, best->way)) return;
+        known.push_back(*best);
+        resting.erase(std::remove_if(resting.begin(), resting.end(), [&](const Resting& r) { return r.chip.way == best->way; }), resting.end());
+        ++returns;
+        callBest(true);
     }
 
     void forgetTimes() { times.clear(); passes = 0; }
@@ -198,7 +289,7 @@ struct Net::Impl {
 
     /// Hot phones slow down their chips by different amounts.
     void watchTime() {
-        if (++passes % kPasses != 0 || !fast || coming) return;
+        if (++passes % kPasses != 0 || !fast || coming || relief) return;
         const Way now = fast->way();
         const float ms = this->ms();
         std::vector<Known> others = known;
@@ -207,9 +298,16 @@ struct Net::Impl {
         if (!next || ms < kQuick || ms < kSlower * next->ms) return;
         logInfo("net: %s has become slow (%.1f ms)", wayName(now).c_str(), static_cast<double>(ms));
         const Way to = next->way;
-        forbid(now);
+        rest(now);
         if (to.chip != Chip::CPU) { callBest(); return; }
-        if (openCpu()) { fast.reset(); forgetTimes(); }
+        relief = std::make_shared<Relief>();
+        relief->way = bestOnCpu();
+        std::thread([r = relief, path = path, threads = threads, host = host] {
+            std::string problem;
+            r->runner = openRunner(path, r->way, threads, host, problem);
+            if (!r->runner) logError("net: cannot open %s (%s)", path.c_str(), problem.c_str());
+            r->done = true;
+        }).detach();
     }
 
     bool pass() {
@@ -273,13 +371,14 @@ bool Net::run() {
     if (!impl_) return false;
     Impl& n = *impl_;
     n.welcome();
+    n.comeBack();
     if (!n.fast && !n.cpu && !n.openCpu()) return false;       // there was no memory for it the last time
     if (n.pass()) { n.watchTime(); return true; }
     if (!n.fast) return false;
     logError("net: %s failed, the CPU takes over", wayName(n.fast->way()).c_str());
-    n.forbid(n.fast->way());
-    n.fast.reset();
-    n.forgetTimes();
+    // An answer that comes too late is slow, and the heat may be the reason. A wrong one stays wrong.
+    if (n.fast->late()) n.rest(n.fast->way()); else n.forbid(n.fast->way());
+    n.leaveChip();
     if (!n.openCpu()) return false;
     n.callBest();
     return n.pass();
@@ -327,26 +426,59 @@ bool work(Known& k, float seconds, const std::function<bool()>& stop, Pass pass)
     return true;
 }
 
+/// The number behind a name in a list of Linux, for example of /proc/meminfo [MB].
+float listed(const char* file, const char* name) {
+    std::ifstream list(file);
+    std::string word, rest;
+    float kb = 0;
+    while (list >> word) {
+        if (word == name) { list >> kb; break; }
+        std::getline(list, rest);
+    }
+    return kb / 1024;
+}
+
+/// Memory in use now: of this process, and of the whole phone (there negative, what is free counts).
+struct Memory {
+    float own = listed("/proc/self/status", "VmRSS:"), phone = -listed("/proc/meminfo", "MemAvailable:");
+};
+
 /// Opens the network on a fast chip, compares its answers and measures its time. False if stopped.
 bool tryChip(const std::string& path, Way way, int threads, const NetHost& host, const Runner& cpu, const Pictures& p,
              float seconds, const std::function<bool()>& stop, Known& k) {
-    Watched chip(path, way, threads, host, p.in[0]);
-    if (!chip.waitOpen(kPatience)) {
-        k.problem = chip.state() == Watched::State::FAILED ? chip.problem() : "does not answer";
-        return true;
-    }
-    k.open_ms = chip.openMs();
-    k.first_ms = chip.firstMs();
+    const Memory before;
+    // Compiled anew: the time is that of a new phone, and nothing half written by an earlier trial can be read.
+    auto chip = std::make_unique<Watched>(path, way, threads, host, p.in[0], Watched::Wish{0, true});
+    const auto opened = [&] {
+        if (chip->waitOpen(netTimes().prepare + netTimes().others)) return true;
+        chip->giveUp();
+        k.problem = chip->state() == Watched::State::FAILED ? chip->problem() : "does not come back while it prepares the network";
+        return false;
+    };
+    if (!opened()) return true;
+    k.open_ms = chip->openMs();
+    k.first_ms = chip->firstMs();
     Maps out = buffers(cpu.outputs);
     const auto compare = [&](int i) {
-        if (!chip.run(p.in[i], out, kFirstAnswer)) { k.problem = "does not answer"; return; }
+        if (!chip->run(p.in[i], out, kFirstAnswer)) { k.problem = "does not answer"; return; }
         k.error = std::max(k.error, answerError(cpu, out, p.cpu[i]));
         if (!(k.error <= 1)) k.problem = "gives another answer than the CPU";
     };
     compare(0);
     if (k.problem.empty()) compare(1);
-    if (k.problem.empty() && !work(k, seconds, stop, [&](size_t i) { return chip.run(p.in[i % 2], out, kAnswer); })) return false;
+    if (k.problem.empty() && !work(k, seconds, stop, [&](size_t i) { return chip->run(p.in[i % 2], out, kAnswer); })) return false;
     if (k.problem.empty()) compare(0);                 // still right when it is warm?
+    if (!k.problem.empty()) return true;
+    const Memory now;
+    k.own_mb = std::max(0.0f, now.own - before.own);
+    k.phone_mb = std::max(0.0f, now.phone - before.phone);
+    // Every drive reads what the driver has stored now. Better that it fails here than there.
+    chip.reset();
+    chip = std::make_unique<Watched>(path, way, threads, host, p.in[0], Watched::Wish{});
+    if (opened()) compare(0);
+    k.again_ms = chip->openMs();
+    if (k.problem.empty()) keepFolder(cacheFolder(host, way, path));
+    else if (k.problem != kBusy) k.problem = "from its own store: " + k.problem;
     return true;
 }
 
@@ -359,10 +491,13 @@ bool spared(const std::vector<Known>& known, Way way) {
 }
 
 std::vector<NetTrial::Result> tell(const std::string& path, const std::vector<Known>& known) {
-    const Known* best = bestWay(known);
+    std::vector<Known> now = known;
+    if (careful) now.erase(std::remove_if(now.begin(), now.end(), [](const Known& k) { return k.way.chip != Chip::CPU; }), now.end());
+    const Known* best = bestWay(now);
     std::vector<NetTrial::Result> all;
     for (const Known& k : known)
-        all.push_back({fileName(path), wayName(k.way), k.problem, &k == best, k.open_ms, k.first_ms, k.ms, k.error});
+        all.push_back({fileName(path), wayName(k.way), k.problem, best && k.way == best->way, k.open_ms, k.first_ms, k.ms, k.error,
+                       k.again_ms, k.own_mb, k.phone_mb});
     return all;
 }
 } // namespace
@@ -378,6 +513,13 @@ bool NetTrial::needed(const std::string& path) {
 std::vector<NetTrial::Result> NetTrial::results(const std::string& path) { return tell(path, NetState(path, netHost()).load()); }
 
 void NetTrial::forget(const std::string& path) { NetState(path, netHost()).forget(); }
+
+void NetTrial::die() {
+    NetGuard::withdraw();
+    logInfo("net: the trial ends here, a drive needs the phone");
+    raise(SIGKILL);                                    // a driver at work would not let the process end by itself
+    _exit(1);
+}
 
 std::vector<NetTrial::Result> NetTrial::run(const std::string& path, int threads, float seconds, bool all,
                                             const std::function<bool()>& stop) {
@@ -419,7 +561,7 @@ std::vector<NetTrial::Result> NetTrial::run(const std::string& path, int threads
             }
         }
         if (!finished) break;
-        if (k.problem == kBusy) continue;                          // the next trial finds it free
+        if (k.problem == kBusy || k.problem == kStuck) continue;   // the next trial finds it free
         logInfo("net: %s on %s: %.1f ms %s", path.c_str(), wayName(way).c_str(), static_cast<double>(k.ms), k.problem.c_str());
         known.push_back(k);
         state.save(known);

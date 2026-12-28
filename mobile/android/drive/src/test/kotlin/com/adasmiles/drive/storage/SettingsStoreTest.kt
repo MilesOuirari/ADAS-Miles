@@ -1,5 +1,8 @@
 package com.adasmiles.drive.storage
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.adasmiles.contracts.Look
@@ -11,11 +14,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 
 @RunWith(AndroidJUnit4::class)
 class SettingsStoreTest {
@@ -66,6 +71,31 @@ class SettingsStoreTest {
         appStart { s, _ -> s.update { it.copy(miles = true) } }
         File(context.noBackupFilesDir, "settings.preferences_pb").writeBytes(ByteArray(500) { (it * 37).toByte() })
         assertEquals(Settings(), appStart { s, _ -> s.settings.value })
+    }
+
+    @Test fun `a full phone does not stop the app, and the wishes count`() {
+        val store = object : DataStore<Preferences> {
+            var full = false
+            override val data = MutableStateFlow(emptyPreferences())
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                val new = transform(data.value)
+                if (full) throw IOException("No space left on device")
+                return new.also { data.value = it }
+            }
+        }
+        fun stored() = SettingsStore(store).settings.value
+        val s = SettingsStore(store)
+        runBlocking {
+            s.update { it.copy(volume = 0.5f) }
+            store.full = true
+            s.update { it.copy(view = ViewMode.TOP) }
+            s.update { it.copy(miles = true) }
+            assertEquals(Settings(volume = 0.5f, view = ViewMode.TOP, miles = true), s.settings.value)
+            assertEquals(Settings(volume = 0.5f), stored())
+            store.full = false
+            s.update { it.copy(sound = false) }
+        }
+        assertEquals("stored as soon as there is room", Settings(volume = 0.5f, view = ViewMode.TOP, miles = true, sound = false), stored())
     }
 
     @Test fun `mounting of the last drive is remembered until a better one is known`() {

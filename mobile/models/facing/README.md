@@ -16,10 +16,25 @@ tracker multiplies them from picture to picture with the direction in which the 
 **People and two wheels:** the app uses the answer only if it is clear (0.8 of the probability in five neighbouring directions), for people
 also only from 60 pixels of height on in a picture 960 wide. Otherwise only the movement tells the direction.
 
-**At night** the network that looks at the whole street takes headlights for rear lamps and is very sure of it. So in dark pictures only the closer look tells
-the direction of a vehicle. Until its turn comes, the direction is not known. And if the lamps speak against the closer look (white ones on both sides of a car
-that is said to drive away, red ones on one that is said to come), it does not count either. Without this about every third car that came towards us with its
-headlights on was turned round; some still are.
+**At night, and below 50 pixels of height,** both networks take headlights for rear lamps and are very sure of it. So the app takes from them only how the vehicle
+stands, not which end is the front (`facing::doubt` gives opposite directions the same share). The front comes from the movement alone; until that is clear the
+vehicle is drawn without front and rear. At night the movement must be surer (`kDarkFront` in `heading.cpp`), because the boxes wander. Measured on night
+scenes of [PandaSet](https://pandaset.org) (San Francisco, other camera, 3D boxes as the truth; used for measuring only), 16 scenes with the small networks and 5 of them with the large ones, single moments, before / now:
+
+| | Moments | Shown with a front | Turned round |
+|---|---|---|---|
+| Oncoming, small networks | 278 | 278 / 8 | 82 / 0 |
+| Driving our way, small networks | 1448 | 1448 / 737 | 0 / 0 |
+| Standing, small networks | 2040 | 2040 / 18 | 166 / 18 (one car, our own speed was wrong) |
+| Oncoming, large networks | 305 | 305 / 14 | 98 / 0 |
+| Driving our way, large networks | 469 | 469 / 135 | 0 / 0 |
+
+The limit was set after a look at all these scenes. The proof are six more with the large networks, which had not run on them before: 59 of 1332 vehicles turned
+round before, none now; a front for 360 of 621 that drive our way and for none of 264 that face us. So at night nearly all oncoming and standing vehicles have
+no front in the view.
+The price by day: 87 % instead of 100 % of the vehicles ahead of us that drive our way have a front (four recorded drives, radar as the truth, 6207 moments;
+9 of them were wrong before, none now). It comes later for new cars beyond 35 m. One oncoming car at 80 to 90 m is still turned round for 0.9 s in these
+drives, because its speed is measured wrong; in 26 scenes of PandaSet by day none is.
 
 ## Data and licences
 

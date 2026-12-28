@@ -30,15 +30,18 @@ Measured on recorded drives and pictures, not yet on a phone.
 | | Result |
 |---|---|
 | Vehicle ahead, compared with radar on 18 drives in the USA | By day 98, 99, 95 and 96 % seen at 0-15, 15-30, 30-50 and 50-80 m. In the dark 56, 87, 72 and 49 % |
-| Direction of vehicles | By day median error 2 degrees, about 1 to 3 % turned round. At night some oncoming cars are still drawn the wrong way round |
-| Traffic lights | By day 8 to 9 of 10 found when at least 20 pixels high. At night about half, often without a colour, and some lamps are taken for lights |
+| Urgent warnings without a reason | None in the 18 drives used for development. In 28 other drives at night (27 minutes) four, three of them "Brake!": among the reasons are an arrow painted on the road and two cars taken for one. In 24 other drives by day (23 minutes) one milder warning. **Not good enough yet** |
+| Emergency right after the start, made up from recorded drives | "Brake!" comes before the contact in 222 of 232 cases if the phone sits as in the last drive, in 30 of 232 in the very first drive |
+| Direction of vehicles | By day median error 2 degrees and about 1 of 250 turned round. A front is drawn for 7 to 9 of 10 cars that drive our way and for 3 of 10 oncoming ones, the others have neither front nor rear. At night that is so for nearly all oncoming and standing cars |
+| Traffic lights | By day 8 to 9 of 10 found when at least 20 pixels high. At night only those with a certain colour are shown, so most are missing. Now and then the red light of another lane is shown as ours |
 | Speed limit signs (Germany) | 76 % of the real signs read in one test set, 56 % in another, with one wrong limit. The pictures lie 4 to 9 m apart, so a real drive should do better |
 | Yellow town signs | About half of the real signs read, 1 of 52 shown limits was wrong |
 | Edges of the road | 0.2 to 0.3 m off up to 20 m on open streets, up to 1 m in narrow ones |
 | Direction of people | Shown for a third to a half of them; for the others it is not certain |
 | Houses, side roads, junctions, street lamps | Mostly missing. A side road that is not drawn can still be there |
 
-Houses, road edges and junctions appear when the camera knows its own position, usually after 15 to 30 seconds of driving.
+Distances, warnings, houses, road edges and junctions need the position of the camera. The app finds it in about 10 seconds of driving, on a dark
+motorway sometimes only after more than a minute, and in about 2 seconds if the phone sits as in the last drive.
 
 ## Build
 

@@ -17,9 +17,6 @@
 #if defined(__aarch64__)
 #include <sys/auxv.h>
 #endif
-#if defined(__ANDROID__)
-#include <sys/system_properties.h>
-#endif
 
 namespace miles {
 namespace {
@@ -34,23 +31,14 @@ constexpr int kXnnpackBytes = 0x1 | 0x2, kXnnpackHalf = 0x4;       // 8-bit kern
 struct Problem { std::string text; };
 
 void check(LiteRtStatus status, const char* step) {
-    if (status != kLiteRtStatusOk) throw Problem{std::string(step) + ": error " + std::to_string(status)};
+    if (status == kLiteRtStatusOk) return;
+    // Only the library for Android knows the names.
+    const auto name = reinterpret_cast<decltype(&LiteRtGetStatusString)>(loadedFunction("libLiteRt.so", "LiteRtGetStatusString"));
+    throw Problem{std::string(step) + ": error " + std::to_string(status) + (name ? std::string(" ") + name(status) : "")};
 }
 
 LiteRtHwAcceleratorSet hardware(Chip chip) {
     return chip == Chip::NPU ? kLiteRtHwAcceleratorNpu : chip == Chip::GPU ? kLiteRtHwAcceleratorGpu : kLiteRtHwAcceleratorCpu;
-}
-
-/// What Android says about the phone.
-std::string property(const char* name) {
-#if defined(__ANDROID__)
-    char value[PROP_VALUE_MAX] = {};
-    __system_property_get(name, value);
-    return value;
-#else
-    (void)name;
-    return {};
-#endif
 }
 
 /// One per chip for the whole process: the drivers of GPU and NPU do not like to be started twice.
@@ -67,12 +55,12 @@ LiteRtEnvironment environment(Chip chip, const NetHost& host) {
 
     std::string &libraries = place.libraries, &cache = place.cache, &npu = place.npu;
     libraries = host.library_dir;
-    cache = host.state_dir;
+    cache = cacheFolder(host, chip);
     if (chip == Chip::NPU) {
-        const std::string maker = npuMaker(property("ro.soc.manufacturer") + " " + property("ro.hardware"));
+        const std::string maker = npuMaker(chipNames());
         if (maker.empty()) throw Problem{"no NPU that the app knows"};
         npu = npuFolder(host, maker);
-        if (npu.empty()) throw Problem{"the state folder cannot be written"};
+        if (npu.empty() || !makeFolder(cache)) throw Problem{"the state folder cannot be written"};
     }
     std::vector<LiteRtEnvOption> options;
     const auto add = [&](LiteRtEnvOptionTag tag, LiteRtAny value) { options.push_back({tag, value}); };
@@ -167,7 +155,8 @@ struct Port {
 
 class LiteRtRunner final : public Runner {
 public:
-    LiteRtRunner(const std::string& file, Way way, int threads, const NetHost& host) {
+    /// `file` is one of the files of the network `path`.
+    LiteRtRunner(const std::string& path, const std::string& file, Way way, int threads, const NetHost& host) {
         struct stat info {};
         if (stat(file.c_str(), &info) != 0 || info.st_size < 64) throw Problem{"no such file"};
         const LiteRtEnvironment env = environment(way.chip, host);
@@ -181,7 +170,7 @@ public:
         LiteRtCompiledModel compiled = nullptr;
         // Parts that only the CPU can do would cost more than the fast chip gives, so NPU and GPU get no helper.
         check(LiteRtSetOptionsHardwareAccelerators(options, hardware(way.chip)), "options");
-        describeWork(options, file, info, way, threads, host);
+        describeWork(options, file, info, way, threads, host, path);
         check(LiteRtCreateCompiledModel(env, model, options, &compiled), "prepare");
         compiled_.reset(compiled);
         bool complete = way.chip == Chip::CPU;
@@ -203,16 +192,18 @@ public:
     }
 
 private:
-    void describeWork(LiteRtOptions options, const std::string& file, const struct stat& info, Way way, int threads, const NetHost& host) {
+    static void describeWork(LiteRtOptions options, const std::string& file, const struct stat& info, Way way, int threads,
+                             const NetHost& host, const std::string& path) {
         if (way.chip == Chip::CPU) {
             const int kernels = kXnnpackBytes | (!way.bytes && halfFloatCpu() ? kXnnpackHalf : 0);
             addOptions(options, "xnnpack", "num_threads = " + std::to_string(threads) + "\nflags = " + std::to_string(kernels) + "\n");
         } else if (way.chip == Chip::GPU) {
             std::string t = "precision = " + std::to_string(kGpuPrecision16) + "\npriority = " + std::to_string(kGpuPriorityLow) +
                             "\nhint_fully_delegated_to_single_delegate = true\n";
-            if (!host.state_dir.empty()) {     // compiled programs: the second start takes a fraction of the first one
+            const std::string store = cacheFolder(host, way, path);
+            if (!host.state_dir.empty() && makeFolder(store)) {     // compiled programs: the second start takes a fraction of the first one
                 const size_t slash = file.find_last_of('/');
-                t += "serialization_dir = \"" + host.state_dir + "\"\nserialize_program_cache = true\nmodel_cache_key = \"" +
+                t += "serialization_dir = \"" + store + "\"\nserialize_program_cache = true\nmodel_cache_key = \"" +
                      file.substr(slash == std::string::npos ? 0 : slash + 1) + "-" + std::to_string(info.st_size) + "\"\n";
             }
             addOptions(options, "gpu_options", t);
@@ -291,12 +282,12 @@ private:
 std::unique_ptr<Runner> openLiteRt(const std::string& path, Way way, int threads, const NetHost& host, std::string& problem) {
     std::vector<std::string> files{netFile(path, way.bytes)};
     if (way.chip == Chip::NPU) {                // compiled ahead: no compilation here that could fail or take seconds
-        const std::string ready = readyFile(path, way.bytes, property("ro.soc.model"));       // for example "SM8750", since Android 12
+        const std::string ready = readyFile(path, way.bytes, chipNames().model);       // for example "SM8750", since Android 12
         if (!ready.empty() && access(ready.c_str(), R_OK) == 0) files.insert(files.begin(), ready);
     }
     for (const std::string& file : files) {
         try {
-            return std::make_unique<LiteRtRunner>(file, way, threads, host);
+            return std::make_unique<LiteRtRunner>(path, file, way, threads, host);
         } catch (const Problem& p) {
             problem += (problem.empty() ? "" : ", ") + p.text;
         } catch (const std::exception& e) {

@@ -23,6 +23,9 @@ constexpr float kInsideLight  = 0.50f;     ///< Or this part of the smaller box 
 // How much the lamp has to stand out from its housing: by its colour alone, or by some colour and its brightness.
 // Green is the dangerous mistake and has to be clearer.
 constexpr float kColourAlone = 0.35f, kSomeColour = 0.12f, kSomeGreen = 0.18f, kBrighter = 0.25f, kGreenBrighter = 0.35f;
+/// A signal in the dark: least brightness, least tint of its tenth with the most colour. White lamps have 0.35 at most, orange ones 0.55.
+constexpr float kGreenShines = 180, kGreenTint = 0.5f, kRedShines = 130, kRedTint = 0.62f;
+constexpr float kBlueGlow = 0.8f, kBlueCore = 0.86f, kBlue = 1.8f;      ///< Blue of a green signal relative to its green: signs have less. How much differs from camera to camera
 constexpr float kRedGlow = 0.55f;          ///< At night a red light fills half of its box with this much red. Yellow ones stay below 0.53
 
 float probability(float raw) { return 1.0f / (1.0f + std::exp(-raw)); }
@@ -202,12 +205,42 @@ bool showsLamp(const Image& image, const Box& b, LightColour colour) {
     return stands_out >= (green ? kSomeGreen : kSomeColour) && meanOfLargest(lamp_bright, count) - middleOf(bright) >= (green ? kGreenBrighter : kBrighter);
 }
 
+/// By night a signal is the brightest thing in its box and gives everything around it its colour. The green of signals is
+/// bluish by law, so that everybody can tell it from red; the green of signs, which shine in our headlights, is not.
+bool shines(const Image& image, const Box& b, LightColour colour) {
+    const int x0 = std::max(0, static_cast<int>(b.x0)), x1 = std::min(image.width(), static_cast<int>(std::ceil(b.x1)));
+    const int y0 = std::max(0, static_cast<int>(b.y0)), y1 = std::min(image.height(), static_cast<int>(std::ceil(b.y1)));
+    if (x1 - x0 < 2 || y1 - y0 < 2) return false;
+    const bool green = colour == LightColour::GREEN;
+    struct Pixel { float bright, green, blue; };
+    std::vector<Pixel> all;
+    std::vector<float> tints;
+    float glow_green = 0, glow_blue = 0;
+    for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
+        const uint8_t* p = &image.rgb[(static_cast<size_t>(y) * static_cast<size_t>(image.width()) + static_cast<size_t>(x)) * 3];
+        all.push_back({static_cast<float>(std::max({p[0], p[1], p[2]})), static_cast<float>(p[1]), static_cast<float>(p[2])});
+        tints.push_back(tint(p, green ? LightColour::GREEN : LightColour::RED));
+        if (tints.back() > kColourAlone) { glow_green += p[1]; glow_blue += p[2]; }
+    }
+    const size_t few = std::max<size_t>(2, all.size() / 40);
+    std::partial_sort(all.begin(), all.begin() + static_cast<ptrdiff_t>(few), all.end(), [](const Pixel& a, const Pixel& c) { return a.bright > c.bright; });
+    Pixel core{0, 0, 0};
+    for (size_t i = 0; i < few; ++i) { core.bright += all[i].bright; core.green += all[i].green; core.blue += all[i].blue; }
+    const float strongest = meanOfLargest(tints, std::max<size_t>(2, tints.size() / 10)), bright = core.bright / static_cast<float>(few);
+    if (!green) return bright >= kRedShines && strongest >= kRedTint;
+    return bright >= kGreenShines && strongest >= kGreenTint && core.blue >= kBlueCore * core.green && glow_blue >= kBlueGlow * glow_green && glow_blue <= kBlue * glow_green;
+}
+
 } // namespace
 
-void checkColours(const Image& image, std::vector<SeenLight>& lights) {
+void checkColours(const Image& image, std::vector<SeenLight>& lights, bool dark) {
     if (image.rgb.size() < static_cast<size_t>(image.width()) * static_cast<size_t>(image.height()) * 3) return;
     for (SeenLight& l : lights) {
-        if (l.colour == LightColour::UNKNOWN || l.colour == LightColour::OFF || showsLamp(image, l.box, l.colour)) continue;
+        l.dark = dark;
+        if (l.colour == LightColour::UNKNOWN || l.colour == LightColour::OFF) continue;
+        // The middle of a bright red lamp looks yellow, what glows around it does not.
+        if (dark && l.colour == LightColour::YELLOW && !showsLamp(image, l.box, l.colour)) l.colour = LightColour::RED;
+        if (showsLamp(image, l.box, l.colour) && (!dark || l.colour == LightColour::YELLOW || shines(image, l.box, l.colour))) continue;
         l.colour = LightColour::UNKNOWN;
         l.colour_score = 0;
     }

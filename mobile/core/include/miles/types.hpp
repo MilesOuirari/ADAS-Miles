@@ -73,8 +73,10 @@ struct Detection {
     float    heading_sigma = kInf;  ///< One standard deviation, infinite = not known [rad]
     float    length = 0, width = 0, height = 0;    ///< Real size as far as the network can tell, 0 = not known [m]
     /// Probability of 16 directions in equal steps, clockwise from "away from us", all 0 = not known. Front and rear of
-    /// a parked car look alike: then two opposite ones are large, and `heading` is only the larger one.
+    /// a parked car look alike: then two opposite ones are large, and `heading` is only the larger one. Where a picture
+    /// cannot tell them apart at all, in the dark or far away, both have the same share.
     std::array<float, 16> facing{};
+    bool     dark = false;          ///< Seen at night: its box wanders more, and so does what follows from it
 };
 
 /// How the camera sits in the car, estimated while driving.
@@ -145,7 +147,9 @@ struct Track {
     bool     reliable = false;     ///< Independent distance cues agree
     bool     ttc_reliable = false; ///< Enough is known to warn: growth in the picture shows ttc on hilly roads and for any size
     float    heading       = 0;    ///< Direction it faces in the vehicle frame, clockwise; 0 = same as ours [rad]
-    float    heading_sigma = kInf; ///< One standard deviation, infinite = not known: draw it along the road [rad]
+    /// One standard deviation [rad]. Above 1: it is known how the vehicle stands, but not which end is the front, so `heading`
+    /// may be the other way round. Infinite: nothing is known. Whoever draws it must not show a front that nobody saw.
+    float    heading_sigma = kInf;
     /// The whole road user as a solid box on the road, turned by `heading`: its corners fill `box` in the picture.
     /// ahead, right: from the point (x, y) to the middle of its footprint. length 0 = not known.
     struct Body { float ahead = 0, right = 0, length = 0, width = 0, height = 0; } body;     ///< [m]

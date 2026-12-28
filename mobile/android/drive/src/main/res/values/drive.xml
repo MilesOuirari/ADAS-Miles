@@ -17,6 +17,10 @@
     <string name="drive_stop">End drive</string>
     <string name="drive_ended">Drive ended</string>
     <string name="drive_ended_text">The car stood still for a long time. There are no warnings any more. Tap to drive on.</string>
+    <string name="drive_broken">Warnings are off</string>
+    <string name="drive_broken_text">The app had an error and has stopped. Tap to drive on with warnings.</string>
+    <string name="drive_back">The drive goes on</string>
+    <string name="drive_back_text">The app had an error and has started again. Warnings are on.</string>
     <string name="car_channel">Start a drive</string>
     <string name="car_channel_about">Offers to start a drive when the phone connects to your car, and to go on when a drive ended because the car stood still.</string>
     <string name="car_connected">Connected to your car</string>
@@ -148,11 +152,15 @@
     <string name="chips_android">Android</string>
     <string name="chips_chip">Chip</string>
     <string name="chips_gpu">Graphics</string>
-    <string name="chips_heat">Heat (0 to 6)</string>
+    <string name="chips_heat">Warmth (battery, state 0 to 6, forecast 0 to 1)</string>
     <string name="chips_saver">power saving</string>
     <string name="chips_worked">%1$s ms, first %2$s, start %3$s, difference %4$s</string>
     <string name="chips_chosen">&lt;- in use</string>
     <string name="chips_refused">not used: %1$s</string>
+    <string name="chips_again">start again %1$s</string>
+    <string name="chips_memory">memory %1$s MB, whole phone %2$s MB</string>
+    <string name="chips_before">Known from earlier drives</string>
+    <string name="chips_drivers">Libraries and drivers</string>
     <string name="chips_together">All at once, as during a drive</string>
     <string name="chips_messages">Messages of the drivers</string>
 </resources>

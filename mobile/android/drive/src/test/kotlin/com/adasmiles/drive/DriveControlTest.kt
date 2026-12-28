@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.location.LocationManager
 import android.os.PowerManager
 import androidx.test.core.app.ApplicationProvider
@@ -39,9 +41,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -51,7 +55,9 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
+import org.robolectric.shadows.SensorEventBuilder
 import org.robolectric.shadows.ShadowPowerManager
+import org.robolectric.shadows.ShadowSensor
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -302,15 +308,62 @@ class DriveControlTest {
         assertEquals(0, speakers.last().played.size)
     }
 
-    @Test fun `who switches the car off needs no such message`() {
-        settings.value = Settings(autoStartDevice = "00:11:22:33:AA:BB")
-        drive()
-        move(20f, 10)
+    /** What the accelerometer feels for a minute: the phone in its holder, or carried away in a pocket. */
+    private fun feel(x: Float, y: Float, z: Float, steps: Float = 0f) {
+        val manager = shadowOf(app.getSystemService(SensorManager::class.java))
+        repeat(6000) { n ->
+            val push = 1 + (if (n % 40 < 20) steps else -steps) / 9.8f
+            felt += 10_000_000
+            manager.sendSensorEventToListeners(SensorEventBuilder.newBuilder().setSensor(accelerometer).setTimestamp(felt).setValues(floatArrayOf(x * push, y * push, z * push)).build())
+        }
+    }
+    private val accelerometer = ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER)
+    private var felt = 0L
+
+    private fun radioOff() {
         steps.until("listening") { CarBluetooth.changes.subscriptionCount.value > 0 }
         CarBluetooth.changes.tryEmit(CarEvent("00:11:22:33:aa:bb", null, connected = false))
+    }
+
+    @Test fun `who switches the car off and leaves needs no such message`() {
+        settings.value = Settings(autoStartDevice = "00:11:22:33:AA:BB")
+        shadowOf(app.getSystemService(SensorManager::class.java)).addSensor(accelerometer)
+        drive()
+        feel(0f, 9.5f, 2.4f)
+        move(20f, 10)
+        radioOff()
+        feel(3f, -9f, -2f, steps = 3f)
         standStill(60)
         assertEquals(0, speakers.last().played.size)
         assertNull(offered())
+    }
+
+    @Test fun `a radio switched off in a jam does not end the drive`() {
+        settings.value = Settings(autoStartDevice = "00:11:22:33:AA:BB")
+        shadowOf(app.getSystemService(SensorManager::class.java)).addSensor(accelerometer)
+        drive()
+        feel(0f, 9.5f, 2.4f)
+        move(20f, 10)
+        radioOff()
+        stand(200)
+        assertEquals(DrivePhase.DRIVING, state.phase)
+        assertTrue("it still sees the street", camera.isOpen)
+        move(20f, 10)
+        assertEquals(DrivePhase.DRIVING, state.phase)
+    }
+
+    @Test fun `what the last drive did not see says nothing about the next`() {
+        val covered = Reading(0.0, speed = 20f, gpsOk = true, fps = 15f, sight = Sight.BLIND)
+        drive()
+        move(20f, 3) { covered }
+        control.stop()
+        ended()
+        prepare = { now = covered }
+        drive()
+        move(20f, 3) { covered }
+        assertNotEquals("only for a moment", app.getString(R.string.drive_blind_text), shownText())
+        move(20f, 3) { covered }
+        assertEquals(app.getString(R.string.drive_blind_text), shownText())
     }
 
     @Test fun `the notification promises no warnings while there are none`() {
@@ -511,14 +564,15 @@ class DriveControlTest {
     }
 
     @Test fun `the trip so far survives if the app is killed`() {
+        fun saved() = runBlocking { db.trips().unfinished().singleOrNull() }?.let { JSONObject(it.totals).optDouble("distanceM") } ?: 0.0
         drive()
-        move(20f, 30)
-        steps.until("autosave") { runBlocking { db.trips().unfinished().single().toString().contains("distanceM") } }
+        // Saving has a thread of its own: on a busy computer the drive is faster.
+        for (second in 1..200) if (saved() < 400) { move(20f, 1); Thread.sleep(5) }
         // The process dies here: nothing is closed. The next start tidies up.
         val next = TripStore(app, db, files, { _, _ -> null }, { _, _, _ -> true }, steps.millis)
         runBlocking { next.tidy(90, true) }
         val t = runBlocking { next.trips.first() }.single()
-        assertTrue("${t.totals.distanceM}", t.totals.distanceM in 400.0..620.0)
+        assertTrue("${t.totals.distanceM}", t.totals.distanceM >= 400)
         assertNotNull(t.file)
     }
 

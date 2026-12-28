@@ -127,6 +127,131 @@ void colours() {
     CHECK(colour() == LightColour::UNKNOWN);
 }
 
+/// At night many things shine. A light must prove its colour, and what we passed or lost shows none.
+void colourAtNight() {
+    Street s = road();
+    s.lights = {{40, 2.6, 2.4f, LightColour::GREEN}};
+    Drive d(s);
+    d.speed = 0;
+    float sure = 0.9f;
+    const auto look = [&](int times) {
+        for (int i = 0; i < times; ++i) {
+            d.step();
+            SceneLook l = see(s, d.eye(), d.car);
+            for (SeenLight& o : l.lights) {
+                o.dark = true;
+                if (!(sure > 0)) o.colour = LightColour::UNKNOWN;             // no signal shines in its box
+                o.colour_score = sure;
+            }
+            d.feed(l);
+        }
+    };
+    const auto shown = [&]() -> const Thing* {
+        for (const Thing& o : d.map.current()->things) if (o.kind == ThingKind::TRAFFIC_LIGHT) return &o;
+        return nullptr;
+    };
+    const auto is = [&](LightColour c) { return shown() && shown()->colour == c; };
+    // What stays where it was put is a light. What is far larger and further away does not, but that takes a second to see.
+    look(8);
+    CHECK(!shown());
+    look(5);
+    CHECK(is(LightColour::GREEN));
+    s.lights.clear();
+    look(40);
+    CHECK(!shown());
+    s.lights = {{40, 2.6, 2.4f, LightColour::GREEN}};
+    // A street lamp: something shines there, its colour is that of no signal.
+    sure = 0;
+    look(20);
+    CHECK(!shown());
+    // Yellow comes after green, red and yellow after red. From nowhere it is a lamp, too.
+    sure = 0.9f;
+    for (LightColour c : {LightColour::YELLOW, LightColour::RED_YELLOW}) {
+        s.lights[0].colour = c;
+        look(10);
+        CHECK(!shown());
+    }
+    s.lights[0].colour = LightColour::GREEN;
+    // A few looks are not enough, and those without a colour speak against it.
+    look(4);
+    CHECK(!shown());
+    sure = 0;
+    look(4);
+    sure = 0.9f;
+    look(4);
+    CHECK(!shown());
+    look(1);
+    CHECK(is(LightColour::GREEN));
+    // Green ends soon if the looks no longer confirm it. The light itself stays.
+    sure = 0;
+    look(6);
+    CHECK(is(LightColour::UNKNOWN));
+    sure = 0.9f;
+    look(5);
+    CHECK(is(LightColour::GREEN));
+    s.lights[0].colour = LightColour::RED_YELLOW;
+    look(10);
+    CHECK(is(LightColour::UNKNOWN));
+    s.lights[0].colour = LightColour::GREEN;
+    look(5);
+    s.lights[0].colour = LightColour::YELLOW;
+    look(5);
+    CHECK(is(LightColour::YELLOW));
+    s.lights[0].colour = LightColour::RED;
+    look(5);
+    CHECK(is(LightColour::RED));
+    s.lights[0].colour = LightColour::RED_YELLOW;
+    look(5);
+    CHECK(is(LightColour::RED_YELLOW));
+    s.lights[0].colour = LightColour::RED;
+    look(5);
+    CHECK(is(LightColour::RED));
+    // We drive on and it is hidden: five metres later nobody knows where it is.
+    s.lights.clear();
+    d.speed = 8;
+    look(4);
+    CHECK(is(LightColour::RED) && shown()->sight.height == 0);
+    look(3);
+    CHECK(is(LightColour::UNKNOWN));
+    // A slow phone looks less often. As many looks prove as much there.
+    s.lights = {{d.car.u + 40, 2.6, 2.4f, LightColour::GREEN}};
+    d.speed = 0;
+    d.interval = 0.45;
+    look(5);
+    CHECK(is(LightColour::GREEN));
+}
+
+/// The picture shows a light more exactly than its place on the road is known.
+void whereTheLightIsSeen() {
+    Street s = road();
+    s.lights = {{60, 2.6, 2.4f, LightColour::RED}};
+    Drive d(s);
+    int seen = 0;
+    for (int i = 0; i < 30; ++i) {
+        d.step();
+        SceneLook l = see(s, d.eye(), d.car);
+        for (SeenLight& o : l.lights) { o.box.x0 += 6; o.box.x1 += 6; o.box.y0 -= 3; o.box.y1 -= 3; }       // the camera shook
+        const std::vector<SeenLight> lights = i < 15 ? std::vector<SeenLight>{} : l.lights;
+        if (i < 15) l = see(s, d.eye(), d.car);
+        d.feed(l);
+        if (lights.empty()) continue;
+        for (const Thing& o : d.map.current()->things) {
+            if (o.kind != ThingKind::TRAFFIC_LIGHT) continue;
+            ++seen;
+            const RoadView view{d.eye().cam, d.eye().pose, d.ego().pitch_offset};
+            float u, v;
+            CHECK(view.toPixel(o.x, o.y, (o.bottom + o.height) / 2, u, v));
+            NEAR(u + d.eye().cam.fx * o.sight.right, (lights[0].box.x0 + lights[0].box.x1) / 2, 1.5);
+            NEAR(v + d.eye().cam.fy * o.sight.down, (lights[0].box.y0 + lights[0].box.y1) / 2, 1.5);
+            NEAR(o.sight.height / o.x * d.eye().cam.fy, lights[0].box.height(), 1);
+        }
+    }
+    CHECK(seen > 10);
+    s.lights.clear();
+    d.go(0.4);
+    for (const Thing& o : d.map.current()->things) if (o.kind == ThingKind::TRAFFIC_LIGHT) CHECK(o.sight.height == 0);
+}
+
 /// The network finds a near light a second and third time inside its housing; two lights side by side are two.
 void foundTwice() {
     Street s = road();
@@ -242,6 +367,62 @@ void posts() {
     CHECK(shown == 3);
 }
 
+/// How many posts, lamps and signs are shown.
+int uprights(const Drive& d) {
+    int n = 0;
+    for (const Thing& o : d.map.current()->things) n += o.confidence >= 0.2f && (o.kind == ThingKind::SIGN || o.kind == ThingKind::POLE || o.kind == ThingKind::STREET_LAMP);
+    return n;
+}
+
+/// A post is shown when we have driven some way and it was where it should be all the time, not before:
+/// waiting in front of it proves nothing, however often it is seen.
+void postsNeedAWay() {
+    Street s = road();
+    s.masts = {{24, 3, 0, 3, 0.14f, Surface::POLE}};
+    Drive d(s);
+    d.pitch_noise = 0.003f;
+    d.speed = 0;
+    for (int i = 0; i < 50; ++i) { d.go(0.1); CHECK(uprights(d) == 0); }
+    d.speed = 10;
+    while (d.car.u < 4) { d.go(0.1); CHECK(uprights(d) == 0); }
+    while (d.car.u < 14) d.go(0.1);
+    CHECK(near(d, ThingKind::POLE, 24, 3, 1).size() == 1);
+}
+
+/// Creeping or with few looks there is less to compare: nothing is shown before six metres and four looks.
+void postsNeedSeveralLooks() {
+    for (const bool creeping : {false, true}) {
+        Street s = road();
+        s.masts = {{creeping ? 12.0 : 30.0, 3, 0, 3, 0.14f, Surface::POLE}};
+        Drive d(s);
+        d.speed = creeping ? 2 : 10;
+        d.interval = creeping ? 0.3 : 0.6;
+        const double from = d.car.u + d.speed * d.interval;                 // the first look
+        int looks = 0;
+        while (d.car.u < s.masts[0].u - 5) {
+            d.go(d.interval);
+            ++looks;
+            if (looks < 4 || d.car.u < from + 5.9) CHECK(uprights(d) == 0);
+        }
+        CHECK(near(d, ThingKind::POLE, s.masts[0].u, 3, 1).size() == 1);
+    }
+}
+
+/// Someone who crosses the pavement may look like a post in every single picture, but is never where he should be.
+void walkingPosts() {
+    for (const double pace : {-1.5, 1.5}) {
+        Street s = road();
+        s.masts = {{35, 5 - 3 * pace, 0, 1.8f, 0.3f, Surface::POLE}};
+        Drive d(s);
+        d.speed = 8;
+        while (d.car.u < 30) {
+            s.masts[0].v += pace * d.interval;
+            d.go(0.1);
+            CHECK(uprights(d) == 0);
+        }
+    }
+}
+
 /// Lamps on wires above the lane, as in many towns: no mast stands on the road, neither before nor after we drove
 /// below them, and not when a car in front hides the road there.
 void hangingLamps() {
@@ -271,8 +452,8 @@ void behindTheEnd() {
     s.masts = {{61.5, 0.2, 0, 1.4f, 0.12f, Surface::POLE}, {61.5, 0.2, 1.4f, 2.1f, 0.65f, Surface::SIGN}};
     Drive d(s);
     d.pitch_noise = 0.003f;
-    while (d.car.u < 42) d.go(0.1);
-    CHECK(near(d, ThingKind::SIGN, 61.5, 0.2, 3.5f).size() == 1);
+    while (d.car.u < 48) d.go(0.1);
+    CHECK(near(d, ThingKind::SIGN, 61.5, 0.2, 2.5f).size() == 1);
 }
 
 /// Lights that hang above the lane with a housing larger than usual look near and low. They must not get a mast on the road.
@@ -397,8 +578,8 @@ void toldRange() {
         street::Eye eye;
         eye.tells_range = tells;
         Drive d(s, eye);
-        d.go(1.4);
-        CHECK(near(d, ThingKind::SIGN, 45, -8, 3).size() == (tells ? 1u : 0u));
+        d.go(2.5);
+        CHECK(near(d, ThingKind::SIGN, 45, -8, 2).size() == (tells ? 1u : 0u));
     }
 }
 
@@ -447,11 +628,16 @@ void waiting() {
 int main() {
     lights();
     colours();
+    colourAtNight();
+    whereTheLightIsSeen();
     foundTwice();
     rearLamps();
     weakLights();
     whichIsOurs();
     posts();
+    postsNeedAWay();
+    postsNeedSeveralLooks();
+    walkingPosts();
     hangingLamps();
     behindTheEnd();
     largeHangingLight();

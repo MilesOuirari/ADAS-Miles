@@ -17,6 +17,10 @@
     <string name="drive_stop">Fahrt beenden</string>
     <string name="drive_ended">Fahrt beendet</string>
     <string name="drive_ended_text">Das Auto stand lange still. Es gibt keine Warnungen mehr. Zum Weiterfahren tippen.</string>
+    <string name="drive_broken">Keine Warnungen mehr</string>
+    <string name="drive_broken_text">Die App hatte einen Fehler und ist aus. Tippe, um mit Warnungen weiterzufahren.</string>
+    <string name="drive_back">Die Fahrt geht weiter</string>
+    <string name="drive_back_text">Die App hatte einen Fehler und ist neu gestartet. Die Warnungen sind an.</string>
     <string name="car_channel">Fahrt starten</string>
     <string name="car_channel_about">Bietet an, eine Fahrt zu starten, sobald sich das Handy mit deinem Auto verbindet, und weiterzufahren, wenn eine Fahrt endete, weil das Auto stand.</string>
     <string name="car_connected">Mit deinem Auto verbunden</string>
@@ -148,11 +152,15 @@
     <string name="chips_android">Android</string>
     <string name="chips_chip">Chip</string>
     <string name="chips_gpu">Grafik</string>
-    <string name="chips_heat">Hitze (0 bis 6)</string>
+    <string name="chips_heat">Wärme (Akku, Stufe 0 bis 6, Vorhersage 0 bis 1)</string>
     <string name="chips_saver">Energiesparen</string>
     <string name="chips_worked">%1$s ms, erster %2$s, Start %3$s, Abweichung %4$s</string>
     <string name="chips_chosen">&lt;- in Betrieb</string>
     <string name="chips_refused">nicht benutzt: %1$s</string>
+    <string name="chips_again">nochmal %1$s</string>
+    <string name="chips_memory">Speicher %1$s MB, ganzes Handy %2$s MB</string>
+    <string name="chips_before">Aus früheren Fahrten bekannt</string>
+    <string name="chips_drivers">Bibliotheken und Treiber</string>
     <string name="chips_together">Alle zugleich, wie auf der Fahrt</string>
     <string name="chips_messages">Meldungen der Treiber</string>
 </resources>

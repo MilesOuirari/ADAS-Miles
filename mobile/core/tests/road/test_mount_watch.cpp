@@ -129,6 +129,19 @@ void carsTurn() {
     }
 }
 
+/// Round an obstacle at 100 km/h, braking: the tyres drift and the body leans. Just then nobody may take the position away.
+void carsSwerve() {
+    const auto turn = [](double t) { return t > 40 && t < 44 ? 0.24 * std::sin(kPi * (t - 40)) * (t < 42 ? 1 : 0.6) : 0; };
+    for (const double drift : {1.0, 3.0})
+        quiet("swerve, drifts " + std::to_string(static_cast<int>(drift)) + " degrees", at(28), 60, [turn](Drive& d) {
+            d.turn = turn;
+            d.accel = [](double t) { return t > 40 && t < 42 ? -4.0 : 0.0; };
+        }, [turn, drift](Setup& s, double t) {
+            s.yaw += rad(drift) * turn(t - 0.1) / 0.24;
+            s.roll -= rad(4) * turn(t - 0.1) / 0.24;
+        }, 8);                                          // once per swerve the camera may be asked
+}
+
 void carsStand() {
     const Make slam = [](Drive& d) {
         d.blow = [](double t) { return 15 * pulse(t, 40, 0.04) - 8 * pulse(t, 40.05, 0.075) + 15 * pulse(t, 55, 0.04) - 8 * pulse(t, 55.05, 0.075); };
@@ -283,6 +296,7 @@ void oldOnesAreForgotten() {
 int main() {
     carsShake();
     carsTurn();
+    carsSwerve();
     carsStand();
     weakSensors();
     pullingOut();

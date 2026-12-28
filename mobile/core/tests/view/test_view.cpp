@@ -223,6 +223,32 @@ void onlyWhatIsMeasured(Studio& s) {
     SAME(a, s.shoot(&wrong));
 }
 
+/// The driver must never see a front or a rear that nobody has measured: both ends give the same picture.
+void withoutFrontAndRear(Studio& s) {
+    s.renew();
+    const LiveState empty = SceneMaker(0).at(10);
+    const Shot none = s.shoot(&empty);
+    const auto lamps = [](const Shot& p) {
+        int n = 0;
+        for (int y = 0; y < 220; ++y) for (int x = 0; x < p.width; ++x) { const uint8_t* c = p.at(x, y); n += c[0] > 90 && c[0] > 2 * c[1] && c[0] > 2 * c[2]; }
+        return n;
+    };
+    for (const ObjClass cls : {ObjClass::CAR, ObjClass::TRUCK, ObjClass::BUS, ObjClass::MOTORCYCLE, ObjClass::BICYCLE}) {
+        LiveState away = SceneMaker(0).add(cls, 12, -3).at(10);
+        away.tracks[0].heading = 0.3f;
+        LiveState coming = away;
+        coming.tracks[0].heading = 0.3f - kPi;
+        const Shot rear = s.shoot(&away), front = s.shoot(&coming);
+        CHECK(change(rear, front).count > 60);                 // known: two pictures
+        if (cls == ObjClass::CAR) CHECK(lamps(rear) > 5);
+        for (LiveState* o : {&away, &coming}) o->tracks[0].heading_sigma = 1.5708f;
+        const Shot a = s.shoot(&away), b = s.shoot(&coming);
+        CHECK(change(a, b).count == 0);
+        CHECK(change(none, a).count > 60);                     // but it is there
+        CHECK(lamps(a) == 0);
+    }
+}
+
 void groundMoves(Studio& s) {
     const auto two = [&](float speed) {
         const LiveState state = SceneMaker(speed).at(10);
@@ -763,6 +789,7 @@ int main() {
     placeOfTheCar(s);
     alertColours(s);
     onlyWhatIsMeasured(s);
+    withoutFrontAndRear(s);
     groundMoves(s);
     everyStreetWithoutErrors(s);
     emptySurroundingsShowNothing(s);

@@ -43,12 +43,17 @@ at home, the rest with **somebody else watching the phone** while you drive.
 | Then drive a few metres. Once with the app on the screen, once with the screen off for a while | Within about five seconds the notification says again that warnings are on, and the camera view shows the road |
 | The same, but take the phone out and walk around with it before you drive on. Once put it back into the holder, once keep it in the pocket | Back in the holder everything goes on. In the pocket a tone and "Drive ended" come at about 25 km/h |
 | Leave it waiting for 40 more minutes, note the battery before and after | A tone and "Drive ended", 45 minutes after the car stopped. A tap on it starts the next drive |
+| Settings → choose the car's Bluetooth, start a drive, switch the car off. Leave the phone in its holder for two minutes | The drive goes on, the camera view still shows the street |
+| Then take the phone and walk away from the car | About half a minute later the drive has ended, without a tone |
+| Drive, then on a computer `adb shell am crash com.adasmiles.app` | Warnings are on again within some seconds, and the notification says so. Crash it again within two minutes: "Warnings are off", one tap goes on. Both parts are in the list of trips |
 
 ## 3. First drive, 20 minutes, dry and by day
 
 | Look at | Expect |
 |---|---|
-| The first kilometres | "Camera is still learning", then distances. Should take 1 to 3 minutes of straight driving |
+| The very first drive | "Camera is still learning", then distances. Should take 15 seconds to a minute of driving at more than 30 km/h |
+| End the drive at a stop, start the next one without touching the phone | Distances within about five seconds of driving at more than 30 km/h. Note it when it takes longer: night, rain, a road without lines? |
+| The same, but turn the phone in its holder a little before, once by about a finger's width, once much more | "Camera is still learning" again, for up to a minute. **No warning without a reason** in that time |
 | Speed | Within 2 km/h of a navigation app. Speedometers show more on purpose |
 | Distance to a standing car | Stop behind one, estimate or measure, compare. Below 15 m it should be right within 2 m |
 | Speed limits | Note every sign: read, missed or wrong |

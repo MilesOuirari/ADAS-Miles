@@ -7,7 +7,7 @@
  *
  * A network never depends on a fast chip: each phone starts on the CPU, tries the others once in the
  * background (NetTrial) and remembers the fastest one that gives the right answer. A chip that fails
- * during the drive is left within a second.
+ * during the drive is left within a second; one that crashed or did not come back twice is not used any more.
  */
 
 #include <cstdint>
@@ -27,6 +27,14 @@ struct NetHost {
     std::string build;             ///< App version and Android build. Another text: everything is tried again
 };
 void setNetHost(const NetHost& host);
+
+/// Tell it about once per second during a drive: true = the phone has room for more work. A chip that was left because it
+/// had become slow gets another chance when this was true for some minutes, at most a few times. Never told: it stays away.
+void setPhoneCool(bool cool);
+
+/// Networks that open from now on stay on the CPU, and the results name the fastest way there. For the rest of a drive
+/// in which the app crashed: a second crash within two minutes would be the end of it.
+void setNetsCareful(bool careful);
 
 /// One input or output: numbers of one place in the picture stand together (row, column, channel).
 struct NetMap {
@@ -103,6 +111,9 @@ public:
         float first_ms = 0;        ///< First pass
         float ms = 0;              ///< Median of the last passes, after some seconds of work
         float error = 0;           ///< Difference to the CPU, 1 = largest one accepted
+        float again_ms = 0;        ///< Loading once more, now that the chip has its compiled network. 0 = not done
+        float own_mb = 0;          ///< Memory of this process that the network took
+        float phone_mb = 0;        ///< The same for the whole phone, with that of the drivers. Other apps disturb it
     };
     /// True if a network was not yet tried on this phone.
     static bool needed(const std::string& path);
@@ -112,6 +123,7 @@ public:
     static void forget(const std::string& path);
     /// Tries what is unknown. `seconds` of work per way; `all`: also ways that the choice does not need.
     /// `stop` is asked between two passes. If the process dies, call it again: it goes on after the way that failed.
+    /// To end it at once, also while a driver prepares a network: die().
     static std::vector<Result> run(const std::string& path, int threads, float seconds, bool all,
                                    const std::function<bool()>& stop = {});
     /// All networks at the same time, each on its chosen chip and in a thread of its own, as during a drive. Networks that
@@ -119,6 +131,10 @@ public:
     /// Gives the times under this load and how many passes per second were reached.
     static std::vector<NetStatus> together(const std::vector<NetLoad>& loads, int threads, float seconds,
                                            const std::function<bool()>& stop = {});
+    /// Ends this process at once and notes that this was no crash. A trial in it goes on with the same chip next time.
+    [[noreturn]] static void die();
+    /// What the drivers say about themselves and which of their libraries can be loaded: lines for the report. Loads drivers.
+    static std::vector<std::string> drivers();
 };
 
 const char* chipName(Chip chip);

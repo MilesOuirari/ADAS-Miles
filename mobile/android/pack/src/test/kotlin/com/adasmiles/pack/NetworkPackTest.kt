@@ -50,6 +50,21 @@ class NetworkPackTest {
         for (n in listOf("net.tflite", "net_large.tflite")) assertTrue(n, change(files.getValue(n), back.getValue(n)) in 1e-6f..1 / 1500f)
     }
 
+    @Test fun `length and checksum are those of the files that come out`() {
+        val pack = Packer.pack(files)
+        val out = mutableMapOf<String, ByteArrayOutputStream>()
+        val sums = NetworkPack.unpack(pack) { name -> ByteArrayOutputStream().also { out[name] = it } }
+        assertEquals(files.values.sumOf { it.size.toLong() }, NetworkPack.room(pack))
+        assertEquals(out.mapValues { Sum.of(it.value.toByteArray()) }, sums)
+        assertTrue("the floats have changed a little, the 8 bits have not", sums["net.int8.tflite"] == Sum.of(files.getValue("net.int8.tflite")) &&
+            sums["net.tflite"] != Sum.of(files.getValue("net.tflite")))
+        val file = File(Files.createTempDirectory("sum").toFile(), "x").apply { writeBytes(files.getValue("net.tflite")) }
+        assertEquals(Sum.of(files.getValue("net.tflite")), Sum.of(file))
+        file.appendBytes(byteArrayOf(1))
+        assertTrue(Sum.of(files.getValue("net.tflite")) != Sum.of(file))
+        assertThrows(IOException::class.java) { NetworkPack.room(byteArrayOf(1, 2, 3)) }
+    }
+
     @Test fun `weights are found where they are`() {
         val shapes = listOf(listOf(128, 1, 1, 16), listOf(1, 7, 7, 128), listOf(64, 1, 1, 128))
         for ((name, file) in files) {

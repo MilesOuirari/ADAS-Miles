@@ -49,7 +49,7 @@ public:
 private:
     static constexpr double kPeriod = 0.02;              ///< Of the stored angles [s]
     static constexpr int    kSize = 192;
-    struct Entry { double angle[3] = {}, gyro[3] = {}, speed = 0, turning = 0, accel = 0, bend = 0, blows = 0; bool standing = false; };
+    struct Entry { double angle[3] = {}, gyro[3] = {}, speed = 0, turning = 0, accel = 0, pushed = 0, bend = 0, blows = 0; bool standing = false; };
 
     const Entry& back(int i) const { return ring_[static_cast<size_t>((head_ + 2 * kSize - 1 - i) % kSize)]; }
     Entry&       back(int i) { return ring_[static_cast<size_t>((head_ + 2 * kSize - 1 - i) % kSize)]; }

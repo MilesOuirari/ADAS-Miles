@@ -648,6 +648,52 @@ void lowShapes() {
     CHECK(id != 0 && r.tracker.leadId() == id);
 }
 
+/// White paint on a wet road at night: the detector sees a car there, but never a clear one, and its upper edge
+/// is the far end of the paint. A dark car has no better score, a flat one is no taller: both are cars.
+void paintedRoad() {
+    const auto thing = [](float ahead, float height, float score) {
+        Body b = body(ahead, 0, -12);
+        b.height = height;
+        b.score = score;
+        return b;
+    };
+    Run r(12);
+    r.camera.noise = 1;
+    Body paint = thing(19, 0.01f, 0.45f);
+    paint.length = 75;
+    paint.width = 2.2f;
+    r.bodies = {paint};
+    while (r.bodies[0].ahead > 1) {
+        r.step();
+        CHECK(r.tracker.tracks(r.t).empty() && r.tracker.leadId() == 0);
+    }
+    // The second one is like a real car behind which we stopped: at first its boxes were low and its score 0.53.
+    for (const Body& real : {thing(19, 1.43f, 0.45f), thing(19, 1.17f, 0.53f)}) {
+        Run q(12);
+        q.camera.noise = 1;
+        q.bodies = {real};
+        q.run(0.3f);                                            // no later than any other
+        CHECK(q.tracker.tracks(q.t).size() == 1 && q.tracker.leadId() != 0);
+        q.bodies[0].score = 0.3f;                               // and it stays one
+        for (int i = 0; i < 10; ++i) { q.step(); CHECK(q.tracker.leadId() != 0); }
+    }
+    // Without a known camera position nobody knows how tall anything is.
+    Run u(12);
+    u.camera.pose.valid = false;
+    u.bodies = {paint};
+    u.run(1);
+    CHECK(u.tracker.tracks(u.t).size() == 1);
+    // The analysed part of the picture ends in the middle of a dark car: what is left looks flat.
+    Run h(12);
+    h.bodies = {thing(12, 1.43f, 0.45f)};
+    for (int i = 0; i < 6; ++i) h.step([](size_t, Detection& d) {
+        d.box.y0 += 0.5f * d.box.height();
+        d.truncated = true;
+        return false;
+    });
+    CHECK(h.tracker.tracks(h.t).size() == 1);
+}
+
 /// Broken input must not poison the state.
 void nonsense() {
     Run r(25);
@@ -743,6 +789,7 @@ int main() {
     honestSpeed();
     restlessBoxes();
     lowShapes();
+    paintedRoad();
     extrapolation();
     nonsense();
     unknownSpeed();

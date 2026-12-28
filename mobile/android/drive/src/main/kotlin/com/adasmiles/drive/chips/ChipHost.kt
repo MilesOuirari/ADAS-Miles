@@ -2,9 +2,13 @@ package com.adasmiles.drive.chips
 
 import android.content.Context
 import android.os.Build
+import com.adasmiles.drive.heat.Heat
 import com.adasmiles.engine.Networks
 import java.io.File
 import java.io.IOException
+
+/** Room for a chip that was left because the phone was hot: no brake of Android is near, and the battery is not warm either. */
+internal fun roomForChips(h: Heat) = (h.status ?: 0) == 0 && (h.headroom?.takeIf { it.isFinite() } ?: 0f) < 0.8f && (h.batteryC ?: 0f) < 40f
 
 /** Tells the networks where things are on this phone. Every process does it once before it opens a network. */
 internal object ChipHost {

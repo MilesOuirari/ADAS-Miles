@@ -47,6 +47,7 @@ struct SeenLight {
     LightColour colour = LightColour::UNKNOWN;
     float       colour_score = 0;
     int8_t      arrow  = 0;                   ///< -1 left, 0 none or straight on, +1 right
+    bool        dark   = false;               ///< Seen at night, when many things shine: its colour needs more evidence
 };
 
 /// Everything the scene network says about one picture.
@@ -95,6 +96,10 @@ struct Thing {
     LightColour colour = LightColour::UNKNOWN;
     int8_t      arrow  = 0;
     bool        ours   = false;               ///< Traffic light that is meant for our lane, as far as can be seen
+    /// Traffic light: where the picture shows its housing. That is seen better than the place on the road is known.
+    /// right, down: beyond the middle of the place above, relative to x; height: which it seems to have at that distance [m],
+    /// 0 = the last pictures do not show it.
+    struct Sight { float right = 0, down = 0, height = 0; } sight;
 };
 
 /// A road that leaves ours or crosses it.

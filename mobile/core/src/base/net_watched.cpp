@@ -15,11 +15,43 @@ namespace {
 constexpr float kShare = 0.05f, kFloor = 0.003f;          ///< Float files: share of the size of the numbers, and a little more
 constexpr float kByteShare = 0.3f, kByteSteps = 3.0f;     ///< 8-bit files: share of the size, and steps of the output
 
-constexpr auto kOthers = Watched::Wait(60000);            ///< An earlier drive or the trial may still be preparing the network
-
 float since(std::chrono::steady_clock::time_point t) {
     return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t).count();
 }
+
+constexpr float kOnlySlow = 5000;              ///< A driver that needs still longer to come back was not only slow [ms]
+
+/// A driver gets one network at a time to prepare. If it hangs, nobody waits for it: not the other chip, and not the
+/// other networks either.
+class Turn {
+public:
+    explicit Turn(Chip chip) : place_(static_cast<size_t>(chip)) {
+        std::unique_lock<std::mutex> hold(line().lock);
+        line().free.wait(hold, [&] { return !line().taken[place_] || line().lost[place_]; });
+        mine_ = !line().taken[place_];
+        if (mine_) line().taken[place_] = true;
+    }
+    ~Turn() {
+        if (!mine_) return;
+        const std::lock_guard<std::mutex> hold(line().lock);
+        line().taken[place_] = line().lost[place_] = false;
+        line().free.notify_all();
+    }
+    /// The one whose turn it is does not come back.
+    static void lose(Chip chip) {
+        const std::lock_guard<std::mutex> hold(line().lock);
+        line().lost[static_cast<size_t>(chip)] = true;
+        line().free.notify_all();
+    }
+    Turn(const Turn&) = delete;
+    Turn& operator=(const Turn&) = delete;
+    explicit operator bool() const { return mine_; }
+private:
+    struct Line { std::mutex lock; std::condition_variable free; bool taken[3] = {}, lost[3] = {}; };
+    static Line& line() { static Line& l = *new Line; return l; }          // threads that hang may outlive everything else
+    size_t place_;
+    bool mine_ = false;
+};
 
 } // namespace
 
@@ -31,20 +63,39 @@ struct Watched::Shared {
     State state = State::OPENING;
     Work  work = Work::NONE;
     bool  good = false, gone = false;
-    float open_ms = 0, first_ms = 0;
-    std::string problem;
+    bool  given_up = false;
+    float open_ms = 0, first_ms = 0, probe_ms = 0;
+    using Moment = std::chrono::steady_clock::time_point;
+    Moment begin {}, gave_up {};                           // begin: of the driver's work, 0 = not yet its turn
+    std::string problem, hang_file;
     std::unique_ptr<Runner> runner;
     std::vector<std::vector<float>> in, out;
 
-    void live(const std::string& path, Way way, int threads, const NetHost& host) {
+    /// Both with `lock` held.
+    void giveUp() {
+        if (given_up) return;
+        given_up = true;
+        gave_up = std::chrono::steady_clock::now();
+        NetHang::note(hang_file);
+    }
+    void isBack() { if (given_up) NetHang::isBack(hang_file, since(gave_up) < kOnlySlow); }
+
+    void live(const std::string& path, Way way, int threads, const NetHost& host, Wish wish) {
         std::unique_lock<std::mutex> hold(lock, std::defer_lock);
         std::string why;
         std::unique_ptr<Runner> r;
         const NetState memory(path, host);
         std::unique_ptr<NetWitness> witness;
-        {
-            const NetGuard guard(memory.guardFile(way), kOthers);
-            const auto begin = std::chrono::steady_clock::now();
+        if (const Turn turn(way.chip); !turn) why = kStuck;
+        else {
+            const NetGuard guard(memory.guardFile(way), netTimes().others);
+            // What the driver of a dead process had stored so far may be half a file, and reading that could be the next crash.
+            if (guard.standing() && (guard.interrupted() || wish.fresh)) removeFolder(cacheFolder(host, way, path));
+            hold.lock();
+            begin = std::chrono::steady_clock::now();
+            hold.unlock();
+            // Between these two lines of the log stands what the driver itself says about this network.
+            logInfo("net: %s begins with %s", wayName(way).c_str(), path.c_str());
             r = guard.standing() ? openRunner(path, way, threads, host, why) : nullptr;
             if (!guard.standing()) why = guard.busy() ? kBusy : "the state folder cannot be written";
             open_ms = since(begin);
@@ -57,14 +108,23 @@ struct Watched::Shared {
                 if (!fits) why = "other inputs than expected";
                 else if (!r->run(in, out)) why = "the first pass failed";
                 first_ms = since(first);
+                std::vector<float> times;
+                for (int i = 0; i < wish.probes && why.empty(); ++i) {
+                    const auto t = std::chrono::steady_clock::now();
+                    if (!r->run(in, out)) why = "failed at pass " + std::to_string(i + 2);
+                    times.push_back(since(t));
+                }
+                probe_ms = median(std::move(times));
                 if (!why.empty()) r.reset();
             }
+            logInfo("net: %s ends with %s%s%s", wayName(way).c_str(), path.c_str(), why.empty() ? "" : ": ", why.c_str());
             if (r) witness = std::make_unique<NetWitness>(memory.crashFile(way));
         }
         hold.lock();
         runner = std::move(r);
         problem = why;
         state = runner ? State::READY : State::FAILED;
+        isBack();
         changed.notify_all();
         while (runner) {
             changed.wait(hold, [&] { return work != Work::NONE; });
@@ -73,6 +133,7 @@ struct Watched::Shared {
             const bool ok = runner->run(in, out);
             hold.lock();
             good = ok;
+            isBack();
             if (work == Work::RUN) work = Work::NONE;
             changed.notify_all();
         }
@@ -85,18 +146,24 @@ struct Watched::Shared {
     }
 };
 
-Watched::Watched(const std::string& path, Way way, int threads, const NetHost& host, std::vector<std::vector<float>> sample)
+Watched::Watched(const std::string& path, Way way, int threads, const NetHost& host, std::vector<std::vector<float>> sample, Wish wish)
     : shared_(std::make_shared<Shared>()), way_(way) {
     shared_->in = std::move(sample);
-    std::thread([s = shared_, path, way, threads, host] { s->live(path, way, threads, host); }).detach();
+    shared_->hang_file = NetState(path, host).hangFile(way);
+    std::thread([s = shared_, path, way, threads, host, wish] { s->live(path, way, threads, host, wish); }).detach();
 }
 
-Watched::~Watched() {
+Watched::~Watched() { quit(true); }
+
+void Watched::leave(std::unique_ptr<Watched> chip) { if (chip) chip->quit(false); }
+
+void Watched::quit(bool wait) {
     std::unique_lock<std::mutex> hold(shared_->lock);
+    if (shared_->work == Shared::Work::QUIT) return;
     const bool idle = shared_->state != State::OPENING && shared_->work == Shared::Work::NONE;
     shared_->work = Shared::Work::QUIT;
     shared_->changed.notify_all();
-    if (idle) shared_->changed.wait_for(hold, Wait(500), [&] { return shared_->gone; });
+    if (wait && idle) shared_->changed.wait_for(hold, Wait(500), [&] { return shared_->gone; });
 }
 
 Watched::State Watched::state() const {
@@ -108,6 +175,24 @@ bool Watched::waitOpen(Wait limit) const {
     std::unique_lock<std::mutex> hold(shared_->lock);
     shared_->changed.wait_for(hold, limit, [&] { return shared_->state != State::OPENING; });
     return shared_->state == State::READY;
+}
+
+bool Watched::overdue() const {
+    const std::lock_guard<std::mutex> hold(shared_->lock);
+    return shared_->state == State::OPENING && shared_->begin != Shared::Moment {} &&
+           since(shared_->begin) > static_cast<float>(netTimes().prepare.count());
+}
+
+void Watched::giveUp() {
+    const std::lock_guard<std::mutex> hold(shared_->lock);
+    if (shared_->state != State::OPENING) return;
+    shared_->giveUp();
+    Turn::lose(way_.chip);
+}
+
+bool Watched::late() const {
+    const std::lock_guard<std::mutex> hold(shared_->lock);
+    return shared_->given_up;
 }
 
 std::string Watched::problem() const {
@@ -125,6 +210,11 @@ float Watched::firstMs() const {
     return shared_->first_ms;
 }
 
+float Watched::probeMs() const {
+    const std::lock_guard<std::mutex> hold(shared_->lock);
+    return shared_->probe_ms;
+}
+
 const Runner& Watched::maps() const { return *shared_->runner; }
 
 bool Watched::run(const std::vector<std::vector<float>>& in, std::vector<std::vector<float>>& out, Wait limit) {
@@ -136,10 +226,18 @@ bool Watched::run(const std::vector<std::vector<float>>& in, std::vector<std::ve
     shared_->changed.notify_all();
     if (!shared_->changed.wait_for(hold, limit, [&] { return shared_->work == Shared::Work::NONE; })) {
         logError("net: %s does not answer", wayName(way_).c_str());
+        shared_->giveUp();
         return false;                                    // work stays RUN: nobody touches the buffers any more
     }
     if (shared_->good) std::swap(out, shared_->out);
     return shared_->good;
+}
+
+float median(std::vector<float> v) {
+    if (v.empty()) return 0;
+    const auto middle = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
+    std::nth_element(v.begin(), middle, v.end());
+    return *middle;
 }
 
 float answerError(const Runner& maps, const std::vector<std::vector<float>>& answer, const std::vector<std::vector<float>>& cpu) {

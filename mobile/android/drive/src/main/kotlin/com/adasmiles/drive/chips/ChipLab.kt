@@ -21,16 +21,27 @@ internal interface ChipBench {
     fun networks(): List<String>
     fun needsTrial(path: String): Boolean
     fun forget(path: String)
-    /** Tries networks in another process and names each one that is finished. False if that process died. */
+    /**
+     * Tries networks in another process and names each one that is finished. False if that process died.
+     * When it is cancelled the other process ends at once, whatever a driver is doing there.
+     */
     suspend fun work(paths: List<String>, seconds: Float, all: Boolean, onDone: () -> Unit): Boolean
     /** All of them at the same time, in another process: a line about each. Empty if that process died. */
     suspend fun together(paths: List<String>, seconds: Float): List<String>
+
+    /** A measurement begins, and [forget] follows: keeps for the report what was known about the chips. */
+    fun begin(paths: List<String>)
+    /** For the report: what the drivers say about themselves. */
+    suspend fun askDrivers()
+    /** For the report, whenever a network is finished or its process died: how warm it is and what the log says. */
+    fun note(network: String)
     fun report(paths: List<String>, together: List<String>): String
 }
 
 /**
  * Finds the best chip for every network: in the background after the installation, an update or a new Android, and
- * on request with more patience. Never while driving; what is missing then follows afterwards.
+ * on request with more patience. Never while driving: a drive that begins has the phone for itself at once, and what
+ * is missing then follows afterwards.
  */
 internal class ChipLab(
     private val bench: ChipBench, private val scope: CoroutineScope, private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -67,11 +78,18 @@ internal class ChipLab(
         job = scope.launch(io) {
             before?.join()
             val all = bench.networks()
-            all.forEach(bench::forget)
             fun name(i: Int) = all.getOrNull(i)?.let { File(it).name.removeSuffix(".tflite") }.orEmpty()
             testFlow.value = ChipTest.Running(0f, name(0))
-            tryAll(all, LONG_S, true) { done -> testFlow.value = ChipTest.Running(done / (all.size + 1f), name(done)) }
-            testFlow.value = ChipTest.Done(bench.report(all, together(all)))
+            bench.begin(all)
+            all.forEach(bench::forget)
+            bench.askDrivers()
+            tryAll(all, LONG_S, true, died = { bench.note(name(it)) }) { done ->
+                bench.note(name(done - 1))
+                testFlow.value = ChipTest.Running(done / (all.size + 1f), name(done))
+            }
+            val together = together(all)
+            bench.note(TOGETHER)
+            testFlow.value = ChipTest.Done(bench.report(all, together))
         }
     }
 
@@ -87,10 +105,11 @@ internal class ChipLab(
     }
 
     /** False if the process died so often that it makes no sense to go on. */
-    private suspend fun tryAll(paths: List<String>, seconds: Float, all: Boolean, onDone: (Int) -> Unit): Boolean {
+    private suspend fun tryAll(paths: List<String>, seconds: Float, all: Boolean, died: (Int) -> Unit = {}, onDone: (Int) -> Unit): Boolean {
         var done = 0
         repeat(MOST_DEATHS * paths.size) {
             if (bench.work(paths.drop(done), seconds, all) { onDone(++done) }) return true
+            died(done)
             // Every death is remembered with the way that caused it, so the next process goes on behind it.
             delay(AFTER_DEATH_MS)
         }
@@ -106,12 +125,14 @@ internal class ChipLab(
         return emptyList()
     }
 
-    private companion object {
-        const val AFTER_START_MS = 2000L
-        const val AFTER_DEATH_MS = 500L
-        const val SHORT_S = 3f
-        const val LONG_S = 20f
+    internal companion object {
+        /** In place of the name of a network. */
+        const val TOGETHER = "*"
+        private const val AFTER_START_MS = 2000L
+        private const val AFTER_DEATH_MS = 500L
+        private const val SHORT_S = 3f
+        private const val LONG_S = 20f
         /** Per network: three ways on GPU and NPU, each may be closed from outside twice before it counts. */
-        const val MOST_DEATHS = 9
+        private const val MOST_DEATHS = 9
     }
 }

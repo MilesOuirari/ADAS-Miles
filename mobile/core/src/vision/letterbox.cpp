@@ -24,9 +24,18 @@ float brightness(const Image& image, const Part& part) {
     return static_cast<float>(sum) / static_cast<float>(count);
 }
 
+constexpr float kNight = 45.0f, kDay = 70.0f;                    ///< Brightness: none of our recordings by day was ever below the first one
+
 float nightGamma(float brightness) {
-    constexpr float kNight = 45.0f, kDay = 70.0f, kStrongest = 0.6f;
+    constexpr float kStrongest = 0.6f;
     return kStrongest + (1 - kStrongest) * std::clamp((brightness - kNight) / (kDay - kNight), 0.0f, 1.0f);
+}
+
+bool Night::at(Time t, float brightness) {
+    constexpr double kStays = 30;          // [s]; between two really dark pictures of a night drive more than 20 passed
+    if (brightness < kNight) seen_ = t;
+    else if (t < seen_) seen_ = -1e18;     // the clock was set back: another recording
+    return brightness < kDay || t < seen_ + kStays;
 }
 
 void Letterbox::Filter::build(int in, int out, float step) {

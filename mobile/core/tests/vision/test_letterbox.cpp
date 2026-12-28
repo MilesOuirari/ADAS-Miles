@@ -79,6 +79,13 @@ int main() {
     CHECK(nightGamma(20) > 0.5f && nightGamma(20) < 0.7f);
     CHECK(nightGamma(55) > nightGamma(50) && nightGamma(50) > nightGamma(20));
 
+    // The headlights of an oncoming car do not make it day, a dull day does not become night, and the night ends.
+    Night dusk, dull;
+    CHECK(!dusk.at(1, 90) && dusk.at(2, 30));
+    for (double t = 2.1; t < 27; t += 0.1) CHECK(dusk.at(t, 90));
+    CHECK(!dusk.at(40, 90) && dusk.at(41, 30) && !dusk.at(3, 90));
+    CHECK(dull.at(1, 60) && !dull.at(1.1, 90));
+
     // Parts outside the picture and missing pixels are refused.
     CHECK(box.fill(i, {150, 0, 80, 64}, w, h, 1, t.data()) == 0);
     CHECK(box.fill(i, {-1, 0, 80, 64}, w, h, 1, t.data()) == 0);

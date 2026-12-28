@@ -23,7 +23,9 @@ is not used.
 
 1. **Trial.** After the installation, an update of the app or a new Android version, the app tries every chip with every
    network: about three seconds of work each, while the app is on the screen and no drive runs. It happens in a process
-   of its own (`:chips`), so a broken driver cannot take the app with it.
+   of its own (`:chips`), so a broken driver cannot take the app with it. A drive needs the phone for itself: when one begins, this
+   process is ended at once, even if a driver is just compiling a network (up to two minutes). A mark says that this was wanted, so it does
+   not count as a crash. After the drive the trial goes on with the same chip and network.
 2. **Right?** Two drawn streets with a car, one by day and one at dusk, go through the chip and through the CPU. The
    answers must agree (see below), at the start and again when the chip is warm.
 3. **Fast?** The median time of the second half counts. Being faster than 8 ms brings nothing. With 8 bits a network
@@ -35,13 +37,25 @@ is not used.
 | Something goes wrong | What happens |
 |---|---|
 | A driver ends the process | A guard file is written before the first try and removed after it. The next process finds it and never tries this chip again until app or Android change. An end from outside (app closed, too little memory) only counts the third time |
-| A driver ends the process later, in a trial or in the middle of a drive | The crash leaves a file. On the thread of the chip it forbids the chip at once, on another thread if it happens in two drives in a row. This drive is over: the app does not start again by itself |
-| A driver hangs while it prepares a network | The other chip does not wait for it, and neither does the CPU |
+| A driver ends the process later, in a trial or in the middle of a drive | The crash leaves a file. On the thread of the chip it forbids the chip at once, on another thread if it happens in two drives in a row. The drive comes back by itself, see below |
+| A driver hangs while it prepares a network | The other chip does not wait for it, and neither does the CPU. After one minute (two in the trial) the network gives up and goes to the next best chip |
+| A driver hangs in the middle of a drive | It leaves a mark. With two marks the chip is not used for this network any more until app or Android change. If the answer comes within 5 seconds after all, the chip was only slow and the mark is taken back |
 | A chip refuses the network | The reason is kept and shown in the report; the next best chip is used |
 | A chip fails during the drive, gives no answer within 0.5 s or numbers that are none | The same picture is computed again on the CPU. The chip is not used until the next drive |
 | The network for road users needs a fast chip (`users_large`), but the chip is not ready yet or has failed | `users` with 8 bits works on the CPU meanwhile. The large one would need about twenty times as long there |
 | No chip gives an answer any more, not even the CPU | The app says that it sees nothing. An empty road looks different |
-| Heat: a chip needs 1.3 times as long as the next best one | The network moves there, without a gap |
+| Heat: a chip needs 1.3 times as long as the next best one | The network moves there, without a gap. If that is the CPU, its network is opened in the background first |
+| The phone is cool again: Android reports no heat for three minutes, its forecast is below 0.8 and the battery below 40 °C | The network is prepared on its chip in the background, makes ten passes there and moves back if they are quick. At most three times per network and drive |
+| Storage is full | The small networks (`yolox_nano`, signs) are unpacked first and need the least room. The app says that lights and directions are missing for lack of room, and tries again at the next start |
+| A network was not written completely, for example because the battery was empty | Its length is compared at every start, its checksum once after unpacking. It is unpacked again |
+
+**After a crash in a drive** Android starts `DriveService` again about one second later (`START_STICKY`). Because the drive began on the screen, it may open
+camera and location again: in the sources of Android 14, 15 and 16 this right belongs to the service and outlives the process. The documentation
+does not promise it, and makers may have changed it. So there is a second way: a small process beside the drive (`:watch`) notices the
+end of the first one. If no drive runs again after 6 seconds, it shows "Warnings are off", and one tap goes on. This also covers a second
+crash within two minutes, after which Android starts nothing. A drive that has come back uses the CPU only, and after the third return
+within a short time the app stays off. The trip before the crash is kept up to its last written block (at most the last two seconds are
+missing); what follows is a second trip.
 
 GPU work runs with low priority and the NPU with "sustained" instead of "burst" speed, so that the 3D view stays smooth and
 the phone cooler.
@@ -99,6 +113,30 @@ urgent warnings.
 What 8 bits cost: scores change by 0.02 (rms), those of very large objects by 0.1 to 0.2 (measured on the few cells that say "sure" in
 the coarsest map). The network with floats does not have this weakness; an NPU or GPU that is fast enough runs that one.
 
+## Slow phones
+
+A phone without a usable GPU or NPU runs `users` with 8 bits on the CPU. `yolox_nano` (floats, smaller pictures) would be quicker, but not by much: 14.2 instead
+of 18.2 ms on one desktop core. It knows neither traffic lights nor directions. Which one is better on a slow phone? Twelve development drives of comma2k19
+(12 minutes) on one core, with a made-up phone on which each look takes as long as in the table. Pictures that come while the phone is busy are lost.
+
+| Vehicle ahead, seen in % of the moments of the radar | users, 60 ms | nano, 38 to 47 ms | users, 80 ms | nano, 51 ms |
+|---|---|---|---|---|
+| 0 to 15 m | 96.8 | 96.4 | 98.0 | 84.5 |
+| 15 to 30 m | 90.8 | 85.2 | 96.0 | 84.8 |
+| 30 to 50 m | 86.1 | 71.2 | 82.0 | 71.2 |
+| 50 to 80 m | 72.7 | 61.5 | 71.3 | 60.7 |
+| Looks per second | 7.7 | 8.7 | 6.7 | 7.9 |
+| Position of the camera found within the first minute | 11 of 12 | 12 of 12 | 10 of 12 | 11 of 12 |
+
+So `users` stays up to 60 ms in the trial. That leaves room for the network of the scene, which did not run here. If a result takes longer than
+200 ms from exposure on in a drive, the next drive takes `yolox_nano`. At 100 ms per look (six of these drives) `users` still saw more between 30 and
+50 m (59 instead of 45 %) but less beyond (55 instead of 65 %), and the position of the camera came after 34 instead of 24 seconds. At 200 ms it
+never came, and without it there are no distances and no warnings. No drive here has a contact closer than 2.4 s, so this says nothing about
+urgent warnings.
+
+Both networks in turn (`yolox_nano` for vehicles, `users` in every third picture) would save only 15 % of the time of `users` alone and need
+both in memory: not built.
+
 ## Size
 
 The release APK with everything has 108 MB:
@@ -152,8 +190,9 @@ The message must say that all operators are in one partition. YOLOX-s: 413 of 41
 
 | Part | Licence | May be in the app? |
 |---|---|---|
+| Google Play Billing with Google Play services (Base, Basement, Location, Places Placereport, Tasks) | Android Software Development Kit License | Yes. It brings Google Data Transport, Firebase Encoders, Dagger, `javax.inject` and Jakarta Inject along (Apache 2.0). All are named in the app (`licences.txt`) |
 | LiteRT with GPU and MediaTek parts and the connection to Qualcomm | Apache 2.0 | Yes |
-| Qualcomm AI Runtime 2.53.0 (`libQnn*.so`) | Qualcomm AI Stack License | Yes, "solely in object code format and as incorporated in Your software application". **Read it before selling the app:** it can be revoked, you are liable towards Qualcomm for claims about your app, export rules apply, and Qualcomm advises against use where a system makes important decisions about people. Without it: `-Pmiles.qualcomm=false`, then these phones use the GPU |
+| Qualcomm AI Runtime 2.53.0 (`libQnn*.so`) | Qualcomm AI Stack License | Yes, "solely in object code format and as incorporated in Your software application". **Read it before selling the app:** it can be revoked, you are liable towards Qualcomm for claims about your app, export rules apply, and Qualcomm advises against use where a system makes important decisions about people. Without it: `-Pmiles.qualcomm=false`, then these phones use the GPU. **Ask Qualcomm which text applies:** the package on Maven names another one, the "AI Model Hub License" of Qualcomm Innovation Center. The permission to pass the library on inside an app has the same words. Its list of forbidden uses is another one (it names, among others, "management and operation of critical infrastructure"), and it is not the text shown in the app |
 | Google Tensor NPU | Terms of its SDK | No: passing it on needs a written permission. Pixel phones use the GPU |
 | Samsung Exynos NPU | Not published for apps in this way | No. These phones use the GPU |
 
@@ -164,16 +203,28 @@ itself, and we found no trace of these two in them, but we did not build them. H
 ## Measure this phone
 
 Settings → "Chips of this phone" → "Measure this phone" runs every network on every chip for 20 seconds each, about
-15 minutes in all. Then all networks of a drive work at the same time for 20 seconds, as often as a drive with 15 pictures per second needs them:
+15 minutes in all; how long a chip needs to compile decides. Then all networks of a drive work at the same time for 20 seconds, as often as a drive with 15 pictures per second needs them:
 road users 22, directions 120 and scene 5 times per second (and the road network 5 times on the CPU, if it is built in). These lines show whether they
 disturb each other. If one needs more than 1.5 times its time alone, look at the scene less often.
-The result is text to copy or share. It names phone, Android, chip, drivers, and for every way the time (median when warm), the first
-pass, the start with compilation, and the difference to the CPU (1 = limit), or why it is not used. If a chip was refused, the last error
-messages of the drivers follow. It holds no position, no name and nothing about drives.
+The result is text to copy or share. It is meant to find a fault from a distance:
 
-    users.tflite
+- phone, Android version with security patch, chip, warmth
+- the folder of the libraries with their sizes, which maker was recognised, and for every library of the app and of the phone whether it loads, with the
+  message of the system if not. Versions of the interface of LiteRT, of Qualcomm's runtime and of the graphics driver
+- what earlier drives have found out, for example that a chip crashed or hung
+- for each network the warmth before and after, and one line per chip: the time (median when warm), the first pass, the start with
+  compilation, the difference to the CPU (1 = limit), the start again from the compiled file, and the memory this process and the whole phone needed
+  for it; or why the chip is not used
+- the messages of runtime and drivers, by network and chip: the first ten and the last ten
+
+It holds no position, no name, no serial number and nothing about drives.
+
+    Libraries and drivers
+      chip: maker "QTI", model "SM8750", hardware "qcom", ...
+
+    users.tflite (30.0 °C, 0 -> 33.5 °C, 0)
       CPU      38.25 ms, first 41.00, start 80.00, difference 0.00
-      NPU      4.13 ms, first 5.00, start 900, difference 0.40 <- in use
+      NPU      4.13 ms, first 5.00, start 9000, difference 0.40, start again 85.50, memory 120 MB, whole phone 310 MB <- in use
       GPU      not used: gives another answer than the CPU (...)
 
     All at once, as during a drive
@@ -188,7 +239,11 @@ second in the camera view.
 | `runs only in part on this chip` | An operator is unknown to the driver |
 | `gives another answer than the CPU` | Computed, but wrong. See the difference |
 | `crashed` | The driver ended the process |
-| `does not answer` | No result within two minutes (start) or five seconds (first pass) |
+| `does not come back while it prepares the network` | Nothing within two minutes |
+| `does not answer` | No result within five seconds (first pass) |
+| `does not answer, twice during a drive` | No result within half a second, and none in the five seconds after it, in two drives |
+| `another network does not come back from this chip` | Not tried: the driver was still busy with the network before. The next trial does it |
+| `from its own store: ...` | Works after compiling, but not when it is opened again from the compiled file |
 
 ## A new network
 
@@ -196,4 +251,4 @@ See [models/convert/README.md](../models/convert/README.md). Put `name.tflite` a
 `models/bundled` and open it with `Net`. Trial, choice, report and display need no further work. `Net::open` takes the highest chip a network may use: the road
 network opens with `Chip::CPU` and one thread, because it is small and keeps the other chips free. A network with a large and a small file
 (`users_large.tflite`, `users.tflite`): `ModelPaths` takes the large ones if the network for road users needs less than 12 ms on its chip.
-A phone that needs more than 40 ms for `users` even with 8 bits takes `yolox_nano`, which knows neither lights nor directions.
+A phone that needs more than 60 ms for `users` even with 8 bits takes `yolox_nano`, which knows neither lights nor directions (see "Slow phones").

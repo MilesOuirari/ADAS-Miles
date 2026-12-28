@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.stateIn
 
 /** Things worth doing before the next drive, most important first. What only a drive finds out is said while driving. */
 enum class HomeHint {
-    ALLOW_CAMERA, ALLOW_LOCATION, LOCATION_OFF, ALLOW_NOTIFICATIONS, STORAGE_FULL,
+    ALLOW_CAMERA, ALLOW_LOCATION, LOCATION_OFF, ALLOW_NOTIFICATIONS, NETWORKS_MISSING, STORAGE_FULL,
     SET_UP_CAR, TRIAL_ENDS, OPEN_TRIPS,
 }
 
@@ -36,7 +36,8 @@ enum class HomeHint {
 fun homeHints(problems: Set<Problem>, car: CarProfile, pro: ProStatus, openTrips: Int, usesLogbook: Boolean, max: Int = 3): List<HomeHint> = buildList {
     if (Problem.NO_CAMERA_PERMISSION in problems) add(HomeHint.ALLOW_CAMERA)
     if (Problem.NO_LOCATION_PERMISSION in problems) add(HomeHint.ALLOW_LOCATION) else if (Problem.LOCATION_OFF in problems) add(HomeHint.LOCATION_OFF)
-    if (Problem.STORAGE_FULL in problems) add(HomeHint.STORAGE_FULL)
+    // Both have the same cure, and the networks matter more.
+    if (Problem.NETWORKS_MISSING in problems) add(HomeHint.NETWORKS_MISSING) else if (Problem.STORAGE_FULL in problems) add(HomeHint.STORAGE_FULL)
     if (Problem.NOTIFICATIONS_OFF in problems) add(HomeHint.ALLOW_NOTIFICATIONS)
     if (car.isUnknown) add(HomeHint.SET_UP_CAR)
     if (pro.kind == ProKind.TRIAL && pro.daysLeft in 1..2) add(HomeHint.TRIAL_ENDS)

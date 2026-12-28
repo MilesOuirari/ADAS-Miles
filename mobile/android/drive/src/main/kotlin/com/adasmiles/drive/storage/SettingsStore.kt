@@ -1,6 +1,7 @@
 package com.adasmiles.drive.storage
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
@@ -21,6 +22,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.IOException
 
@@ -37,12 +40,21 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
     })
     override val settings: StateFlow<Settings> get() = state
 
-    override suspend fun update(change: (Settings) -> Settings) {
-        store.edit { p ->
-            val new = tidy(change(read(p)))
-            write(p, new)
-            state.value = new
-        }
+    private val turn = Mutex()
+    /** There was no room to store the last wishes: until there is, they are only in [state]. */
+    private var unsaved = false
+
+    /** Works without room on the phone too: a tap during a drive must not end the app, and with it the warnings. */
+    override suspend fun update(change: (Settings) -> Settings) = turn.withLock {
+        try {
+            store.edit { p ->
+                val new = tidy(change(if (unsaved) state.value else read(p)))
+                write(p, new)
+                state.value = new
+                unsaved = true
+            }
+            unsaved = false
+        } catch (e: IOException) { Log.e("miles", "settings: ${e.message}"); Unit }
     }
 
     private companion object {

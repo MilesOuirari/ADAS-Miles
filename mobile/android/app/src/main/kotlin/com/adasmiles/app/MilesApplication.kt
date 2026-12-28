@@ -13,7 +13,7 @@ class MilesApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // The process that tries the chips needs nothing of all this, and two must not open the same files.
+        // The processes beside this one (chips, watch) need nothing of all this, and two must not open the same files.
         if (processName() != packageName) return
         val s = DriveServices.get(this)
         services = s

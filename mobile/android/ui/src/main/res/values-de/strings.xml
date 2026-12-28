@@ -92,6 +92,7 @@
     <string name="hint_location_off">Der Standort ist auf diesem Handy ausgeschaltet. Tempo und Strecke bleiben leer.</string>
     <string name="hint_switch_on">Einschalten</string>
     <string name="hint_storage">Der Speicher ist voll. Neue Fahrten bekommen keine 3D-Aufzeichnung.</string>
+    <string name="hint_networks">Der Speicher ist voll. Die App findet Fahrzeuge, aber keine Ampeln und keine Fahrtrichtungen. Gib etwa 150 MB frei und öffne sie noch einmal.</string>
     <string name="hint_car">Ohne dein Auto sind Verbrauch und Abstände nur grob.</string>
     <string name="hint_car_action">Auto einrichten</string>
     <plurals name="hint_trial">
@@ -136,6 +137,7 @@
     <string name="trouble_less_exact">Abstände sind ungenauer</string>
     <string name="trouble_storage">Speicher ist voll</string>
     <string name="trouble_not_recorded">Keine Aufzeichnung</string>
+    <string name="trouble_no_lights">Keine Ampeln</string>
     <string name="trouble_sound">Ton ist zu leise</string>
     <string name="trouble_sound_text">Handy lauter stellen</string>
     <string name="trouble_notifications">Benachrichtigungen sind aus</string>

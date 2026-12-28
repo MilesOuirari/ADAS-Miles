@@ -168,6 +168,7 @@ private fun HintNote(h: HomeHint, ui: HomeUi, car: Long, model: HomeViewModel, g
         HomeHint.ALLOW_LOCATION -> Note(stringResource(R.string.ask_location_without), kind = NoteKind.CAUTION, icon = Icons.satellite, action = allow, onAction = { model.allow(AppPermission.LOCATION) })
         HomeHint.LOCATION_OFF -> Note(stringResource(R.string.hint_location_off), kind = NoteKind.CAUTION, icon = Icons.satellite, action = stringResource(R.string.hint_switch_on), onAction = model::openLocation)
         HomeHint.ALLOW_NOTIFICATIONS -> Note(stringResource(R.string.ask_notifications_without), icon = Icons.bell, action = allow, onAction = { model.allow(AppPermission.NOTIFICATIONS) })
+        HomeHint.NETWORKS_MISSING -> Note(stringResource(R.string.hint_networks), kind = NoteKind.CAUTION, icon = Icons.storage)
         HomeHint.STORAGE_FULL -> Note(stringResource(R.string.hint_storage), kind = NoteKind.CAUTION, icon = Icons.storage)
         HomeHint.SET_UP_CAR -> Note(stringResource(R.string.hint_car), icon = Icons.car, action = stringResource(R.string.hint_car_action), onAction = { go(Routes.carEdit(car)) })
         HomeHint.TRIAL_ENDS -> Note(pluralStringResource(R.plurals.hint_trial, ui.trialDays, ui.trialDays), icon = Icons.info, action = stringResource(R.string.pro_compare), onAction = { go(Routes.PRO) })

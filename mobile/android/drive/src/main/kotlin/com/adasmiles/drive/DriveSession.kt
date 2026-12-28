@@ -26,6 +26,7 @@ import com.adasmiles.drive.camera.FrameTap
 import com.adasmiles.drive.camera.RoadCamera
 import com.adasmiles.drive.car.CarBluetooth
 import com.adasmiles.drive.chips.ChipHost
+import com.adasmiles.drive.chips.roomForChips
 import com.adasmiles.drive.heat.HeatGuard
 import com.adasmiles.drive.heat.HeatPlan
 import com.adasmiles.drive.heat.PhoneState
@@ -71,8 +72,12 @@ internal class DriveParts(
     val speaker: () -> Speaker = { PhoneSpeaker(context) },
     val encoder: (Int, Int) -> VideoEncoder = ::ChipEncoder,
     val models: () -> ModelPaths = ModelStore(context)::prepare,
+    /** Whether [models] left some out because the phone is full. */
+    val networksMissing: () -> Boolean = { false },
     /** Milliseconds for one pass of a network on its best chip; null = not tried yet. */
     val measured: (String) -> Float? = { path -> Networks.results(path).find { it.chosen }?.ms },
+    /** Networks that open from now on use the processor only. */
+    val careful: (Boolean) -> Unit = Networks::careful,
     val nanos: () -> Long = SystemClock::elapsedRealtimeNanos,
     val millis: () -> Long = System::currentTimeMillis,
     val pause: suspend (Long) -> Unit = ::delay,
@@ -104,7 +109,7 @@ internal class DriveSession(
     private val picture: CameraPicture,
     private val onMoment: (Moment) -> Unit,
     /** The drive is over although nobody pressed the button. */
-    private val onParked: (carOff: Boolean) -> Unit,
+    private val onParked: (leftCar: Boolean) -> Unit,
     /** Called with every reading that holds a critical warning, on the thread that found it. Must not wait. */
     private val onCritical: (Reading) -> Unit = {},
 ) {
@@ -273,8 +278,10 @@ internal class DriveSession(
         wake.acquire(WAKE_MS)
         val analysing = r != null && r.fps > 0f && cameraOpen
         if (r != null && analysing) latency = latency?.let { it + (r.latencyMs - it) * 0.05f } ?: r.latencyMs
-        val plan = heat.update(now, phone.heat(if (r != null && analysing) r.latencyMs else null), settings.powerSaving)
+        val warmth = phone.heat(if (r != null && analysing) r.latencyMs else null)
+        val plan = heat.update(now, warmth, settings.powerSaving)
         engine.tier(plan.tier, plan.street)
+        engine.cool(roomForChips(warmth))
         if (analysing && !settings.powerSaving) tiers[plan.tier]++
         camera.tier(plan.tier)
 
@@ -284,9 +291,9 @@ internal class DriveSession(
         if (waiting && course != ParkedWatch.Course.WAITING && r != null) recorder.add(r.copy(speed = 0f), parts.millis())
         waiting = course == ParkedWatch.Course.WAITING
         if (course == ParkedWatch.Course.OVER) {
-            // In a closed road this is the last sign of the app. Who switched the car off needs none.
-            if (!carGone) alerts.hint(settings, now)
-            onParked(carGone)
+            // In a closed road this is the last sign of the app. Who left the car needs none.
+            if (!parked.leftCar) alerts.hint(settings, now)
+            onParked(parked.leftCar)
         } else if (parked.lastMoved == now) recorder.moved()
         val watching = plan.camera && course == ParkedWatch.Course.DRIVING
         // Compressing video also makes heat: it is the first thing to go.
@@ -332,6 +339,7 @@ internal class DriveSession(
         if (!sensors.hasGyroscope) add(Problem.NO_GYROSCOPE)
         if (modelFailed) add(Problem.MODEL_FAILED)
         if (storageFull) add(Problem.STORAGE_FULL)
+        if (parts.networksMissing()) add(Problem.NETWORKS_MISSING)
         if (!plan.camera) add(Problem.TOO_HOT)
         if (cameraOpen) camera.problem?.let(::add)
         if (settings.sound && alerts.muted) add(Problem.SOUND_OFF)

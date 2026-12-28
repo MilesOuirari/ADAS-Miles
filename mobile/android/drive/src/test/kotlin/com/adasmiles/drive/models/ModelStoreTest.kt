@@ -19,7 +19,8 @@ class ModelStoreTest {
     private val packaged = mutableMapOf("users.tflite" to ByteArray(300) { 3 }, "yolox_nano.tflite" to ByteArray(100) { 1 }, "signs.tflite" to ByteArray(200) { 2 })
     private var copies = 0
     private var broken: String? = null
-    private fun store(version: String) = ModelStore(folder, version, { packaged.keys.toList() }) {
+    private var free = 1L shl 40
+    private fun store(version: String) = ModelStore(folder, version, { packaged.keys.toList() }, { free }) {
         copies++
         if (it == broken) throw IOException("cannot read $it")
         ByteArrayInputStream(packaged[it])
@@ -83,6 +84,50 @@ class ModelStoreTest {
         assertEquals(2, store("1").prepare().detectors.size)
     }
 
+    @Test fun `a damaged file is made again`() {
+        val files = listOf("net.tflite", "net.int8.tflite").associateWith { File("../pack/src/test/resources/$it").readBytes() }
+        packaged["net.pack"] = Packer.pack(files)
+        store("1").prepare()
+        val net = File(folder, "net.int8.tflite")
+        net.writeBytes(net.readBytes().copyOf(1000))
+        store("1").prepare()
+        assertArrayEquals(files["net.int8.tflite"], net.readBytes())
+        assertEquals("only this part of the package", 5, copies)
+        // It cannot be made again: better no network than half of one.
+        net.writeBytes(ByteArray(10))
+        broken = "net.pack"
+        assertTrue(store("1").prepare().networks.none { it.endsWith("/net.tflite") })
+        assertFalse(net.exists())
+        broken = null
+        assertTrue(store("1").prepare().networks.any { it.endsWith("/net.tflite") })
+    }
+
+    @Test fun `what comes out of the package wrongly is not used`() {
+        val good = Packer.pack(mapOf("net.tflite" to File("../pack/src/test/resources/net.tflite").readBytes()))
+        packaged["net.pack"] = good.copyOf().also { it[good.size / 2] = (it[good.size / 2] + 1).toByte() }
+        assertTrue(store("1").prepare().networks.none { it.endsWith("/net.tflite") })
+        assertFalse("no room lost", folder.list()!!.any { "net" in it && "yolox" !in it })
+        packaged["net.pack"] = good
+        assertTrue(store("1").prepare().networks.any { it.endsWith("/net.tflite") })
+    }
+
+    @Test fun `a full phone gets the small network and the others later`() {
+        packaged["net.pack"] = Packer.pack(mapOf("net.tflite" to File("../pack/src/test/resources/net.tflite").readBytes()))
+        packaged -= "users.tflite"
+        free = 10_000_000
+        val store = store("1")
+        val m = store.prepare()
+        assertEquals(listOf("yolox_nano.tflite"), m.detectors.map { File(it).name })
+        assertTrue(m.signs.isNotEmpty() && m.networks.none { it.endsWith("/net.tflite") } && store.lacksRoom)
+        val before = copies
+        store.prepare()
+        assertEquals("only the missing one is tried again", before + 1, copies)
+        free = 1L shl 40
+        assertTrue(store.prepare().networks.any { it.endsWith("/net.tflite") } && !store.lacksRoom)
+        free = 10
+        assertEquals("nothing at all, and no crash", ModelPaths(emptyList(), ""), store("2").prepare())
+    }
+
     @Test fun `without models nothing breaks`() {
         packaged.clear()
         assertEquals(ModelPaths(emptyList(), ""), store("1").prepare())
@@ -108,7 +153,7 @@ class ModelStoreTest {
         assertEquals("one model", 0, DetectorChoice.next(1, null, null, 1))
         assertEquals("no model", 0, DetectorChoice.next(0, 3, 10f, 2))
         assertEquals("first drive: the middle one", 1, DetectorChoice.next(3, null, null, 1))
-        assertEquals("too slow", 0, DetectorChoice.next(3, 1, 150f, 1))
+        assertEquals("too slow", 0, DetectorChoice.next(3, 1, 230f, 1))
         assertEquals("too hot", 1, DetectorChoice.next(3, 2, 80f, 0))
         assertEquals("quick", 2, DetectorChoice.next(3, 1, 30f, 2))
         assertEquals("already the largest", 2, DetectorChoice.next(3, 2, 30f, 2))
@@ -116,21 +161,21 @@ class ModelStoreTest {
         assertEquals("fits", 1, DetectorChoice.next(3, 1, 80f, 2))
         assertEquals("models were removed in an update", 1, DetectorChoice.next(2, 5, Float.NaN, 1))
         // What was too slow is not tried again and again.
-        assertEquals(0, DetectorChoice.next(2, DetectorChoice.next(2, 1, 150f, 1), 80f, 2))
+        assertEquals(0, DetectorChoice.next(2, DetectorChoice.next(2, 1, 230f, 1), 80f, 2))
     }
     @Test fun `measured times decide before guesses`() {
         assertEquals("both quick: the exact one", 1, DetectorChoice.next(2, null, null, 1, listOf(2f, 5f)))
-        assertEquals("the exact one is too slow", 0, DetectorChoice.next(2, 1, 40f, 2, listOf(8f, 45f)))
-        assertEquals("a phone of the middle class still sees lights and directions", 1, DetectorChoice.next(2, 1, 100f, 1, listOf(25f, 32f)))
+        assertEquals("the exact one is too slow", 0, DetectorChoice.next(2, 1, 40f, 2, listOf(8f, 65f)))
+        assertEquals("a phone of the middle class still sees lights and directions", 1, DetectorChoice.next(2, 1, 180f, 1, listOf(47f, 60f)))
         assertEquals("both slow", 0, DetectorChoice.next(2, null, null, 1, listOf(50f, 200f)))
-        assertEquals("the drive was slower than the trial", 0, DetectorChoice.next(2, 1, 150f, 1, listOf(2f, 5f)))
+        assertEquals("the drive was slower than the trial", 0, DetectorChoice.next(2, 1, 230f, 1, listOf(2f, 5f)))
         assertEquals("too hot", 0, DetectorChoice.next(2, 1, 60f, 0, listOf(2f, 5f)))
         assertEquals("one is not tried yet", 1, DetectorChoice.next(2, null, null, 1, listOf(50f, null)))
         assertEquals("large pictures never without a measurement", 1, DetectorChoice.next(3, 1, 30f, 2, listOf(null, null, Float.MAX_VALUE)))
     }
     @Test fun `what was too much in a drive comes back only when there is time for it`() {
         val times = listOf(20f, 35f)
-        assertEquals("would be too slow again", 0, DetectorChoice.next(2, 0, 100f, 2, times))
+        assertEquals("would be too slow again", 0, DetectorChoice.next(2, 0, 180f, 2, times))
         assertEquals("the phone was only busy that day", 1, DetectorChoice.next(2, 0, 70f, 2, times))
         assertEquals("still hot", 0, DetectorChoice.next(2, 0, 70f, 0, times))
         assertEquals("nothing is known about that drive", 1, DetectorChoice.next(2, 0, null, 1, times))

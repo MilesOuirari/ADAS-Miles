@@ -93,6 +93,7 @@
     <string name="hint_location_off">Location is switched off on this phone. Speed and distance stay empty.</string>
     <string name="hint_switch_on">Switch on</string>
     <string name="hint_storage">The phone is full. New trips get no 3D recording.</string>
+    <string name="hint_networks">The phone is full. The app finds vehicles, but no traffic lights and no directions. Free about 150 MB and open it again.</string>
     <string name="hint_car">Without your car, consumption and distances are only rough.</string>
     <string name="hint_car_action">Set up car</string>
     <plurals name="hint_trial">
@@ -137,6 +138,7 @@
     <string name="trouble_less_exact">Distances are less exact</string>
     <string name="trouble_storage">Phone is full</string>
     <string name="trouble_not_recorded">No recording</string>
+    <string name="trouble_no_lights">No traffic lights</string>
     <string name="trouble_sound">Sound is too low</string>
     <string name="trouble_sound_text">Turn the phone up</string>
     <string name="trouble_notifications">Notifications are off</string>

@@ -136,6 +136,7 @@ class RulesTest {
         assertEquals(emptyList<HomeHint>(), homeHints(emptySet(), Samples.golf, ProStatus(ProKind.TRIAL, 11), openTrips = 4, usesLogbook = false))
         assertEquals(listOf(HomeHint.TRIAL_ENDS), homeHints(emptySet(), Samples.golf, trial, 0, false))
         assertEquals(listOf(HomeHint.STORAGE_FULL), homeHints(setOf(Problem.STORAGE_FULL), Samples.golf, ProStatus(ProKind.FREE), 0, false))
+        assertEquals("the networks matter more than the recording", listOf(HomeHint.NETWORKS_MISSING), homeHints(setOf(Problem.STORAGE_FULL, Problem.NETWORKS_MISSING), Samples.golf, ProStatus(ProKind.FREE), 0, false))
         val duringADrive = setOf(Problem.TOO_HOT, Problem.NO_GYROSCOPE, Problem.CAMERA_FAILED, Problem.CAMERA_BUSY, Problem.MODEL_FAILED, Problem.SOUND_OFF)
         assertEquals("only a drive finds them out, and says so itself", emptyList<HomeHint>(), homeHints(duringADrive, Samples.golf, ProStatus(ProKind.FREE), 0, false))
         // The car that a drive has made by itself, also after it was used and refuelled.

@@ -14,6 +14,7 @@ import com.adasmiles.contracts.TripRecord
 import com.adasmiles.contracts.TripTotals
 import com.adasmiles.drive.alerts.Alerts
 import com.adasmiles.drive.camera.CameraPicture
+import com.adasmiles.drive.comeback.Comeback
 import com.adasmiles.drive.storage.CarStore
 import com.adasmiles.engine.Source
 import com.adasmiles.trip.TripMeter
@@ -46,6 +47,7 @@ internal class DriveControl(
     private val picture: CameraPicture,
     private val visible: () -> Boolean = ::appVisible,
     private val onCritical: (Reading) -> Unit = {},
+    private val comeback: Comeback = Comeback(parts.context, scope),
 ) : DriveController {
     private val context = parts.context
     private val permissions = Permissions(context)
@@ -62,6 +64,8 @@ internal class DriveControl(
     /** What the notification says; guarded by [notice], so the older of two texts never comes last. */
     private var shown = Notifications.Drive.RUNNING
     private val notice = Any()
+    /** This drive goes on after a crash. */
+    @Volatile private var cutOff = false
     /** Readings in a row in which the camera saw nothing. */
     private var blind = 0
 
@@ -86,6 +90,21 @@ internal class DriveControl(
         if (!DriveService.start(context)) serviceRefused()
     }
 
+    /** The process of a drive has died a moment ago. */
+    fun wasCutOff() = comeback.due()
+
+    /**
+     * The drive goes on. For its rest the networks stay on the processor: a chip whose driver has just crashed must not
+     * do that a second time, because after two crashes within two minutes Android does not start the app again.
+     */
+    fun comeBack(s: DriveService) {
+        if (!phase(setOf(DrivePhase.IDLE), DrivePhase.STARTING) { DriveState(problems = it.problems) }) return
+        Log.e("miles", "the drive goes on after a crash")
+        cutOff = true
+        parts.careful(true)
+        serviceReady(s)
+    }
+
     /** The service runs in the foreground: camera and GPS may be opened. */
     fun serviceReady(s: DriveService) {
         service = s
@@ -98,10 +117,12 @@ internal class DriveControl(
             steps.withLock {
                 val drive = DriveSession(parts, stores, cars.forTrip(), scope, s, picture, ::moment, ::parked, onCritical)
                 session = drive
+                comeback.begin(cutOff)
+                blind = 0                                  // what the last drive did not see says nothing about this one
                 drive.engine.scene?.let { sceneFlow.value = LiveScene(it, parts::seconds) }
                 try {
                     drive.open()
-                    phase(setOf(DrivePhase.STARTING), DrivePhase.DRIVING)
+                    if (phase(setOf(DrivePhase.STARTING), DrivePhase.DRIVING) && cutOff) stores.notifications.showBack()
                 } catch (e: RuntimeException) {
                     Log.e("miles", "the drive could not begin", e)
                     stop()
@@ -124,6 +145,7 @@ internal class DriveControl(
             if (it.phase != DrivePhase.DRIVING && it.phase != DrivePhase.STARTING) it
             else it.copy(reading = m.reading, trip = m.totals, energyNow = m.energyNow, problems = m.problems, restAfterS = m.restAfterS, waiting = m.waiting)
         }
+        comeback.alive()
         blind = if (m.reading?.sight == Sight.BLIND && !m.waiting) blind + 1 else 0
         val what = when {
             !m.plan.camera -> Notifications.Drive.TOO_HOT
@@ -138,11 +160,12 @@ internal class DriveControl(
     }
 
     override fun stop() { end(parked = false) }
-    private fun parked(carOff: Boolean) { end(parked = true, tell = !carOff) }
+    private fun parked(leftCar: Boolean) { end(parked = true, tell = !leftCar) }
 
     private fun end(parked: Boolean, tell: Boolean = false) {
         if (stateFlow.value.phase == DrivePhase.DEMO) { scope.launch { endDemo() }; return }
         if (!phase(setOf(DrivePhase.STARTING, DrivePhase.DRIVING), DrivePhase.STOPPING) { it.copy(reading = null, waiting = false) }) return
+        comeback.end()
         scope.launch {
             val (drive, trip) = steps.withLock {
                 val drive = session
@@ -154,6 +177,8 @@ internal class DriveControl(
                     null
                 }
                 session = null
+                comeback.end()                             // once more: the drive may have begun while it was already to end
+                if (cutOff) { cutOff = false; parts.careful(false) }
                 synchronized(notice) { shown = Notifications.Drive.RUNNING }
                 if (tell) stores.notifications.showEnded()
                 phase(setOf(DrivePhase.STOPPING), DrivePhase.IDLE) { DriveState(finishedTrip = trip, problems = standing()) }
@@ -235,7 +260,10 @@ internal class DriveControl(
     /** What can be known before a drive; everything else shows with its first seconds. */
     private fun standing() = DriveSession.standingProblems(
         permissions, LocationManagerCompat.isLocationEnabled(context.getSystemService(LocationManager::class.java)), stores.notifications.allowed,
-    ) + setOfNotNull(Problem.STORAGE_FULL.takeIf { stores.settings.value.recordTrips && !stores.tripFiles.roomToStart })
+    ) + setOfNotNull(
+        Problem.STORAGE_FULL.takeIf { stores.settings.value.recordTrips && !stores.tripFiles.roomToStart },
+        Problem.NETWORKS_MISSING.takeIf { parts.networksMissing() },
+    )
 
     override fun recalibrate() { session?.recalibrate() }
     override fun saveIncident() { session?.saveIncident() }

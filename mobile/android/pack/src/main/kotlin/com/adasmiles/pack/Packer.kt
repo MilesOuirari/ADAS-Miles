@@ -49,7 +49,13 @@ object Packer {
                 } else Piece(w.at, w.length, NetworkPack.FLOATS, place(stored, w, bytes))
             }.sortedBy { it.at }
         }
-        return write(files, stored, pieces).also { check(files, it, stored.isNotEmpty()) }
+        val pack = write(files, stored, pieces)
+        // The floats come back a little changed, so the sums are those of what comes out here.
+        val back = mutableMapOf<String, ByteArrayOutputStream>()
+        NetworkPack.unpack(ByteBuffer.wrap(pack).order(ByteOrder.LITTLE_ENDIAN)) { name -> ByteArrayOutputStream().also { back[name] = it } }
+        val sums = ByteBuffer.allocate(16 * files.size).order(ByteOrder.LITTLE_ENDIAN)
+        for (name in files.keys) Sum.of(back.getValue(name).toByteArray()).let { sums.putLong(it.length).putLong(it.crc) }
+        return (pack + sums.array()).also { check(files, it, stored.isNotEmpty()) }
     }
 
     /** Index of the stored numbers for these floats: the same floats in another file, their 8-bit form, or new ones. */
@@ -81,6 +87,7 @@ object Packer {
         val out = DataOutputStream(bytes)
         fun int(v: Int) = out.writeInt(Integer.reverseBytes(v))
         int(NetworkPack.MAGIC)
+        out.writeLong(java.lang.Long.reverseBytes(files.values.sumOf { it.size.toLong() }))
         int(stored.size)
         for (s in stored) {
             int(s.coarse.size); int(s.scale.size); out.writeByte(if (s.channelsLast) 1 else 0)
@@ -107,8 +114,8 @@ object Packer {
     /** A mistake here would show up as bad detections on the road, so every pack is opened again. */
     private fun check(files: Map<String, ByteArray>, pack: ByteArray, changed: Boolean) {
         val back = mutableMapOf<String, ByteArrayOutputStream>()
-        NetworkPack.unpack(pack) { name -> ByteArrayOutputStream().also { back[name] = it } }
-        check(back.keys == files.keys) { "files are missing" }
+        val sums = NetworkPack.unpack(pack) { name -> ByteArrayOutputStream().also { back[name] = it } }
+        check(back.keys == files.keys && sums.all { (name, sum) -> sum == Sum.of(back.getValue(name).toByteArray()) }) { "files are missing" }
         for ((name, before) in files) {
             val after = back.getValue(name).toByteArray()
             if (after.contentEquals(before)) continue

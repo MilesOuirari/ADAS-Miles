@@ -122,10 +122,7 @@ class EngineTest {
         assertEquals(50f, together.single().perSecond, 15f)
         Networks.forget(model)
         assertTrue(Networks.needsTrial(model))
-        Networks.stopTrial(true)
-        Networks.trial(model, 1, 0.05f, true)
-        assertTrue("stopped before anything was found out", Networks.needsTrial(model))
-        Networks.stopTrial(false)
+        assertTrue(Networks.drivers().any { it.startsWith("chip: ") })
         assertTrue("nothing is open", Networks.atWork().isEmpty())
     }
 

@@ -137,6 +137,11 @@ void directions() {
     yolox::suppress(d);
     NEAR(d[0].heading, 0.3, 0.03);
     CHECK(d[0].facing[9] > 0.15f);
+    // Half and half: nobody knows the front, but how it stands is as sure as before.
+    d = {facing(0.3f, 0.5f)};
+    yolox::suppress(d);
+    NEAR(std::remainder(d[0].heading, kPi), 0.3, 0.05);
+    CHECK(d[0].heading_sigma < 0.4f);
     // Cells that contradict each other completely: no answer.
     d = {facing(0), facing(1.6f), facing(kPi)};
     yolox::suppress(d);
@@ -238,7 +243,8 @@ void fill(Image& image, int x0, int y0, int x1, int y1, Colour c) {
 }
 
 /// What the network says about a housing of 12 x 30 pixels, looked at again with `lamp` in the upper (0), middle (1) or lower (2) third.
-LightColour checked(LightColour said, int third, Colour lamp, Colour housing = {30, 34, 40}, Colour sky = {120, 140, 165}, Box box = {39.5f, 19.5f, 51.5f, 49.5f}) {
+LightColour checked(LightColour said, int third, Colour lamp, Colour housing = {30, 34, 40}, Colour sky = {120, 140, 165}, Box box = {39.5f, 19.5f, 51.5f, 49.5f},
+                    bool dark = false) {
     Image image;
     image.cam.width = 100;
     image.cam.height = 80;
@@ -250,7 +256,8 @@ LightColour checked(LightColour said, int third, Colour lamp, Colour housing = {
     l[0].box = box;
     l[0].colour = said;
     l[0].colour_score = 0.9f;
-    users::checkColours(image, l);
+    users::checkColours(image, l, dark);
+    CHECK(l[0].dark == dark);
     CHECK((l[0].colour == LightColour::UNKNOWN) == (l[0].colour_score == 0) || said == LightColour::UNKNOWN);
     return l[0].colour;
 }
@@ -284,7 +291,35 @@ void coloursThatCanBeSeen() {
     Image nothing;
     std::vector<SeenLight> l(1);
     l[0].colour = kGreen;
-    users::checkColours(nothing, l);
+    users::checkColours(nothing, l, true);
+}
+
+/// By night only what shines in the colour of a signal has one.
+void coloursInTheDark() {
+    constexpr auto kRed = LightColour::RED, kGreen = LightColour::GREEN, kYellow = LightColour::YELLOW, kNone = LightColour::UNKNOWN;
+    const Colour housing{12, 12, 14}, sky{8, 9, 12};
+    const Box box{39.5f, 19.5f, 51.5f, 49.5f};
+    const auto night = [&](LightColour said, int third, Colour lamp, Colour around) { return checked(said, third, lamp, around, sky, box, true); };
+    const auto day = [&](LightColour said, int third, Colour lamp, Colour around) { return checked(said, third, lamp, around, sky, box); };
+    CHECK(night(kGreen, 2, {40, 230, 215}, housing) == kGreen);
+    CHECK(night(kGreen, 2, {235, 255, 250}, {20, 150, 135}) == kGreen);        // white in the middle, green around
+    CHECK(night(kRed, 0, {235, 50, 40}, housing) == kRed);
+    CHECK(night(kRed, 0, {255, 225, 215}, {150, 25, 25}) == kRed);
+    // A lit sign is green without blue, or has too much of it.
+    CHECK(day(kGreen, 2, {40, 230, 130}, housing) == kGreen && night(kGreen, 2, {40, 230, 130}, housing) == kNone);
+    CHECK(day(kGreen, 2, {235, 255, 250}, {60, 160, 60}) == kGreen && night(kGreen, 2, {235, 255, 250}, {60, 160, 60}) == kNone);
+    CHECK(night(kGreen, 2, {200, 255, 205}, {20, 150, 135}) == kNone);
+    CHECK(night(kGreen, 2, {0, 136, 250}, {0, 50, 110}) == kNone);
+    CHECK(night(kGreen, 2, {60, 190, 235}, housing) == kGreen);                // of a camera that sees everything bluer
+    CHECK(day(kGreen, 2, {10, 120, 112}, housing) == kGreen && night(kGreen, 2, {10, 120, 112}, housing) == kNone);        // does not shine itself
+    CHECK(day(kGreen, 2, {170, 250, 240}, housing) == kGreen && night(kGreen, 2, {170, 250, 240}, housing) == kNone);      // a white lamp
+    // Street lamps are orange or yellowish white.
+    CHECK(day(kRed, 0, {250, 140, 70}, housing) == kRed && night(kRed, 0, {250, 140, 70}, housing) == kNone);
+    CHECK(day(kRed, 0, {110, 20, 20}, housing) == kRed && night(kRed, 0, {110, 20, 20}, housing) == kNone);
+    // The middle of a bright red lamp looks yellow.
+    CHECK(day(kYellow, 1, {255, 235, 120}, {200, 25, 35}) == kNone && night(kYellow, 1, {255, 235, 120}, {200, 25, 35}) == kRed);
+    CHECK(night(kYellow, 1, {250, 190, 60}, housing) == kYellow);
+    CHECK(night(kYellow, 1, {250, 245, 235}, housing) == kNone);
 }
 
 } // namespace
@@ -294,5 +329,6 @@ int main() {
     directions();
     lights();
     coloursThatCanBeSeen();
+    coloursInTheDark();
     return REPORT();
 }

@@ -15,8 +15,8 @@ import com.adasmiles.contracts.DrivePhase
  * Keeps the drive alive while another app is in front, in picture-in-picture or with the screen
  * off. Everything else happens in [DriveControl]; the camera is bound to the life of this service.
  *
- * Not restarted by the system after a crash: Android forbids opening the camera from the
- * background. The trip up to then is recovered at the next start of the app.
+ * After a crash Android starts it again without an order, and the drive goes on: see [com.adasmiles.drive.comeback.Comeback].
+ * The trip up to then is recovered at the same time.
  */
 class DriveService : LifecycleService() {
     private val control get() = DriveServices.get(this).control
@@ -32,9 +32,21 @@ class DriveService : LifecycleService() {
             }
             // Without a drive only if the app was killed and its notification was still there.
             STOP -> if (control.state.value.phase == DrivePhase.IDLE) stopSelf(startId) else control.stop()
+            null -> comeBack(startId)
             else -> stopSelf(startId)
         }
-        return START_NOT_STICKY
+        return START_STICKY
+    }
+
+    private fun comeBack(startId: Int) {
+        // The driver was quicker and has begun a new drive himself.
+        if (control.state.value.phase != DrivePhase.IDLE) return
+        val notifications = Notifications(this)
+        when {
+            !control.wasCutOff() -> stopSelf(startId)
+            goForeground(notifications.drive(Notifications.Drive.RUNNING)) -> control.comeBack(this)
+            else -> { notifications.showWarningsOff(); stopSelf(startId) }
+        }
     }
 
     /** Also called again when a permission was granted during the drive. */

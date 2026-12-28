@@ -60,6 +60,12 @@
             android:exported="false"
             android:process=":chips" />
 
+        <!-- Tells the driver if the app has crashed in the middle of a drive and does not come back by itself. -->
+        <service
+            android:name=".comeback.DriveWatch"
+            android:exported="false"
+            android:process=":watch" />
+
         <!-- Exported because Bluetooth is a separate system app. Both actions are protected:
              no other app can send them, and the receiver ignores everything else.
              Switched on only while the driver has chosen a car, so nobody else's phone is woken. -->

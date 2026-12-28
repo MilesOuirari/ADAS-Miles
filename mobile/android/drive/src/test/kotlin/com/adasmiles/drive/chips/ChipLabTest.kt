@@ -41,6 +41,10 @@ class ChipLabTest {
             log += "together"
             return if (log.count { it == "together" } == 1) emptyList() else listOf("fast")
         }
+        val notes = mutableListOf<String>()
+        override fun begin(paths: List<String>) { log += "begin" }
+        override suspend fun askDrivers() { log += "drivers" }
+        override fun note(network: String) { notes += network }
         override fun report(paths: List<String>, together: List<String>) = "report of ${paths.size} $together"
     }
 
@@ -88,10 +92,15 @@ class ChipLabTest {
         val lab = lab()
         bench.untried.clear()
         bench.hold = CompletableDeferred()
+        bench.deaths["/m/scene.tflite"] = 1
         lab.shown(true); lab.measure(); lab.measure(); advanceTimeAndRun()
         assertEquals(ChipTest.Running(0f, "users"), lab.test.value)
         bench.hold!!.complete(Unit); advanceTimeAndRun()
-        assertEquals(listOf("forget", "forget", "process 20 s true", "/m/users.tflite", "/m/scene.tflite", "together", "together"), bench.log)
+        assertEquals(
+            listOf("begin", "forget", "forget", "drivers", "process 20 s true", "/m/users.tflite", "dies", "process 20 s true", "/m/scene.tflite", "together", "together"),
+            bench.log,
+        )
+        assertEquals("the log and the warmth after every network and every death", listOf("users", "scene", "scene", ChipLab.TOGETHER), bench.notes)
         assertEquals(ChipTest.Done("report of 2 [fast]"), lab.test.value)
     }
 

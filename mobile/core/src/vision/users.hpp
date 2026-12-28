@@ -41,8 +41,9 @@ void mergeLights(std::vector<SeenLight>& whole, const std::vector<SeenLight>& cr
                  int picture_width, int picture_height);
 
 /// A colour counts only if the picture shows a lamp of that colour in the housing. The network knows where green sits
-/// and says "green" for some dark housings, for example for the backs of lights.
-void checkColours(const Image& image, std::vector<SeenLight>& lights);
+/// and says "green" for some dark housings, for example for the backs of lights. When it is `dark` street lamps, signs in
+/// our headlights and windows look like lights as well: then only what shines in the colour of a signal keeps its colour.
+void checkColours(const Image& image, std::vector<SeenLight>& lights, bool dark);
 
 } // namespace miles::users
 

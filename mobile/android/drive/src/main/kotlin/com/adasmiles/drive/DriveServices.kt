@@ -89,7 +89,7 @@ class DriveServices private constructor(app: Application) {
     private val modelStore = ModelStore(app)
     private val models = { ChipHost.set(app); modelStore.prepare() }
     internal val control = DriveControl(
-        DriveParts(app, models = models), DriveStores(tripStore, tripFiles, incidents, PhoneMemory(preferences(app, "phone", scope)), effective, notifications),
+        DriveParts(app, models = models, networksMissing = { modelStore.lacksRoom }), DriveStores(tripStore, tripFiles, incidents, PhoneMemory(preferences(app, "phone", scope)), effective, notifications),
         carStore, scope, camera, onCritical = ::warnSecondPhone,
     )
     private val radio = BluetoothRadio(app, Permissions(app))
@@ -103,7 +103,8 @@ class DriveServices private constructor(app: Application) {
         places, { settingsStore.settings.value.savePlaces },
     )
 
-    private val lab = ChipLab(PhoneBench(app) { models().networks }, scope)
+    // Only now it is known whether all networks have found room.
+    private val lab = ChipLab(PhoneBench(app) { models().networks.also { control.refresh() } }, scope)
 
     val controller: DriveController get() = control
     val chips: PhoneChips get() = lab

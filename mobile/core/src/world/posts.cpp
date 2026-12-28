@@ -33,11 +33,19 @@ constexpr float kFurther     = 2.5f;       ///< If that needs a distance so many
 constexpr float kEndError    = 4.0f;       ///< [m]
 constexpr float kOurs        = 1.1f;       ///< Half the width that the car takes, with some room [m]
 constexpr float kFresh       = 0.3f;       ///< Boxes of vehicles older than this are elsewhere now [s]
-constexpr double kColourLife = 1.0;        ///< An old colour is never shown longer than this [s]
-constexpr int    kAgree      = 3;          ///< Looks in a row that make a colour
+constexpr double kColourLife = 1.0, kDarkGreen = 0.5;             ///< An old colour is never shown longer than this, green at night [s]
+constexpr double kLookApart  = 0.5;        ///< Way between two looks at a post that are compared [m]
+constexpr size_t kLooksKept  = 24, kSettledLooks = 4;
+constexpr double kSettledWay = 6.0;        ///< Way on which these looks were made [m]
+constexpr double kAside = 0.05, kAsideFar = 0.006, kStray = 0.4;       ///< Usual error of a direction: [m], per metre of distance; allowed part of it
+constexpr double kFollowed   = 1.0;        ///< A light must be followed this long at night before it is shown [s]
+constexpr double kLostAfter  = 4.0;        ///< At night no colour is shown after so much way without a look: what we passed or lost is elsewhere [m]
+constexpr int    kAgree      = 3, kDarkAgree = 5;                 ///< Looks in a row that make a colour, by day and at night
 constexpr float  kClear      = 0.7f;       ///< Looks less sure of the colour than this say nothing about it
-constexpr double kTogether   = 1.0;        ///< These looks lie within this time [s]
+constexpr double kTogether   = 1.0, kDarkTogether = 2.0;          ///< These looks lie within this time [s]
+constexpr double kFollows    = 3.0;        ///< Yellow comes this soon after the last sure look at the colour before it [s]
 constexpr double kLongYellow = 5.0;        ///< Yellow takes three seconds; longer it is an overexposed red or a light out of order [s]
+constexpr double kInPicture  = 0.3;        ///< A light not found for so long is hidden, or never was one [s]
 constexpr double kFlicker    = 0.4;        ///< LED lights look dark in some pictures [s]
 constexpr double kChoice     = 0.3;        ///< Another light must fit this long before it becomes ours [s]
 
@@ -139,16 +147,23 @@ bool amidRoad(const SightedPlace& p, const Place& car, const GroundField& field)
 
 } // namespace
 
-void ColourKeeper::see(Time t, LightColour colour, float score) {
-    if (colour == LightColour::UNKNOWN || !(score >= kClear)) return;
-    if (t > last_ + kColourLife) shown_ = LightColour::UNKNOWN;
+void ColourKeeper::see(Time t, LightColour colour, float score, bool dark) {
+    if (colour == LightColour::UNKNOWN || !(score >= kClear)) {
+        if (dark && looks_ > 0) --looks_;
+        return;
+    }
+    if (t > last_ + life_) shown_ = LightColour::UNKNOWN;
+    // Street lamps are yellow, too.
+    const LightColour before = t < last_ + kFollows ? sure_ : LightColour::UNKNOWN;
+    if (dark && colour != before && ((colour == LightColour::YELLOW && before != LightColour::GREEN) || (colour == LightColour::RED_YELLOW && before != LightColour::RED))) return;
     if (colour == shown_) { last_ = t; looks_ = 0; return; }
     if (colour == LightColour::OFF && shown_ != LightColour::UNKNOWN && t < last_ + kFlicker) return;
-    if (colour != next_ || t > first_ + kTogether) looks_ = 0;
+    if (colour != next_ || t > first_ + (dark ? kDarkTogether : kTogether)) looks_ = 0;
     if (looks_ == 0) first_ = t;
     next_ = colour;
-    if (++looks_ < kAgree) return;
-    shown_ = colour;
+    if (++looks_ < (dark ? kDarkAgree : kAgree)) return;
+    shown_ = sure_ = colour;
+    life_ = dark && colour == LightColour::GREEN ? kDarkGreen : kColourLife;
     since_ = last_ = t;
     looks_ = 0;
 }
@@ -156,7 +171,7 @@ void ColourKeeper::see(Time t, LightColour colour, float score) {
 LightColour ColourKeeper::at(Time t) const {
     // While the looks speak for another colour neither is shown.
     const bool yellow = shown_ == LightColour::YELLOW || shown_ == LightColour::RED_YELLOW;
-    if (t > last_ + kColourLife || looks_ + 1 >= kAgree || (yellow && t > since_ + kLongYellow)) return LightColour::UNKNOWN;
+    if (t > last_ + life_ || looks_ + 1 >= kAgree || (yellow && t > since_ + kLongYellow)) return LightColour::UNKNOWN;
     return shown_;
 }
 
@@ -169,7 +184,7 @@ void Posts::look(Time t, const Place& car, const SightPlane& sight, const SceneL
 
 void Posts::lights(Time t, const Place& car, const SightPlane& sight, const SceneLook& look, const std::vector<Upright>& all,
                    const std::vector<Track>& tracks, uint32_t& next_id) {
-    struct Seen { SightPlane::Ray ray; float range, range_sigma, shared, angle_sigma; const SeenLight* light; };
+    struct Seen { SightPlane::Ray ray; float tall, range, range_sigma, shared, angle_sigma; const SeenLight* light; };
     std::vector<Seen> seen;
     for (const SeenLight* found : separate(look.lights)) {
         const SeenLight& l = *found;
@@ -183,7 +198,7 @@ void Posts::lights(Time t, const Place& car, const SightPlane& sight, const Scen
         const float spread = std::hypot(kSizeSpread, 1.4f / h);
         const float up = sight.height() - mid.down * range;
         if (range > kFarLight || up < kLowest || up > kHighest) continue;
-        Seen s{mid, range, range * spread, kSameSize, std::hypot(kNod, 0.7f * tall / h), &l};
+        Seen s{mid, tall, range, range * spread, kSameSize, std::hypot(kNod, 0.7f * tall / h), &l};
         // Housings differ in size; the foot of its mast, right below it, knows better.
         for (const Upright& a : all) {
             float sigma = 0;
@@ -204,6 +219,15 @@ void Posts::lights(Time t, const Place& car, const SightPlane& sight, const Scen
         }
         seen.push_back(s);
     }
+    const auto sighted = [&](Light& l, const Seen& s) {
+        double x, y;
+        car.in(l.place.u(), l.place.v(), x, y);
+        const float ahead = std::max(1.0f, static_cast<float>(x));
+        l.sight = {s.ray.right - static_cast<float>(y) / ahead, s.ray.down - (sight.height() - l.place.z()) / ahead, s.tall * ahead};
+        l.last = car;
+        l.dark = s.light->dark;
+        l.seen = t;
+    };
     struct Pair { float cost; size_t light, seen; };
     std::vector<Pair> pairs;
     for (size_t i = 0; i < lights_.size(); ++i) for (size_t j = 0; j < seen.size(); ++j) {
@@ -226,8 +250,8 @@ void Posts::lights(Time t, const Place& car, const SightPlane& sight, const Scen
         l.place.distance(car, s.range, s.range_sigma * s.shared * again);
         believe(l.belief, 0.35f * std::min(1.0f, s.light->score));
         ++l.looks;
-        l.seen = t;
-        l.colour.see(t, s.light->colour, s.light->colour_score);
+        sighted(l, s);
+        l.colour.see(t, s.light->colour, s.light->colour_score, s.light->dark);
         l.coloured = l.coloured || l.colour.at(t) != LightColour::UNKNOWN;
         (s.light->arrow < 0 ? l.left : s.light->arrow > 0 ? l.right : l.straight) += s.light->score;
     }
@@ -244,8 +268,9 @@ void Posts::lights(Time t, const Place& car, const SightPlane& sight, const Scen
         Light l{next_id++, SightedPlace(car, sight.height(), s.ray.right, s.ray.down, s.range, s.range_sigma), car.h + kPi, 0, 0, 0, car, 0, 0, 0, {}, false};
         l.belief = 0.3f * s.light->score;
         l.looks = 1;
-        l.seen = t;
-        l.colour.see(t, s.light->colour, s.light->colour_score);
+        l.born = t;
+        sighted(l, s);
+        l.colour.see(t, s.light->colour, s.light->colour_score, s.light->dark);
         l.coloured = l.colour.at(t) != LightColour::UNKNOWN;
         (s.light->arrow < 0 ? l.left : s.light->arrow > 0 ? l.right : l.straight) += s.light->score;
         lights_.push_back(l);
@@ -302,6 +327,10 @@ void Posts::masts(Time t, const Place& car, const SightPlane& sight, const Scene
         believe(p.belief, a.foot >= 0 ? 0.35f : 0.15f);
         ++p.looks;
         p.seen = t;
+        if (p.looks_from.empty() || std::hypot(car.u - p.looks_from.back().u, car.v - p.looks_from.back().v) > kLookApart) {
+            if (p.looks_from.size() >= kLooksKept) p.looks_from.erase(p.looks_from.begin());
+            p.looks_from.push_back({car.u, car.v, car.h + std::atan(ray.right)});
+        }
         float ahead;
         const float rough = p.place.sigmaAhead(car, ahead), w = 1 / (0.05f + rough * rough / 25 + ahead * ahead * 1e-4f);
         const float up = lens - sight.ray(a.column, a.top).down * ahead;
@@ -321,6 +350,21 @@ void Posts::masts(Time t, const Place& car, const SightPlane& sight, const Scene
         car.in(posts_[i].place.u(), posts_[i].place.v(), x, y);
         if (x > 4 && x < 25 && wouldBeSeen(sight, look, static_cast<float>(x), static_cast<float>(y), std::min(1.0f, 0.5f * posts_[i].top))) posts_[i].belief *= 0.8f;
     }
+}
+
+/// Houses, fences, trees and people look like posts for some moments, and the distance of a single look is a guess. But as
+/// we drive past only something narrow that stands where we have put it is seen exactly in that direction every time.
+bool Posts::settled(const Post& p) {
+    const std::vector<Place>& all = p.looks_from;
+    if (all.size() < kSettledLooks || std::hypot(all.back().u - all.front().u, all.back().v - all.front().v) < kSettledWay) return false;
+    double sum = 0;
+    for (const Place& from : all) {
+        double ahead, aside;
+        from.in(p.place.u(), p.place.v(), ahead, aside);
+        const double usual = kAside + kAsideFar * std::max(2.0, ahead);
+        sum += aside * aside / (usual * usual);
+    }
+    return sum < kStray * kStray * static_cast<double>(all.size());
 }
 
 void Posts::forget(const Place& car) {
@@ -397,30 +441,34 @@ void Posts::publish(Time t, const Place& car, const std::vector<Section>& road, 
         return std::clamp(1.75f - 0.75f * p.sigma() / allowed, 0.0f, 1.0f);
     };
     for (const Light& l : lights_) {
-        if (l.looks < 2) continue;
+        // At night street lamps, windows and signs look like lights: only one that has shown its colour is one.
+        // What is larger and further away than a light does not stay where it was put as we drive.
+        if (l.looks < 2 || (l.dark && (!l.coloured || t < l.born + kFollowed))) continue;
         Thing o;
         o.id = l.id;
         o.kind = ThingKind::TRAFFIC_LIGHT;
         o.confidence = l.belief * place(l.place, o);
         o.width = o.depth = kHousingWidth;
         o.bottom = std::max(0.3f, l.place.z() - kHousing / 2);
+        if (t < l.seen + kInPicture) o.sight = l.sight;
         if (o.x > 6 && o.bottom < kClearance && std::fabs(o.y) < kOurs + 0.02f * o.x && onOurRoad(l.place, car, road, field)) {
             // It cannot stand on our way, so it hangs: further away and higher on the same line of sight.
             const float up = o.bottom + kHousing / 2 - lens_, times = up > 0 ? (kClearance + kHousing / 2 - lens_) / up : kInf;
             if (times > kFurther) continue;
             o.x *= times;
             o.y *= times;
+            o.sight.height *= times;
             o.bottom = kClearance;
         }
         o.height = o.bottom + kHousing;
         o.heading = static_cast<float>(std::remainder(l.face - car.h, 2 * kPi));
-        o.colour = l.colour.at(t);
+        o.colour = l.dark && std::hypot(car.u - l.last.u, car.v - l.last.v) > kLostAfter ? LightColour::UNKNOWN : l.colour.at(t);
         o.arrow = l.left > l.straight && l.left > l.right ? -1 : l.right > l.straight ? 1 : 0;
         o.ours = l.id == ours_;
         out.push_back(o);
     }
     for (const Post& p : posts_) {
-        if (p.looks < 3 || p.top < 0.5f || onOurRoad(p.place, car, road, field) || amidRoad(p.place, car, field)) continue;
+        if (!settled(p) || p.top < 0.5f || onOurRoad(p.place, car, road, field) || amidRoad(p.place, car, field)) continue;
         Thing o;
         o.id = p.id;
         o.confidence = p.belief * place(p.place, o);

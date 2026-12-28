@@ -12,6 +12,7 @@ struct Known {
     Way   way;
     float open_ms = 0, first_ms = 0, ms = 0, error = 0;
     std::string problem;           ///< Empty = usable
+    float again_ms = 0, own_mb = 0, phone_mb = 0;                  ///< As in NetTrial::Result
 };
 
 /// Ways that make sense for these files, in the order of the trial: the CPU gives the answers for the others.
@@ -35,12 +36,13 @@ class NetState {
 public:
     NetState(const std::string& path, const NetHost& host);
 
-    /// Takes over crashes that happened since the last call.
+    /// Takes over crashes and drivers that did not come back since the last call.
     std::vector<Known> load() const;
-    void save(const std::vector<Known>& known) const;
+    bool save(const std::vector<Known>& known) const;      ///< False if there is no room for it
     void forget() const;
     std::string guardFile(Way way) const;
     std::string crashFile(Way way) const;
+    std::string hangFile(Way way) const;
 
 private:
     std::string wayFile(Way way, const char* ending) const;
@@ -51,7 +53,7 @@ private:
 /**
  * Stands while a driver does something for the first time. If the process dies meanwhile, the file stays
  * and tells the next start what happened: a crash forbids the way at once; an end from outside (app closed,
- * battery empty) is forgiven twice.
+ * battery empty) is forgiven twice, one that we wanted (withdraw()) always.
  */
 class NetGuard {
 public:
@@ -62,6 +64,9 @@ public:
     NetGuard& operator=(const NetGuard&) = delete;
     bool standing() const { return fd_ >= 0; }
     bool busy() const { return busy_; }        ///< Somebody else is still at it
+    bool interrupted() const { return interrupted_; }          ///< The one before did not come to an end
+    /// This process is about to end because we want it. No guard stands any more, also none that comes now.
+    static void withdraw();
 
     enum class Left : uint8_t { NOTHING, BUSY, INTERRUPTED, CRASHED };
     /// What an earlier process left there.
@@ -70,7 +75,19 @@ public:
 private:
     std::string file_;
     int fd_ = -1;
-    bool busy_ = false;
+    bool busy_ = false, interrupted_ = false;
+};
+
+/**
+ * A chip that does not answer in time. Its mark stays if the driver never comes back; with the second mark the way is
+ * given up. A chip that answers a little late was only slow: then the mark goes away again.
+ */
+class NetHang {
+public:
+    static void note(const std::string& file);
+    static void isBack(const std::string& file, bool only_slow);
+    static bool now(const std::string& file);                  ///< A thread of this process is still waiting for it
+    static bool often(const std::string& file);
 };
 
 /**
@@ -91,6 +108,10 @@ private:
     std::string file_;
     int place_ = -1;
 };
+
+void removeFolder(const std::string& folder);
+/// Everything in it survives an empty battery.
+void keepFolder(const std::string& folder);
 
 } // namespace miles
 

@@ -10,7 +10,9 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <string>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -32,12 +34,26 @@ std::string folder() {
 struct Fake {
     int   ms = 4;
     bool  missing = false, abort_at_open = false, kill_at_open = false, hang_at_open = false;
-    int   abort_at = -1, fail_at = -1, hang_at = -1, slow_from = -1, nan_at = -1;     // pass
+    int   abort_at = -1, fail_at = -1, hang_at = -1, late_at = -1, nan_at = -1;       // pass
+    bool  heats = false;                                                 // ten times slower while `hot`
+    int   open_ms = 0, close_ms = 0;
     float wrong = 0;                                                     // added to every number
     bool  nan = false, frozen = false;                                   // always gives its first answer
 };
-std::map<std::string, Fake> fakes;
+
+/// The drivers of the present phone. A thread of an earlier phone may still ask for its own.
+class Fakes {
+public:
+    void operator=(std::map<std::string, Fake> all) { const std::lock_guard<std::mutex> lock(mutex_); all_ = std::move(all); }
+    void set(const std::string& name, const Fake& f) { const std::lock_guard<std::mutex> lock(mutex_); all_[name] = f; }
+    template <typename F> void change(const std::string& name, F f) { const std::lock_guard<std::mutex> lock(mutex_); f(all_[name]); }
+    Fake of(const std::string& name) { const std::lock_guard<std::mutex> lock(mutex_); return all_[name]; }
+private:
+    std::mutex mutex_;
+    std::map<std::string, Fake> all_;
+} fakes;
 std::atomic<int> opened[5];
+std::atomic<bool> hot{false};
 
 int number(Way w) { return w == kNpu8 ? 0 : w == kNpu ? 1 : w == kGpu ? 2 : w == kCpu8 ? 3 : 4; }
 
@@ -49,11 +65,13 @@ public:
         const float step = way.bytes ? 0.5f : 0.0f;
         steps = {step, step};
     }
+    ~FakeRunner() override { std::this_thread::sleep_for(std::chrono::milliseconds(fake_.close_ms)); }
     bool run(const std::vector<std::vector<float>>& in, std::vector<std::vector<float>>& out) override {
         const int now = pass_++;
         if (now == fake_.abort_at) std::abort();
         if (now == fake_.hang_at) std::this_thread::sleep_for(std::chrono::seconds(30));
-        std::this_thread::sleep_for(std::chrono::milliseconds(fake_.slow_from >= 0 && now >= fake_.slow_from ? 10 * fake_.ms : fake_.ms));
+        if (now == fake_.late_at) std::this_thread::sleep_for(std::chrono::milliseconds(800));
+        std::this_thread::sleep_for(std::chrono::milliseconds(fake_.heats && hot ? 10 * fake_.ms : fake_.ms));
         if (now == fake_.fail_at) return false;
         if (fake_.frozen && now > 0) return true;
         for (size_t k = 0; k < 3; ++k) {
@@ -71,10 +89,11 @@ private:
 
 std::unique_ptr<Runner> openFake(const std::string&, Way way, int, const NetHost&, std::string& problem) {
     ++opened[number(way)];
-    const Fake f = fakes[wayName(way)];
+    const Fake f = fakes.of(wayName(way));
     if (f.abort_at_open) std::abort();
     if (f.kill_at_open) raise(SIGKILL);
     if (f.hang_at_open) std::this_thread::sleep_for(std::chrono::seconds(30));
+    std::this_thread::sleep_for(std::chrono::milliseconds(f.open_ms));
     if (f.missing) { problem = "no driver"; return nullptr; }
     return std::make_unique<FakeRunner>(way, f);
 }
@@ -82,8 +101,10 @@ std::unique_ptr<Runner> openFake(const std::string&, Way way, int, const NetHost
 /// New phone: drivers as given, all others fast and right.
 NetHost phone(const std::map<std::string, Fake>& given) {
     fakes = {{"CPU", {60}}, {"CPU int8", {30}}, {"GPU", {20}}, {"NPU", {1}}, {"NPU int8", {1}}};
-    for (const auto& [name, fake] : given) fakes[name] = fake;
+    for (const auto& [name, fake] : given) fakes.set(name, fake);
     for (auto& o : opened) o = 0;
+    hot = false;
+    setPhoneCool(false);
     const NetHost host{"/lib", folder(), "app 1, build A"};
     setNetHost(host);
     replaceRunner(openFake);
@@ -183,6 +204,7 @@ void testChoice() {
     CHECK(all.size() == 4 && !result(all, "NPU int8"));           // 8 bits on the NPU are not needed
     CHECK(!NetTrial::needed(kSmall));
     for (const auto& r : all) CHECK(r.problem.empty() && r.ms > 0 && r.first_ms > 0 && r.error < 0.01f && r.net == "small.tflite");
+    CHECK(result(all, "NPU")->again_ms > 0 && result(all, "CPU")->again_ms == 0);
     CHECK(result(all, "CPU")->ms >= 20);
 
     // The next start knows the answer: the CPU helps out until the NPU is ready.
@@ -204,11 +226,11 @@ void testChoice() {
     CHECK(NetTrial::run(kSmall, 1, 0.05f, false).size() == 4 && opened[number(kGpu)] == 0);
     NetTrial::forget(kSmall);
     all = NetTrial::run(kSmall, 1, 0.05f, true);                  // "Measure this phone"
-    CHECK(all.size() == 5 && result(all, "NPU int8") && opened[number(kGpu)] == 1);
+    CHECK(all.size() == 5 && result(all, "NPU int8") && opened[number(kGpu)] == 2);
 
     // A small network: the CPU is quick enough, other chips are not even asked.
     NetTrial::forget(kSmall);
-    fakes["CPU"].ms = 1;
+    fakes.change("CPU", [](Fake& f) { f.ms = 1; });
     for (auto& o : opened) o = 0;
     all = NetTrial::run(kSmall, 1, 0.05f, false);
     CHECK(chosen(all) == "CPU" && opened[number(kGpu)] == 0 && opened[number(kNpu)] == 0 && !NetTrial::needed(kSmall));
@@ -284,7 +306,7 @@ void testSecondChance() {
         return way == kNpu && tries++ == 0 ? std::make_unique<FakeRunner>(way, once) : std::move(r);
     });
     const auto all = NetTrial::run(kSmall, 1, 0.05f, false);
-    CHECK(tries == 2 && chosen(all) == "NPU");
+    CHECK(tries == 3 && chosen(all) == "NPU");
 }
 
 void testCrash() {
@@ -349,9 +371,24 @@ void testCrashInDrive() {
     CHECK(driveElsewhere(passes) == 0 && best() == "NPU");
     CHECK(driveElsewhere([](Net&) { raise(SIGKILL); }) == SIGKILL && best() == "NPU");      // closed by the driver
     CHECK(driveElsewhere([](Net&) { raise(SIGKILL); }) == SIGKILL && best() == "NPU");
-    fakes["NPU"].abort_at = 40;
+    fakes.change("NPU", [](Fake& f) { f.abort_at = 40; });
     CHECK(driveElsewhere(passes) == SIGABRT && best() == "GPU");
     CHECK(result(NetTrial::results(kSmall), "NPU")->problem == "crashed");
+
+    // The storage is full when the next drive reads the mark: it stays until there is room for the answer.
+    phone({});
+    CHECK(trialElsewhere() == 0);
+    fakes.change("NPU", [](Fake& f) { f.abort_at = 40; });
+    CHECK(driveElsewhere(passes) == SIGABRT);
+    const pid_t child = fork();
+    if (child == 0) {
+        signal(SIGXFSZ, SIG_IGN);
+        const rlimit nothing{0, RLIM_INFINITY};
+        _exit(setrlimit(RLIMIT_FSIZE, &nothing) == 0 && best() == "GPU" ? 0 : 9);
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    CHECK(status == 0 && best() == "GPU");
 
     // On another thread the reason is not sure: the chip loses its place when it happens in two drives in a row.
     phone({});
@@ -362,16 +399,230 @@ void testCrashInDrive() {
     CHECK(driveElsewhere(elsewhere) == SIGABRT && best() == "GPU");
 }
 
-/// One chip that hangs while it prepares itself does not hold up the other one.
+/// A drive begins while a driver prepares a network: the trial ends at once, and nobody calls that a crash.
+void testWantedEnd() {
+    Fake slow;
+    slow.hang_at_open = true;
+    const NetHost host = phone({{"NPU", slow}});
+    const std::string store = cacheFolder(host, kNpu, kSmall);
+    for (int i = 0; i < 4; ++i) {
+        int ready[2];
+        CHECK(pipe(ready) == 0);
+        const pid_t child = fork();
+        if (child == 0) {
+            alarm(20);
+            replaceRunner([&](const std::string& path, Way way, int threads, const NetHost& h, std::string& problem) {
+                if (way == kNpu && !(makeFolder(store) && std::ofstream(store + "/program") << "half" && write(ready[1], "1", 1) == 1)) _exit(8);
+                return openFake(path, way, threads, h, problem);
+            });
+            std::thread([] { NetTrial::run(kSmall, 1, 0.05f, false); }).detach();
+            char c;
+            if (read(ready[0], &c, 1) == 1) NetTrial::die();
+            _exit(9);
+        }
+        const auto begin = std::chrono::steady_clock::now();
+        int status = 0;
+        waitpid(child, &status, 0);
+        CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL && seconds(begin) < 1);
+        close(ready[0]);
+        close(ready[1]);
+    }
+    CHECK(!result(NetTrial::results(kSmall), "NPU") && NetTrial::needed(kSmall));
+
+    // What the driver had written by then is only half a file. A drive must not read it.
+    CHECK(access((store + "/program").c_str(), F_OK) == 0);
+    static std::string seen;
+    seen = store + "/program";
+    static std::atomic<int> read_half;
+    read_half = 0;
+    fakes.set("NPU", {1});
+    replaceRunner([](const std::string& path, Way way, int threads, const NetHost& h, std::string& problem) {
+        if (way == kNpu && access(seen.c_str(), F_OK) == 0) ++read_half;
+        return openFake(path, way, threads, h, problem);
+    });
+    NetState(kSmall, host).save({{kNpu, 1, 1, 1, 0, ""}, {kCpu8, 1, 1, 30, 0, ""}});
+    Net net;
+    CHECK(net.open(kSmall, 1) && waitFor(net, Chip::NPU) && read_half == 0);
+    // Complete files stay: the next drive starts quickly with them.
+    CHECK(makeFolder(store) && std::ofstream(store + "/program") << "whole");
+    CHECK(net.open(kSmall, 1) && waitFor(net, Chip::NPU) && read_half == 1);
+    // The trial measures how long a new phone needs, so it begins without them.
+    NetTrial::forget(kSmall);
+    CHECK(chosen(NetTrial::run(kSmall, 1, 0.05f, false)) == "NPU" && read_half == 1);
+}
+
+/// What the driver has stored is wrong when it is read: the trial notices, not the drive.
+void testOwnStore() {
+    phone({});
+    static std::atomic<int> npu;
+    npu = 0;
+    replaceRunner([](const std::string& path, Way way, int threads, const NetHost& h, std::string& problem) -> std::unique_ptr<Runner> {
+        if (!(way == kNpu) || ++npu % 2 == 1) return openFake(path, way, threads, h, problem);
+        problem = "prepare: error 2";
+        return nullptr;
+    });
+    const auto all = NetTrial::run(kSmall, 1, 0.05f, false);
+    CHECK(result(all, "NPU") && result(all, "NPU")->problem == "from its own store: prepare: error 2");
+    CHECK(chosen(all) == "NPU int8");
+}
+
+/// A chip that does not come back is treated like one that crashes: after the second time it is left out.
+void testHangInDrive() {
+    const auto best = [] { return chosen(NetTrial::results(kSmall)); };
+    const auto left = [](Net& net) {
+        for (int i = 0; i < 80; ++i) if (!net.run()) _exit(9);
+        if (net.chip() == Chip::NPU) _exit(10);
+        // The next drive of the same process does not even ask: the driver still hangs.
+        const int before = opened[number(kNpu)];
+        Net next;
+        if (!next.open(kSmall, 1) || !waitFor(next, Chip::GPU) || opened[number(kNpu)] != before) _exit(11);
+        _exit(0);
+    };
+    phone({});
+    CHECK(trialElsewhere() == 0 && best() == "NPU");
+    fakes.change("NPU", [](Fake& f) { f.hang_at = 40; });
+    CHECK(driveElsewhere(left) == 0 && best() == "NPU");
+    CHECK(driveElsewhere(left) == 0 && best() == "GPU");
+    CHECK(result(NetTrial::results(kSmall), "NPU")->problem == "does not answer, twice during a drive");
+    NetTrial::forget(kSmall);
+    CHECK(!result(NetTrial::results(kSmall), "NPU"));
+
+    // Late, but it comes back: that was the heat or another app.
+    phone({});
+    CHECK(trialElsewhere() == 0);
+    fakes.change("NPU", [](Fake& f) { f.late_at = 40; });
+    for (int i = 0; i < 3; ++i) CHECK(driveElsewhere([](Net& net) {
+        for (int k = 0; k < 80; ++k) if (!net.run()) _exit(9);
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        _exit(net.chip() == Chip::NPU ? 10 : 0);
+    }) == 0 && best() == "NPU");
+
+    // The same while the driver prepares the network: the next chip takes its place, and the pictures go on.
+    phone({});
+    CHECK(trialElsewhere() == 0);
+    fakes.change("NPU", [](Fake& f) { f.hang_at_open = true; });
+    netTimes().prepare = std::chrono::milliseconds(300);
+    for (int i = 0; i < 2; ++i) {
+        CHECK(best() == "NPU");
+        const pid_t child = fork();
+        if (child == 0) {
+            Net net;
+            _exit(net.open(kSmall, 1) && waitFor(net, Chip::GPU) ? 0 : 9);
+        }
+        int status = 0;
+        waitpid(child, &status, 0);
+        CHECK(status == 0);
+    }
+    netTimes() = {};
+    CHECK(best() == "GPU");
+}
+
+/// After a crash of the app the rest of the drive stays on the CPU.
+void testCareful() {
+    phone({});
+    CHECK(chosen(NetTrial::run(kSmall, 1, 0.05f, false)) == "NPU");
+    for (auto& o : opened) o = 0;
+    setNetsCareful(true);
+    CHECK(chosen(NetTrial::results(kSmall)) == "CPU int8");
+    Net net;
+    CHECK(net.open(kSmall, 1));
+    for (int i = 0; i < 20; ++i) CHECK(net.run() && net.chip() == Chip::CPU);
+    CHECK(!net.waits() && opened[number(kNpu)] == 0 && opened[number(kGpu)] == 0);
+    setNetsCareful(false);
+    CHECK(chosen(NetTrial::results(kSmall)) == "NPU" && net.open(kSmall, 1) && waitFor(net, Chip::NPU));
+}
+
+/// Heat makes the GPU slower than the CPU. It comes back when the phone has been cool for a while, and no picture waits for that.
+void testHeat() {
+    Fake gpu{8};
+    gpu.heats = true;
+    phone({{"NPU", {1, true}}, {"NPU int8", {1, true}}, {"GPU", gpu}});
+    NetTrial::run(kSmall, 1, 0.05f, false);
+    netTimes().cool = std::chrono::milliseconds(400);
+    fakes.change("GPU", [](Fake& f) { f.open_ms = f.close_ms = 400; });
+    fakes.change("CPU int8", [](Fake& f) { f.open_ms = 400; });
+    Net net;
+    CHECK(net.open(kSmall, 1) && waitFor(net, Chip::GPU));
+    float longest = 0;
+    const auto until = [&](Chip chip, float limit) {
+        for (const auto begin = std::chrono::steady_clock::now(); seconds(begin) < limit;) {
+            const auto pass = std::chrono::steady_clock::now();
+            CHECK(net.run());
+            longest = std::max(longest, seconds(pass));
+            if (net.chip() == chip) return true;
+        }
+        return false;
+    };
+    for (int i = 0; i < 3; ++i) {
+        hot = true;
+        CHECK(until(Chip::CPU, 8) && net.milliseconds() < 80);
+        hot = false;
+        if (i == 0) CHECK(!until(Chip::GPU, 1.5f));               // nobody said that the phone is cool
+        setPhoneCool(true);
+        const auto begin = std::chrono::steady_clock::now();
+        CHECK(until(Chip::GPU, 4) && seconds(begin) > 0.35f);
+        CHECK(net.milliseconds() < 30);
+        setPhoneCool(false);
+    }
+    CHECK(longest < 0.2f);
+    hot = true;                                                   // three times are enough
+    CHECK(until(Chip::CPU, 8));
+    hot = false;
+    setPhoneCool(true);
+    CHECK(!until(Chip::GPU, 1.5f));
+
+    // The phone is cool, the chip is still slow: it does not get the network.
+    setPhoneCool(false);
+    CHECK(net.open(kSmall, 1) && waitFor(net, Chip::GPU));
+    hot = true;
+    CHECK(until(Chip::CPU, 8));
+    setPhoneCool(true);
+    const int before = opened[number(kGpu)];
+    CHECK(!until(Chip::GPU, 3) && opened[number(kGpu)] > before);
+
+    // Wrong numbers are no question of heat.
+    Fake fails{8};
+    fails.fail_at = 40;
+    fakes.set("GPU", fails);
+    CHECK(net.open(kSmall, 1) && waitFor(net, Chip::GPU) && until(Chip::CPU, 4));
+    CHECK(!until(Chip::GPU, 1.5f));
+    netTimes() = {};
+}
+
+/// What the phone tells about its drivers: every library with its answer.
+void testDrivers() {
+    const NetHost host{folder(), folder(), "b"};
+    for (const char* name : {"libLiteRt.so", "libLiteRtDispatch_Qualcomm.so", "libLiteRtCompilerPlugin_Qualcomm.so", "libQnnHtpV79Stub.so", "libother.so"})
+        std::ofstream(host.library_dir + "/" + name) << "no library";
+    std::ofstream(host.library_dir + "/libQnnHtp.so") << "no library v2.5 but v2.53.0.261127142438 is written in it";
+    const auto all = describeDrivers(host, {"QTI", "SM8750", "qcom", "sun"});
+    const auto has = [&](const std::string& text) {
+        return std::count_if(all.begin(), all.end(), [&](const std::string& l) { return l.find(text) != std::string::npos; });
+    };
+    CHECK(has("\"SM8750\"") == 1 && has("processor: ") == 1 && has(" MHz") + has("unknown speed") == 1);
+    CHECK(has(host.library_dir) >= 1 && has("  libQnnHtpV79Stub.so 10 bytes") == 1 && has("libother") == 0);
+    CHECK(has("LiteRT: binary interface 1.") == 1);
+    CHECK(has("maker of the NPU: Qualcomm") == 1 && has("QNN: build 2.53.0.261127142438") == 1);
+    for (const char* name : {"libLiteRtDispatch_Qualcomm.so", "libQnnHtp.so", "libQnnHtpV79Stub.so"})
+        CHECK(has(std::string("load ") + name + ": " + "/") == 1);        // the words of the system begin with the file
+    CHECK(has("load libcdsprpc.so (of the phone): ") == 1 && has("load libOpenCL.so (of the phone): ") == 1);
+    const auto packed = describeDrivers({"/none", "", ""}, {});
+    CHECK(std::any_of(packed.begin(), packed.end(), [](const std::string& l) { return l.find("no libraries here") != std::string::npos; }));
+}
+
+/// One chip that hangs while it prepares itself does not hold up the other one, nor the next network.
 void testHangAtOpen() {
     Fake hangs;
     hangs.hang_at_open = true;
     const NetHost host = phone({{"NPU", hangs}});
-    std::thread([host] { std::string why; openRunner(kSmall, kNpu, 1, host, why); }).detach();
-    while (opened[number(kNpu)] == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     const auto begin = std::chrono::steady_clock::now();
-    std::string why;
-    CHECK(openRunner(kSmall, kGpu, 1, host, why) && seconds(begin) < 5);
+    const std::vector<std::vector<float>> picture{std::vector<float>(72)};
+    Watched npu(kSmall, kNpu, 1, host, picture, {}), gpu(kSmall, kGpu, 1, host, picture, {});
+    CHECK(gpu.waitOpen(std::chrono::seconds(5)) && npu.state() == Watched::State::OPENING);
+    Watched next(kSmall, kNpu8, 1, host, picture, {});
+    CHECK(!next.waitOpen(std::chrono::milliseconds(100)) && next.state() == Watched::State::OPENING);
+    npu.giveUp();
+    CHECK(!next.waitOpen(std::chrono::seconds(5)) && next.problem() == kStuck && seconds(begin) < 5);
 }
 
 /// A network that is still being prepared elsewhere: wait for it, and do not remember it as an error.
@@ -449,15 +700,6 @@ void testDrive() {
     for (int i = 0; i < 80; ++i) if (!net.run()) ++lost;
     CHECK(refused > 6 && lost > 0 && lost < 6 && net.run());
 
-    // Heat: the GPU becomes slower than the CPU.
-    f = {8};
-    f.slow_from = 40;
-    phone({{"NPU", {1, true}}, {"NPU int8", {1, true}}, {"GPU", f}});
-    NetTrial::run(kSmall, 1, 0.05f, false);
-    CHECK(net.open(kSmall, 1) && waitFor(net, Chip::GPU));
-    CHECK(waitFor(net, Chip::CPU, 200));
-    CHECK(net.milliseconds() < 80);
-
     // Nothing works, not even the CPU: an error, no crash.
     f = {};
     f.fail_at = 0;
@@ -493,11 +735,12 @@ void testState() {
 
     const NetHost host = phone({});
     const NetState state(kSmall, host);
-    state.save({{kGpu, 100, 20, 5, 0.5f, ""}, {kNpu, 1, 2, 0, 0, "text with\nline break"}});
+    state.save({{kGpu, 100, 20, 5, 0.5f, "", 7.5f, 120, 340}, {kNpu, 1, 2, 0, 0, "text with\nline break"}});
     const auto back = state.load();
     CHECK(back.size() == 2 && back[0].way == kGpu && back[1].problem == "text with line break");
     NEAR(back[0].ms, 5, 0.01);
     NEAR(back[0].error, 0.5, 0.001);
+    CHECK(back[0].again_ms == 7.5f && back[0].own_mb == 120 && back[0].phone_mb == 340 && back[1].again_ms == 0);
 
     // Damaged file: whatever is readable, never a crash.
     const std::string file = host.state_dir + "/small.tflite.ways";
@@ -557,12 +800,18 @@ int main() {
     testBrokenFiles();
     testCrash();                              // before the first thread is started: it forks
     testCrashInDrive();
+    testHangInDrive();
+    testWantedEnd();
     testChoice();
     testRefusals();
     testTogether();
     testSecondChance();
+    testOwnStore();
+    testCareful();
     testBusy();
     testDrive();
+    testHeat();
+    testDrivers();
     testState();
     testRace();
     testTolerance();

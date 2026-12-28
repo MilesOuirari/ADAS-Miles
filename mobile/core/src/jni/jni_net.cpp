@@ -2,7 +2,6 @@
 
 #include "miles/log.hpp"
 #include "miles/net.hpp"
-#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <exception>
@@ -12,8 +11,6 @@
 using namespace miles;
 
 namespace {
-
-std::atomic<bool> stop_trial{false};
 
 /// Paths of the app's own folders and texts made by this library are plain ASCII.
 std::string text(JNIEnv* env, jstring s) {
@@ -40,7 +37,8 @@ std::string lines(const std::vector<NetTrial::Result>& results) {
     std::string t;
     for (const NetTrial::Result& r : results)
         t += clean(r.net) + "\t" + r.way + "\t" + (r.chosen ? "1" : "0") + "\t" + number(r.open_ms) + "\t" + number(r.first_ms) + "\t" +
-             number(r.ms) + "\t" + number(r.error) + "\t" + clean(r.problem) + "\n";
+             number(r.ms) + "\t" + number(r.error) + "\t" + number(r.again_ms) + "\t" + number(r.own_mb) + "\t" + number(r.phone_mb) + "\t" +
+             clean(r.problem) + "\n";
     return t;
 }
 
@@ -68,6 +66,10 @@ JNI(void, netHost)(JNIEnv* env, jobject, jstring libraries, jstring state, jstri
     catch (const std::exception& e) { logError("netHost: %s", e.what()); }
 }
 
+JNI(void, netPhoneCool)(JNIEnv*, jobject, jboolean cool) { setPhoneCool(cool); }
+
+JNI(void, netsCareful)(JNIEnv*, jobject, jboolean careful) { setNetsCareful(careful); }
+
 JNI(jstring, netStatus)(JNIEnv* env, jobject) {
     return table(env, "netStatus", [] { return lines(netStatus()); });
 }
@@ -83,11 +85,20 @@ JNI(void, netTrialForget)(JNIEnv* env, jobject, jstring path) {
     catch (const std::exception& e) { logError("netTrialForget: %s", e.what()); }
 }
 
-JNI(void, netTrialStop)(JNIEnv*, jobject, jboolean stop) { stop_trial = stop; }
+
+JNI(void, netTrialDie)(JNIEnv*, jobject) { NetTrial::die(); }
+
+JNI(jstring, netDrivers)(JNIEnv* env, jobject) {
+    return table(env, "netDrivers", [] {
+        std::string t;
+        for (const std::string& line : NetTrial::drivers()) t += clean(line) + "\n";
+        return t;
+    });
+}
 
 JNI(jstring, netTrial)(JNIEnv* env, jobject, jstring path, jint threads, jfloat seconds, jboolean all) {
     return table(env, "netTrial", [&] {
-        return lines(NetTrial::run(text(env, path), threads, seconds, all, [] { return stop_trial.load(); }));
+        return lines(NetTrial::run(text(env, path), threads, seconds, all));
     });
 }
 
@@ -106,6 +117,6 @@ JNI(jstring, netTogether)(JNIEnv* env, jobject, jstring loads, jint threads, jfl
             load.highest = slow ? Chip::CPU : Chip::NPU;
             all.push_back(load);
         }
-        return lines(NetTrial::together(all, threads, seconds, [] { return stop_trial.load(); }));
+        return lines(NetTrial::together(all, threads, seconds));
     });
 }

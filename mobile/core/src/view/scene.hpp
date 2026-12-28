@@ -33,6 +33,7 @@ struct Actor {
     ModelId  model = ModelId::CAR;
     V2    pos, vel;                ///< Centre of the body, relative speed
     float heading = 0;             ///< Where it faces, clockwise from straight ahead [rad]
+    float front = 0;               ///< 1: it is known which end is the front; 0: drawn without front and rear, `heading` may be the other way round
     float length = 4.4f, width = 1.8f, height = 1.5f;
     float alpha = 0;               ///< 0..1, fades
     float certainty = 0;           ///< 0..1, follows Track::reliable
@@ -46,7 +47,7 @@ struct Actor {
     float other_class = 0;         ///< How long another class was reported [s]
     float turned_round = 0;        ///< How long the opposite direction was reported [s]
     float turning = 0;             ///< How fast it turns over the ground, clockwise [rad/s]
-    bool  measured_heading = false;///< It faces where the camera says, not along the road
+    bool  faces = false;           ///< Its direction is measured, down to front and rear
     bool  seen = false;            ///< In the current state
 };
 

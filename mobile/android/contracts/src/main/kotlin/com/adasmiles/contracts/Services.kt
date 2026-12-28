@@ -12,6 +12,8 @@ enum class Problem {
     TOO_HOT, STORAGE_FULL, NO_GYROSCOPE, MODEL_FAILED, NOTIFICATIONS_OFF,
     /** The phone's own volume is down, so warnings cannot be heard although the driver wants them. */
     SOUND_OFF,
+    /** The phone is too full for the large networks. A small one finds vehicles, but no traffic lights and no directions. */
+    NETWORKS_MISSING,
 }
 
 data class DriveState(

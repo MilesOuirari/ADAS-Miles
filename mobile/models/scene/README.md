@@ -79,6 +79,15 @@ than 0.8 (about 80 to 88 % of all) are right in 97 to 99 %. With 8 bits 98.5 % o
 
 ## Limits
 
+- **In streets it was not trained on the pavement begins too late.** Against the labelled lidar of [PandaSet](https://pandaset.org) (San Francisco, 14 + 14
+  scenes by day, used for measuring only) the first pavement in a single picture lies 0.40 m too far out where the edge is within 4.5 m of our middle line, and
+  the map says the same (0.35 to 0.40 m). It is not the geometry: with the right labels of A2D2 the same map is wrong by 0.1 to 0.2 m without a side, and with this
+  network on A2D2 as well. The network calls the gutter and the face of the kerb road. Between 4.5 and 8 m the map is 0.6 to 0.9 m too far out, because pavement
+  seen between and behind parked cars is called road too. `scene_large` has the same errors. In the dark the first pavement of a single picture comes 0.4 to
+  1 m too early instead, so no constant can repair it. More towns with kerbs in the training can.
+- **Posts, lamps and signs are guesses in a single picture.** Half of those that the map used to show had nothing upright within 1.5 m. It now shows only what stood
+  in the same place in four looks on six metres of way: 14 of 16 right by day in 14 scenes that were not used for the rule (43 % of 194 before), but only 11 of 20
+  in 17 scenes at dusk and at night (42 % of 167 before). The price: 7 of 129 real posts are shown by day, 18 before.
 - **Car parks are not recognised**, they are called road or pavement. Street lamps: one head in five. Zebra crossings: hardly any in the two
   drives, so there is no number for them.
 - Fences and low walls are often taken for buildings or grass. Pavements are missed most often where they are not raised (country road).

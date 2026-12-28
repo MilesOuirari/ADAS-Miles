@@ -91,11 +91,12 @@ void direct(Detection& d) {
     constexpr float kAt = 6.28318531f / kBins;
     // The training wants every answer 1 / sqrt(12) rad wide; that width says nothing about the error.
     constexpr float kTaught = 1.0f / 12, kLeast = 0.06f;
-    constexpr float kLikely = 0.5f;        // share of the answer below which there is none
+    constexpr float kLikely = 0.75f;       // share of the answer below which there is none; it covers five eighths of all directions
     const int best = static_cast<int>(std::max_element(d.facing.begin(), d.facing.end()) - d.facing.begin());
     float share = 0, first = 0, second = 0;
     for (int off = -2; off <= 2; ++off) {
-        const float p = d.facing[static_cast<size_t>((best + off + kBins) % kBins)];
+        // Front and rear look alike: both together tell how the vehicle stands, the shares which way round.
+        const float p = d.facing[static_cast<size_t>((best + off + kBins) % kBins)] + d.facing[static_cast<size_t>((best + off + kBins + kBins / 2) % kBins)];
         share += p;
         first += p * static_cast<float>(off);
         second += p * static_cast<float>(off * off);

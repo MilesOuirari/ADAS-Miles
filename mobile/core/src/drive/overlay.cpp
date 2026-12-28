@@ -8,6 +8,7 @@ namespace {
 
 constexpr float kSureTurn   = 0.35f;        ///< Direction of a vehicle, one standard deviation [rad]
 constexpr float kSurePerson = 0.6f;
+constexpr float kFront      = 1.0f;         ///< From here on nobody knows which end is the front: a solid box with a front and an arrow would claim it
 constexpr float kShown      = 0.3f;         ///< Confidence from which something is drawn
 constexpr float kSure       = 0.6f;
 constexpr float kEdgeFrom   = 3.0f, kEdgeTo = 45.0f;       ///< Edges further away are only guessed [m]
@@ -16,7 +17,7 @@ constexpr float kAcross     = 1.0f;         ///< An edge that may lie this far o
 /// The box on the road, drawn so that it fills the measured rectangle.
 Overlay::Body body(const Track& o, const RoadView& view, const LiveState& s, float w, float h) {
     Overlay::Body b;
-    if (!(o.body.length > 0) || !std::isfinite(o.heading + o.heading_sigma) || !(o.box.width() > 1) || !(o.box.height() > 1)) return b;
+    if (!(o.body.length > 0) || !std::isfinite(o.heading) || !(o.heading_sigma < kFront) || !(o.box.width() > 1) || !(o.box.height() > 1)) return b;
     const float cs = std::cos(o.heading), sn = std::sin(o.heading), l = 0.5f * o.body.length, across = 0.5f * o.body.width;
     const float x = o.x + o.body.ahead + s.lens_to_bumper, y = o.y + o.body.right - s.lens_offset;
     const auto pixel = [&](float ahead, float right, float up, Overlay::Spot& p) { return view.toPixel(x + cs * ahead - sn * right, y + sn * ahead + cs * right, up, p.u, p.v); };
@@ -61,12 +62,15 @@ Overlay overlay(const LiveState& s) {
     advance(around, s.ego.speed, s.ego.yaw_rate, static_cast<float>(s.t - age - around.t));
     std::sort(around.things.begin(), around.things.end(), [](const Thing& a, const Thing& b) { return a.x < b.x; });
     for (const Thing& o : around.things) {
-        if (o.kind != ThingKind::TRAFFIC_LIGHT || o.confidence < kShown || o.x < 2) continue;
+        // Only what the picture shows gets a box, and where the picture shows it: the place on the road is less exact.
+        if (o.kind != ThingKind::TRAFFIC_LIGHT || o.confidence < kShown || o.x < 2 || !(o.sight.height > 0)) continue;
         Overlay::Light l;
-        float u0, v0, u1, v1;
-        if (!view.toPixel(o.x, o.y - s.lens_offset, o.height, u0, v0) || !view.toPixel(o.x, o.y - s.lens_offset, o.bottom, u1, v1)) continue;
-        const float half = 0.5f * o.width * s.cam.fx / o.x;
-        l.box = {(std::min(u0, u1) - half) / w, v0 / h, (std::max(u0, u1) + half) / w, v1 / h};
+        float u, v;
+        if (!view.toPixel(o.x, o.y - s.lens_offset, 0.5f * (o.bottom + o.height), u, v)) continue;
+        u += s.cam.fx * o.sight.right;
+        v += s.cam.fy * o.sight.down;
+        const float up = 0.5f * o.sight.height * s.cam.fy / o.x, across = up * o.width / std::max(0.1f, o.height - o.bottom);
+        l.box = {(u - across) / w, (v - up) / h, (u + across) / w, (v + up) / h};
         if (l.box.x1 < 0 || l.box.x0 > 1 || l.box.y1 < 0 || l.box.y0 > 1) continue;
         l.colour = o.colour;
         l.ours = o.ours;

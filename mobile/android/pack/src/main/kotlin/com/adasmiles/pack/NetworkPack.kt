@@ -1,22 +1,44 @@
 package com.adasmiles.pack
 
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.zip.CRC32
+
+/** Length and checksum of a file, to see whether it lies on the storage as it was meant. */
+data class Sum(val length: Long, val crc: Long) {
+    companion object {
+        fun of(bytes: ByteArray) = Sum(bytes.size.toLong(), CRC32().apply { update(bytes) }.value)
+        fun of(file: File): Sum = file.inputStream().use { from ->
+            val crc = CRC32()
+            val buffer = ByteArray(1 shl 16)
+            var length = 0L
+            while (true) {
+                val n = from.read(buffer)
+                if (n < 0) break
+                crc.update(buffer, 0, n)
+                length += n
+            }
+            Sum(length, crc.value)
+        }
+    }
+}
 
 /**
  * Several files of one neural network in a third of their size. The files (16-bit floats, 8 bits, another picture size)
  * hold the same weights, so these are stored once: 8 bits, the same as in the 8-bit file, and 4 more bits for the floats.
  * Everything else, and all of the 8-bit file, comes back byte by byte. The app unpacks once after the installation.
  *
- *     int MAGIC, int tensors, { int count, int channels, byte channelsLast, float scale[channels], byte coarse[count], byte fine[(count + 1) / 2] }
+ *     int MAGIC, long length of all files, int tensors, { int count, int channels, byte channelsLast, float scale[channels], byte coarse[count], byte fine[(count + 1) / 2] }
  *     int files, { short length, name, int pieces, { byte kind, int length, bytes | byte kind, int tensor } }
+ *     { long length, long crc } for every file as it comes out
  */
 object NetworkPack {
     const val ENDING = ".pack"
-    internal const val MAGIC = 0x314b504d
+    internal const val MAGIC = 0x324b504d
     internal const val RAW = 0
     internal const val BYTES = 1
     internal const val FLOATS = 2
@@ -25,30 +47,47 @@ object NetworkPack {
 
     private class Tensor(val coarse: Int, val fine: Int, val count: Int, val channelsLast: Boolean, val scale: FloatArray)
 
-    /** Writes every file of the pack to the stream that `open` gives for its name. */
+    /** Bytes that all files of the pack need. */
     @Throws(IOException::class)
-    fun unpack(pack: ByteArray, open: (String) -> OutputStream) {
-        try {
-            val b = ByteBuffer.wrap(pack).order(ByteOrder.LITTLE_ENDIAN)
-            if (b.getInt() != MAGIC) throw IOException("not a pack of networks")
-            val tensors = List(b.size(pack.size)) { tensor(b) }
-            repeat(b.size(pack.size)) {
-                val name = ByteArray(b.getShort().toInt()).also(b::get).decodeToString()
-                if (!name.all { it.isLetterOrDigit() || it in "._-" }) throw IOException("strange name in the pack")
-                open(name).use { out ->
-                    repeat(b.size(pack.size)) {
-                        when (b.get().toInt()) {
-                            RAW -> { val n = b.size(b.remaining()); out.write(pack, b.position(), n); b.position(b.position() + n) }
-                            BYTES -> tensors[b.getInt()].let { t -> out.write(pack, t.coarse, t.count) }
-                            FLOATS -> out.write(floats(pack, tensors[b.getInt()]))
-                            else -> throw IOException("the pack is damaged")
-                        }
+    fun room(pack: ByteArray): Long = reading {
+        val b = ByteBuffer.wrap(pack).order(ByteOrder.LITTLE_ENDIAN)
+        if (b.getInt() != MAGIC) throw IOException("not a pack of networks")
+        b.getLong()
+    }
+
+    /** Writes every file of the pack to the stream that `open` gives for its name. Returns what each one must be afterwards. */
+    @Throws(IOException::class)
+    fun unpack(pack: ByteArray, open: (String) -> OutputStream): Map<String, Sum> = reading {
+        val b = ByteBuffer.wrap(pack).order(ByteOrder.LITTLE_ENDIAN)
+        unpack(b, open).associateWith { Sum(b.getLong(), b.getLong()) }
+    }
+
+    private inline fun <T> reading(work: () -> T): T = try { work() }
+        catch (e: BufferUnderflowException) { throw IOException("the pack ends too early", e) }
+        catch (e: IndexOutOfBoundsException) { throw IOException("the pack is damaged", e) }
+        catch (e: IllegalArgumentException) { throw IOException("the pack is damaged", e) }
+
+    /** Everything but the sums. The names of the files. */
+    internal fun unpack(b: ByteBuffer, open: (String) -> OutputStream): List<String> {
+        val pack = b.array()
+        if (b.getInt() != MAGIC) throw IOException("not a pack of networks")
+        b.getLong()
+        val tensors = List(b.size(pack.size)) { tensor(b) }
+        return List(b.size(pack.size)) {
+            val name = ByteArray(b.getShort().toInt() and 0xffff).also(b::get).decodeToString()
+            if (!name.all { it.isLetterOrDigit() || it in "._-" }) throw IOException("strange name in the pack")
+            open(name).use { out ->
+                repeat(b.size(pack.size)) {
+                    when (b.get().toInt()) {
+                        RAW -> { val n = b.size(b.remaining()); out.write(pack, b.position(), n); b.position(b.position() + n) }
+                        BYTES -> tensors[b.getInt()].let { t -> out.write(pack, t.coarse, t.count) }
+                        FLOATS -> out.write(floats(pack, tensors[b.getInt()]))
+                        else -> throw IOException("the pack is damaged")
                     }
                 }
             }
-        } catch (e: BufferUnderflowException) { throw IOException("the pack ends too early", e)
-        } catch (e: IndexOutOfBoundsException) { throw IOException("the pack is damaged", e)
-        } catch (e: IllegalArgumentException) { throw IOException("the pack is damaged", e) }
+            name
+        }
     }
 
     private fun ByteBuffer.size(most: Int): Int = getInt().also { if (it !in 0..most) throw IOException("the pack is damaged") }

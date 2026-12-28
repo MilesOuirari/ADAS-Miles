@@ -14,49 +14,53 @@ Detection at(float x0, float y0, float x1, float y1) {
     return d;
 }
 
-using Colour = std::array<uint8_t, 3>;
-
-/// A dark street with a car at 100, 60, 160, 100 that is said to drive away (or to come), with these lamps left and right and this number plate.
-bool against(bool coming, Colour left, Colour right, Colour plate, ObjClass cls = ObjClass::CAR, float turned = 0) {
-    Image image;
-    image.cam.width = 200;
-    image.cam.height = 150;
-    image.rgb.assign(200 * 150 * 3, 20);
-    const auto paint = [&](int x, int y, Colour c) {
-        for (int row = y; row < y + 4; ++row) for (int k = x; k < x + 6; ++k) std::copy(c.begin(), c.end(), &image.rgb[static_cast<size_t>((row * 200 + k) * 3)]);
-    };
-    paint(106, 80, left);
-    paint(148, 80, right);
-    paint(127, 82, plate);
-    Detection d = at(100, 60, 160, 100);
-    d.cls = cls;
-    d.heading = (coming ? 3.1f : 0.1f) + turned;
+/// A look at a vehicle of this height that is said to face there, 0..15, and stands almost surely so.
+Detection look(float height, size_t way, float share = 0.9f) {
+    Detection d = at(0, 0, 1.2f * height, height);
+    d.facing.fill((1 - share) / 15);
+    d.facing[way] = share;
+    d.heading = 6.2832f * static_cast<float>(way) / 16;
     d.heading_sigma = 0.1f;
-    return facing::againstLamps(image, d);
+    return d;
+}
+/// Says nothing about the front any more, but still how it stands.
+bool eitherWay(const Detection& d, size_t way) {
+    bool same = true;
+    float sum = 0;
+    for (size_t k = 0; k < 16; ++k) { same = same && d.facing[k] == d.facing[(k + 8) % 16]; sum += d.facing[k]; }
+    NEAR(sum, 1, 1e-4);
+    return same && d.facing[way] > 0.4f && d.facing[(way + 4) % 16] < 0.05f;
 }
 
-void lamps() {
-    constexpr Colour kWhite{250, 250, 255}, kRed{230, 40, 50}, kPink{255, 130, 140}, kDark{20, 20, 20};
-    CHECK(against(false, kWhite, kWhite, kDark) && !against(true, kWhite, kWhite, kWhite));
-    CHECK(against(true, kRed, kRed, kWhite) && !against(false, kRed, kRed, kWhite));
-    CHECK(against(true, kPink, kPink, kWhite));                // too bright for the camera
-    CHECK(!against(false, kWhite, kDark, kWhite) && !against(true, kRed, kDark, kDark));       // one alone can be anything
-    CHECK(!against(false, kDark, kDark, kWhite) && !against(true, kDark, kDark, kWhite));      // the number plate
-    CHECK(!against(false, kWhite, kWhite, kDark, ObjClass::CAR, 1.5f));                        // seen from the side
-    CHECK(!against(false, kWhite, kWhite, kDark, ObjClass::PERSON));
-    Detection d = at(-50, -20, 500, 300);                      // reaches out of the picture; no picture at all
-    d.heading_sigma = 0.1f;
-    CHECK(!facing::againstLamps(Image(), d));
-    Image dark;
-    dark.cam.width = dark.cam.height = 40;
-    dark.rgb.assign(40 * 40 * 3, 20);
-    CHECK(!facing::againstLamps(dark, d));
+/// Which end is the front can only be seen close up and by day.
+void fronts() {
+    for (const size_t way : {size_t{0}, size_t{8}, size_t{3}}) {
+        Detection day = look(80, way), dark = day, whole = day, small = look(48, way), just = look(52, way);
+        facing::doubt(day, true, false, 1280);
+        CHECK(day.facing[way] > 0.8f);
+        facing::doubt(just, true, false, 1280);
+        CHECK(just.facing[way] > 0.8f);
+        facing::doubt(dark, true, true, 1280);                 // two lamps are all there is
+        CHECK(eitherWay(dark, way) && dark.dark && !day.dark);
+        facing::doubt(whole, false, false, 1280);              // only the coarse look at the whole picture
+        CHECK(eitherWay(whole, way));
+        facing::doubt(small, true, false, 1280);
+        CHECK(eitherWay(small, way));
+    }
+    // Two-wheelers and people: nothing at all is left of a doubtful look.
+    for (const ObjClass cls : {ObjClass::PERSON, ObjClass::BICYCLE, ObjClass::MOTORCYCLE}) {
+        Detection day = look(120, 4), dark = day;
+        day.cls = dark.cls = cls;
+        facing::doubt(day, true, false, 1280);
+        CHECK(day.facing[4] > 0.8f && day.heading_sigma < 1);
+        facing::doubt(dark, true, true, 1280);
+        CHECK(dark.facing[4] == 0 && dark.heading_sigma == kInf);
+    }
 }
 
 } // namespace
 
 int main() {
-    lamps();
     // A square with room around the longer side, clipped at the edge of the picture.
     const Part p = facing::around({99.5f, 99.5f, 199.5f, 149.5f}, 640, 480);
     CHECK(p.width == p.height && std::abs(p.width - 115) <= 1);
@@ -121,13 +125,7 @@ int main() {
     CHECK(bike.facing[4] > 0.9f);
     facing::doubt(bike, false, false, 1920);
     CHECK(bike.facing[4] == 0 && bike.heading_sigma == kInf);
-    car.cls = ObjClass::CAR;
-    facing::doubt(car, false, false, 1920);
-    CHECK(car.facing[4] > 0.9f);
-    facing::doubt(car, true, true, 1920);                     // at night only the closer look counts
-    CHECK(car.facing[4] > 0.9f && car.heading_sigma < 0.2f);
-    facing::doubt(car, false, true, 1920);
-    CHECK(car.facing[4] == 0 && car.heading_sigma == kInf && car.length > 0);
+    fronts();
 
     // Damaged numbers change nothing.
     raw[2] = NAN;

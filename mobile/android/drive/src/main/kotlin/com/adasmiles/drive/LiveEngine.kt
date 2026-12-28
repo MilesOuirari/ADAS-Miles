@@ -7,6 +7,7 @@ import com.adasmiles.drive.camera.Frame
 import com.adasmiles.engine.Demo
 import com.adasmiles.engine.DriveNets
 import com.adasmiles.engine.Engine
+import com.adasmiles.engine.Networks
 import com.adasmiles.engine.Source
 import java.io.Closeable
 
@@ -22,6 +23,8 @@ internal interface LiveEngine : LiveSource {
     fun start(nets: DriveNets, threads: Int): Boolean
     fun configure(car: CarProfile, settings: Settings)
     fun tier(tier: Int, street: Int)
+    /** Whether the phone has room for a chip that was left because of the heat. */
+    fun cool(yes: Boolean) = Unit
     fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float)
     fun gps(nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float, heading: Float, accuracy: Float, speedAccuracy: Float)
     fun pressure(nanos: Long, hpa: Float)
@@ -39,6 +42,7 @@ internal class NativeEngine(private val engine: Engine = Engine()) : LiveEngine 
     override fun start(nets: DriveNets, threads: Int) = engine.start(nets, threads)
     override fun configure(car: CarProfile, settings: Settings) = engine.configure(car, settings)
     override fun tier(tier: Int, street: Int) = engine.tier(tier, street)
+    override fun cool(yes: Boolean) = Networks.phoneCool(yes)
     override fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float) = engine.imu(nanos, ax, ay, az, gx, gy, gz)
     override fun gps(nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float, heading: Float, accuracy: Float, speedAccuracy: Float) =
         engine.gps(nanos, lat, lon, altitude, speed, heading, accuracy, speedAccuracy)

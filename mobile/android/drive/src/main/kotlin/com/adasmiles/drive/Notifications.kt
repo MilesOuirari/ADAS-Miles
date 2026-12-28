@@ -56,6 +56,16 @@ internal class Notifications(private val context: Context) {
     /** Nobody ended the drive: in a long traffic jam the driver has to know that the warnings are off. */
     fun showEnded() = offer(context.getString(R.string.drive_ended), R.string.drive_ended_text, ENDED_VISIBLE_MS)
 
+    /** The app has crashed and could not go on by itself. */
+    fun showWarningsOff() = offer(context.getString(R.string.drive_broken), R.string.drive_broken_text, ENDED_VISIBLE_MS)
+
+    /** The app has crashed and goes on: whoever had it on the screen sees that it is gone. */
+    @SuppressLint("MissingPermission")
+    fun showBack() {
+        if (allowed) manager.notify(OFFER_ID, base(CAR, R.string.drive_back, context.getString(R.string.drive_back_text)).setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setTimeoutAfter(BACK_VISIBLE_MS).build())
+    }
+
     /** Something that starts a drive with a tap. */
     @SuppressLint("MissingPermission")
     private fun offer(title: String, text: Int, visibleMs: Long) {
@@ -97,6 +107,7 @@ internal class Notifications(private val context: Context) {
         private const val STOP_REQUEST = 3
         private const val CAR_VISIBLE_MS = 10 * 60_000L
         private const val ENDED_VISIBLE_MS = 2 * 3600_000L
+        private const val BACK_VISIBLE_MS = 60_000L
         private const val EXTRA_START = "com.adasmiles.drive.START"
 
         /** True once if the driver tapped "start the drive"; a recreated screen must not start again. */

@@ -67,9 +67,15 @@ public:
         t.reliable = reliable;
         t.in_path = std::fabs(y) < 1.5f;
         if (vx < -0.1f) t.ttc = -x / vx;
+        // As the tracker says it: the way it moves, and of one that stands as the road runs.
+        const float over = s_.ego.speed + vx;
+        t.heading = std::hypot(over, vy) > 1 ? std::atan2(vy, over) : 0;
+        t.heading_sigma = cls == ObjClass::PERSON ? 0.4f : 0.12f;
         s_.tracks.push_back(t);
         return *this;
     }
+    /// Not seen which way it faces; `stands`: but how it stands.
+    SceneMaker& faceless(bool stands) { s_.tracks.back().heading_sigma = stands ? 1.5708f : kInf; return *this; }
     SceneMaker& hideLeft() { s_.lanes.left = {}; return *this; }
     SceneMaker& height(float h) { s_.tracks.back().height = h; return *this; }
     SceneMaker& lead() {
@@ -95,7 +101,7 @@ private:
 inline const std::vector<std::string>& sceneNames() {
     static const std::vector<std::string> names = {
         "motorway", "following", "bend", "bend-left", "city", "classes", "truck", "bus", "standing", "info", "caution", "critical",
-        "person", "crossing", "drift", "uncertain", "no-lanes", "no-lanes-traffic", "one-line", "empty", "dense", "oncoming", "van"};
+        "person", "crossing", "drift", "uncertain", "no-lanes", "no-lanes-traffic", "one-line", "empty", "dense", "oncoming", "van", "faceless"};
     return names;
 }
 
@@ -129,6 +135,9 @@ inline SceneMaker sceneNamed(const std::string& name) {
         return m;
     }
     if (name == "oncoming")  return SceneMaker(24).lanes(3.5f, -0.001f, 70, false, true).add(C::CAR, 40, 0).lead().add(C::CAR, 22, -3.5f, -48).add(C::TRUCK, 48, -3.5f, -46);
+    // At night: nobody can tell front from rear, of some not even how they stand.
+    if (name == "faceless")  return SceneMaker(14).lanes(3.4f, 0, 60).outer(true, true).add(C::CAR, 20, 0).lead().faceless(true).add(C::CAR, 9, -3.4f, -14).faceless(true).add(C::TRUCK, 30, -3.6f, -25).faceless(true)
+                                        .add(C::CAR, 34, 3.4f).faceless(false).add(C::MOTORCYCLE, 11, 2.8f).faceless(true).add(C::CAR, 46, -3.4f, -26).faceless(false);
     if (name == "van")       return SceneMaker(15).lanes(3.4f, 0, 50, false, true).add(C::CAR, 9, 0, 0).height(1.95f).lead();
     return SceneMaker(0);
 }

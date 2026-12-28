@@ -115,7 +115,7 @@ void findsPose() {
         CHECK(!r.calibrator.pose().valid);
         const double time = r.drive(60, Rig::VALID);
         CHECK(r.calibrator.pose().valid);
-        CHECK(time > 8); CHECK(time < 40);              // not from two pictures, but soon
+        CHECK(time > 5); CHECK(time < 12);              // not from two pictures, but soon
         compare(r.calibrator.pose(), r.car.pose, 0.4, 0.05);
         r.drive(15);
         CHECK(r.calibrator.pose().valid);
@@ -169,8 +169,17 @@ void noticesSmallMoves() {
         CHECK(r.calibrator.pose().valid);
         r.drive(12);
         aim(r.car, 2 + c.pitch, c.yaw, c.roll, 1.3 + c.height);
-        CHECK(r.drive(15, Rig::INVALID) < 14);                  // no distances until it is known again
+        double needed = 0;                                      // until it is no longer shown as valid, or right again
+        const auto right = [&r] {
+            const CameraPose& got = r.calibrator.pose(), & truth = r.car.pose;
+            return std::fabs(got.pitch - truth.pitch) < 0.4 * kDegree && std::fabs(got.yaw - truth.yaw) < 0.5 * kDegree &&
+                   std::fabs(got.roll - truth.roll) < 1.5 * kDegree && std::fabs(got.height / truth.height - 1) < 0.06;
+        };
+        while (needed < 20 && r.calibrator.pose().valid && !right()) needed += r.drive(0.1);
+        std::printf("moved by %.1f %.1f %.1f deg, %.2f m: noticed after %.1f s\n", c.pitch, c.yaw, c.roll, c.height, needed);
+        CHECK(needed < 14);
         r.drive(20, Rig::VALID);
+        r.drive(3);
         CHECK(r.calibrator.pose().valid);
         compare(r.calibrator.pose(), r.car.pose, 0.3, 0.05);
     }
@@ -183,7 +192,7 @@ void feelsMoves() {
     r.addSensors();
     r.drive(60, Rig::VALID);
     CHECK(r.calibrator.pose().valid);
-    r.drive(5);
+    r.drive(12);                                                // the sensors have to learn how this car shakes
     struct Case { double pitch, yaw, roll; };
     for (const Case& c : {Case{1.2, 0, 0}, Case{-1.2, 0, 0}, Case{0, 1.6, 0}, Case{0, 0, 5}, Case{-1.8, -1.8, -4}}) {
         r.turn(c.pitch, c.yaw, c.roll);
@@ -283,9 +292,11 @@ void savedPose() {
     same.calibrator.restore(saved);
     CHECK(!same.calibrator.pose().valid);               // only a claim until the road confirms it
     NEAR(same.calibrator.pose().pitch, saved.pitch, 0.2 * kDegree);
-    CHECK(same.drive(30, Rig::VALID) < 8);
+    CHECK(same.drive(30, Rig::VALID) < 2.5);
     CHECK(same.calibrator.pose().valid);
     compare(same.calibrator.pose(), same.car.pose, 0.3, 0.04);
+    CHECK(same.drive(20, Rig::INVALID) > 19.9);         // and it stays
+    compare(same.calibrator.pose(), same.car.pose, 0.25, 0.04);
 
     Rig other;                                          // another holder, another car
     aim(other.car, -0.5, 3.5, 0, 1.45);
@@ -305,6 +316,152 @@ void savedPose() {
         c.restore(broken);
         CHECK(c.pose().height > 1 && c.pose().height < 1.6f);
     }
+}
+
+/// Position of the last drive in this holder.
+CameraPose lastTime(double pitch, double yaw, double height) {
+    Car c;
+    aim(c, pitch, yaw, 0, height);
+    c.pose.valid = true;
+    return c.pose;
+}
+
+/// Each witness alone is enough for the old position: a road without lines, and one without any texture.
+void savedPoseWithLittleToSee() {
+    for (const bool lines : {true, false}) {
+        Rig r;
+        aim(r.car, 2, 0.5, 0, 1.3);
+        r.car.speed = 14;
+        if (lines) r.road.grain = 0; else r.road.stripes.clear();
+        r.calibrator.restore(lastTime(2.2, 0.3, 1.3));
+        const double needed = r.drive(30, Rig::VALID);
+        std::printf("last position, %s: valid after %.1f s\n", lines ? "lines only" : "no lines", needed);
+        CHECK(needed < 4);
+        compare(r.calibrator.pose(), r.car.pose, 0.35, 0.05);
+    }
+}
+
+/// Another holder, another car, or somebody turned the phone. Until the road has told so there are no distances.
+void wrongSavedPose() {
+    struct Case { double pitch, yaw, height; };
+    for (const Case& c : {Case{2, 0, 0}, Case{-2, 0, 0}, Case{5, 0, 0}, Case{-5, 0, 0}, Case{10, 0, 0}, Case{-10, 0, 0}, Case{0, 2, 0}, Case{0, -5, 0},
+                          Case{0, 10, 0}, Case{3, -4, 0.2}, Case{0, 0, 0.2}, Case{0, 0, -0.2}}) {
+        Rig fresh, r;
+        for (Rig* one : {&fresh, &r}) aim(one->car, 1, 0.5, 0, 1.3);
+        const double usual = fresh.drive(60, Rig::VALID);
+        r.calibrator.restore(lastTime(1 + c.pitch, 0.5 + c.yaw, 1.3 + c.height));
+        double wrong = 0, size = 0;
+        for (double t = 0; t < usual + 3; t += 0.1) {
+            wrong += r.judge(0.1).wrong;
+            const CameraPose p = r.calibrator.pose();
+            if (p.valid && std::fabs(p.height / r.car.pose.height - 1) > 0.1) size += 0.1;
+        }
+        std::printf("last position wrong by %.0f %.0f deg, %.1f m: shown as valid for %.1f s\n", c.pitch, c.yaw, c.height, wrong + size);
+        CHECK(wrong == 0);
+        CHECK(size == 0);
+        CHECK(r.calibrator.pose().valid);
+        compare(r.calibrator.pose(), r.car.pose, 0.4, 0.05);
+    }
+}
+
+/// Painted lines on a road without texture: they alone have to tell what is wrong with the old position.
+void wrongSavedPoseOnSmoothRoad() {
+    Rig fresh, touched, other;
+    for (Rig* r : {&fresh, &touched, &other}) {
+        aim(r->car, 1, 0.5, 0, 1.3);
+        r->car.speed = 14;
+        r->road.grain = 0;
+        if (r != &touched) r->road.stripes = {{-1.8, 0.15, 4, 12}, {1.8, 0.15, 4, 12}};
+    }
+    const double usual = fresh.drive(40, Rig::VALID);
+
+    touched.calibrator.restore(lastTime(2, 0.5, 1.3));  // the same holder, one degree lower
+    const Rig::Time t = touched.judge(8);
+    CHECK(t.wrong == 0);
+    CHECK(t.none < 7);
+    CHECK(touched.calibrator.pose().valid);
+    compare(touched.calibrator.pose(), touched.car.pose, 0.35, 0.05);
+
+    // Where the old position would have them, there are no lines: without a look back at the usual one they are never found.
+    other.calibrator.restore(lastTime(11, 0.5, 1.3));
+    const double needed = other.drive(40, Rig::VALID);
+    std::printf("no texture: last position 1 deg wrong: missing for %.1f s, 10 deg wrong: valid after %.1f s, without it %.1f s\n", t.none, needed, usual);
+    CHECK(needed < usual + 3);
+    compare(other.calibrator.pose(), other.car.pose, 0.4, 0.05);
+}
+
+/// Lines confirm the angles, but they know nothing about the height. As soon as the road shows some texture, it decides.
+void wrongSavedHeight() {
+    for (const double off : {0.2, -0.2}) {
+        Rig r;
+        aim(r.car, 1, 0.5, 0, 1.3);
+        r.road.grain = 0;
+        r.calibrator.restore(lastTime(1, 0.5, 1.3 + off));
+        CHECK(r.drive(3, Rig::VALID) < 3);
+        r.road.grain = 10;
+        double wrong = 0;
+        for (int i = 0; i < 100; ++i) {
+            r.drive(0.05);
+            const CameraPose p = r.calibrator.pose();
+            if (p.valid && std::fabs(p.height / r.car.pose.height - 1) > 0.06) wrong += 0.1;
+        }
+        std::printf("last height wrong by %.1f m, confirmed by lines: shown for %.1f s more\n", off, wrong);
+        CHECK(wrong < 1.8);
+        CHECK(r.calibrator.pose().valid);
+        compare(r.calibrator.pose(), r.car.pose, 0.35, 0.05);
+    }
+}
+
+/// Only lines, and a height that would make the lane wider or narrower than any: that is no confirmation.
+void strangeSavedHeight() {
+    for (const double off : {0.3, 0.5, -0.4}) {
+        Rig r;
+        aim(r.car, 1, 0.5, 0, 1.3);
+        r.road.grain = 0;
+        r.calibrator.restore(lastTime(1, 0.5, 1.3 + off));
+        double wrong = 0;
+        for (int i = 0; i < 300; ++i) {
+            r.drive(0.05);
+            const CameraPose p = r.calibrator.pose();
+            if (p.valid && std::fabs(p.height / r.car.pose.height - 1) > 0.1) wrong += 0.1;
+        }
+        std::printf("last height wrong by %.1f m, only lines: shown for %.1f s\n", off, wrong);
+        CHECK(wrong == 0);
+    }
+}
+
+/// The app starts while the car changes the lane: the lines point elsewhere for some seconds, the old position is still right.
+void savedPoseInLaneChange() {
+    Rig r;
+    aim(r.car, 2, 0, 0, 1.3);
+    r.road.stripes = {{-1.8, 0.15, 4, 12}, {1.8, 0.15, 4, 12}, {5.4, 0.15, 0, 0}};
+    r.car.heading = 2.3 * kDegree;
+    r.calibrator.restore(lastTime(2, 0, 1.3));
+    Rig::Time t = r.judge(3);
+    r.car.heading = 0;
+    const Rig::Time then = r.judge(6);
+    std::printf("last position while changing the lane: wrong for %.1f s, missing for %.1f s\n", t.wrong + then.wrong, t.none + then.none);
+    CHECK(t.wrong + then.wrong == 0);
+    CHECK(t.none + then.none < 5);
+    CHECK(r.calibrator.pose().valid);
+    compare(r.calibrator.pose(), r.car.pose, 0.35, 0.05);
+}
+
+/// The phone is turned before the first metre: the old position turns with it.
+void savedPoseTurned() {
+    Rig r;
+    aim(r.car, 2, 0, 0, 1.3);
+    r.car.speed = 20;
+    r.addSensors();
+    r.drive(3);
+    r.calibrator.restore(lastTime(2, 0, 1.3));
+    r.drive(0.3);
+    r.turn(0, 4, 0);
+    const Rig::Time t = r.judge(8);
+    std::printf("last position, then turned: wrong for %.1f s, missing for %.1f s\n", t.wrong, t.none);
+    CHECK(t.wrong < 1);
+    CHECK(r.calibrator.pose().valid);
+    compare(r.calibrator.pose(), r.car.pose, 0.4, 0.05);
 }
 
 /// The driver starts the app and then takes the phone once more out of its holder.
@@ -330,8 +487,8 @@ void putBack() {
     const double needed = r.drive(40, Rig::VALID);
     std::printf("taken out and put back: valid after %.1f s\n", needed);
     CHECK(r.calibrator.pose().valid);
-    CHECK(needed < 9);
-    r.drive(5);
+    CHECK(needed < 4);
+    r.drive(10);                                        // It still speeds up, and this camera does not nod with the car
     compare(r.calibrator.pose(), r.car.pose, 0.4, 0.05);
 }
 
@@ -350,7 +507,7 @@ void staleSavedPose() {
     const double needed = r.drive(90, Rig::VALID);
     std::printf("saved position 3 deg wrong, no markings: valid after %.1f s\n", needed);
     CHECK(r.calibrator.pose().valid);
-    CHECK(needed < 45);
+    CHECK(needed < 28);                                 // not later than without it
     compare(r.calibrator.pose(), r.car.pose, 0.4, 0.05);
 }
 
@@ -432,6 +589,13 @@ int main() {
     noticesRollOnSmoothRoad();
     laneChangeIsNoMove();
     savedPose();
+    savedPoseWithLittleToSee();
+    wrongSavedPose();
+    wrongSavedPoseOnSmoothRoad();
+    wrongSavedHeight();
+    strangeSavedHeight();
+    savedPoseInLaneChange();
+    savedPoseTurned();
     putBack();
     staleSavedPose();
     withoutMarkings();

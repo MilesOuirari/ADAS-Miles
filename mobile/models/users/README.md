@@ -80,6 +80,13 @@ why [../facing](../facing/README.md) exists.
   colours in the table above.
   At night the glow of a lamp fills the whole box and its middle is white. Such white is not taken for green inside a red glow, nor for red inside a
   green one: the colour stays unknown then. The same holds for "yellow" where half of the box is deep red.
+- **In the dark** street lamps, no-entry signs, rear lamps and shop signs were called red or green. There the brightest pixels must have the tint of a signal, and
+  the map asks for five agreeing looks ([docs/view.md](../../docs/view.md)). On 13 recorded night drives (another camera) 64 spans of green were shown before, 12
+  of them for our own lane and wrong; now 5, none for our lane, 4 of them beside distant green lights for up to 0.2 s. On 17 night scenes of a third camera
+  (PandaSet) 15 before, about 8 of them wrong; now 4, all right. With the large networks 11 of these scenes showed 15 before and one now, a real light. Two limits
+  were set after a look at these recordings (blue light, following a light for a second). Red neon signs are still taken for red lights now and then.
+  By day the shown colours are the same as before (1735 and 1731 moments). The price: right colours at night come later or not at all, above all where a lamp
+  blinds the camera.
 - Yellow (112 lights), red with yellow (69) and lights that are off are rare in the data; the drive above has hardly any. Their share of errors is not known.
 - False lights are mostly small round signs, direction boards, shop signs and dark gaps in trees.
 - German lights only: side by side lamps and lights without a black board are missing.

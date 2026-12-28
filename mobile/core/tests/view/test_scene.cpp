@@ -117,23 +117,83 @@ void changedClass() {
     CHECK(p.only().model == ModelId::TRUCK && p.only().alpha == 1);
 }
 
-void directions() {
-    const auto heading = [](const LiveState& s, float seconds = 2) {
-        Player p;
-        p.run(s, seconds);
-        return static_cast<double>(p.only().heading);
+/// Nobody has seen its front: it is drawn without one, and as it stands if at least that is known.
+void withoutFront() {
+    constexpr float quarter = 1.5708f;
+    const auto stands = [](float heading, float vx = 0, float speed = 0) {
+        LiveState s = road(speed).add(CAR, 15, -6, vx).faceless(true).at(0);
+        s.tracks[0].heading = heading;
+        return s;
     };
-    constexpr double quarter = 1.5708;
-    NEAR(heading(road(20).add(CAR, 30, 0).at(0)), 0, 0.02);
-    NEAR(heading(road(0).add(CAR, 10, 0).at(0)), 0, 0.02);                                      // standing: along the road
-    NEAR(std::fabs(heading(road(20).add(CAR, 90, -3.5f, -40).at(0))), 2 * quarter, 0.02);       // oncoming
-    NEAR(heading(road(0).add(CAR, 20, -12, 0, 8).at(0)), quarter, 0.1);                         // crosses to the right
-    NEAR(heading(road(0).add(CAR, 20, 12, 0, -8).at(0)), -quarter, 0.1);
-    NEAR(heading(road(0).add(PERSON, 12, 3, 0, -1.3f).at(0)), -quarter, 0.1);
-    // In a bend parked cars follow the road although they move sideways in our turning axes.
-    LiveState bend = SceneMaker(15).lanes(3.5f, 0.01f).add(CAR, 20, 0).at(0);
-    bend.ego.yaw_rate = 0.15f;
-    NEAR(heading(bend, 1), 0.01 * 21.7, 0.1);
+    Player p;
+    p.run(stands(0.4f), 2);
+    CHECK(p.only().front == 0 && p.only().alpha == 1);
+    NEAR(p.only().heading, 0.4, 0.02);
+    CHECK(p.only().length > 4);
+    // The other end is the same answer: nothing turns, nothing blinks.
+    float worst = 0, least = 1;
+    for (int look = 0; look < 12; ++look) p.run(stands(look % 2 ? 0.4f : 0.4f - 2 * quarter), 0.2f, [&] {
+        worst = std::max(worst, std::fabs(std::remainder(p.only().heading - 0.4f, 2 * quarter)));
+        least = std::min(least, p.only().alpha);
+    });
+    CHECK(worst < 0.02f && least == 1 && p.only().front == 0);
+
+    // Nothing is known: no direction is made up, not from the road and not from a speed that the tracker did not believe either.
+    for (const float vx : {0.0f, 14.0f, -14.0f}) {
+        Player q;
+        LiveState s = stands(1.0f, vx, 14);
+        s.tracks[0].x = 40;
+        s.tracks[0].heading_sigma = kInf;
+        q.run(s, 0.5f);
+        CHECK(q.only().front == 0);
+        NEAR(q.only().length, q.only().width, 0.02);           // as deep as wide: it does not lie along or across the road
+        NEAR(q.only().heading, std::atan2(-6.0f, 41.7f), 0.12);
+        CHECK(q.only().brake == 0);
+    }
+
+    // The movement tells: the front fades in, first of all on the right side. Later doubt takes it away again.
+    LiveState s = stands(0.2f);
+    Player r;
+    r.run(s, 1);
+    s.tracks[0].heading = 0.2f - 2 * quarter; s.tracks[0].heading_sigma = 0.1f;
+    bool wrong = false, half = false;
+    r.run(s, 1, [&] {
+        wrong = wrong || (r.only().front > 0 && std::cos(r.only().heading - s.tracks[0].heading) < 0.9f);
+        half = half || (r.only().front > 0.2f && r.only().front < 0.8f);
+    });
+    CHECK(r.only().front == 1 && !wrong && half && r.scene.actors().size() == 1);
+    s.tracks[0].heading_sigma = quarter;
+    r.run(s, 1);
+    CHECK(r.only().front == 0);
+    NEAR(r.only().heading, 0.2 - 2 * quarter, 0.02);
+
+    // Not even in its first moment, and one whose front is known has it at once.
+    for (const bool known : {false, true}) {
+        LiveState n = stands(0.4f);
+        if (known) n.tracks[0].heading_sigma = 0.1f;
+        Player q;
+        bool right = true;
+        q.run(n, 0.2f, [&] { right = right && q.only().front == (known ? 1.0f : 0.0f); });
+        CHECK(right);
+    }
+    // The nearest point was measured and the body lies behind it, the same body for both answers.
+    for (const float heading : {0.4f, 0.4f - 2 * quarter}) {
+        LiveState n = stands(heading);
+        n.tracks[0].body = {};
+        Player q;
+        q.run(n, 1);
+        NEAR(q.only().pos.y, -6 + 0.5f * q.only().length * std::sin(0.4f) * std::cos(0.4f), 0.05);
+    }
+
+    // Rear lamps need a rear.
+    LiveState close = road(20).add(CAR, 30, 0, -9).lead().at(0);
+    Player b;
+    b.run(close, 0.8f);
+    CHECK(b.only().brake > 0.9f);
+    close.tracks[0].heading_sigma = quarter;
+    Player c;
+    c.run(close, 0.8f);
+    CHECK(c.only().brake == 0 && c.only().lead > 0.9f);
 }
 
 /// The measured heading of a road user, with small errors, dropouts and turns.
@@ -152,9 +212,10 @@ void measuredHeadings() {
     // Standing across the road, and people who stand still: only the camera knows.
     NEAR(shown(facing(CAR, 1.4f, 0.2f)), 1.4, 0.02);
     NEAR(shown(facing(PERSON, -2.3f, 0.3f)), -2.3, 0.02);
-    // Not known: along the road, as before.
-    NEAR(shown(facing(CAR, 1.4f, 9)), 0, 0.02);
-    NEAR(shown(facing(CAR, NAN, 0.2f)), 0, 0.02);
+    // Damaged: as if it were not known.
+    Player broken;
+    broken.run(facing(CAR, NAN, 0.2f), 1);
+    CHECK(broken.only().front == 0 && std::isfinite(broken.only().heading));
 
     // From -170 to 170 degrees the short way round, and without a jump.
     Player p;
@@ -342,11 +403,17 @@ void measuredBodies() {
     NEAR(a.length, 5.0, 0.02);
     NEAR(a.width, 1.95, 0.02);
     NEAR(a.height, 1.75, 0.02);
-    // Direction not known: the size still counts, the place follows from the nearest point.
+    // Front and rear not known: the box is measured all the same.
+    const Actor either = shown(boxed(1.2f, 1.57f, body));
+    CHECK(either.front == 0);
+    NEAR(either.pos.x, a.pos.x, 0.03);
+    NEAR(either.length, 5.0, 0.02);
+    // Nothing known: the width still counts, the place follows from the nearest point.
     const Actor b = shown(boxed(0, kInf, body));
-    NEAR(b.length, 5.0, 0.02);
-    NEAR(b.pos.x, 1.7 + 15 + 2.5, 0.05);
-    NEAR(b.pos.y, -6, 0.05);
+    NEAR(b.width, 1.95, 0.02);
+    NEAR(b.length, 1.95, 0.02);
+    NEAR(b.pos.x, 1.7 + 15 + 1.0, 0.25);
+    NEAR(b.pos.y, -6.3, 0.1);                                  // behind that point, as we look at it
     // No box, or nonsense in it: as if there were none.
     const Actor none = shown(boxed(1.2f, 0.2f, {}));
     for (const Track::Body& bad : {Track::Body{1.3f, 0.6f, NAN, 1.9f, 1.7f}, Track::Body{90, 0.6f, 5, 1.9f, 1.7f}, Track::Body{1.3f, -40, 5, 1.9f, 1.7f}, Track::Body{NAN, 0, 5, 1.9f, 1.7f}}) {
@@ -441,7 +508,7 @@ int main() {
     smoothBetweenMeasurements();
     newNumbers();
     changedClass();
-    directions();
+    withoutFront();
     measuredHeadings();
     measuredBodies();
     certainty();

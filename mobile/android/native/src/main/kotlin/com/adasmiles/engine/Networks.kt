@@ -10,12 +10,22 @@ object Networks {
         val net: String, val way: String, val chosen: Boolean, val openMs: Float, val firstMs: Float, val ms: Float,
         /** Difference to the answer of the CPU, 1 = the largest that is accepted. */
         val error: Float,
+        /** Opening it once more with what the driver has compiled the first time. 0 = not done. */
+        val againMs: Float,
+        /** Memory it took: of the process, and of the whole phone, which other apps disturb. */
+        val ownMb: Float, val phoneMb: Float,
         /** Why this way is not used; empty = it works. */
         val problem: String,
     )
 
     /** Call it before the first network is opened. Until then only the CPU is used. */
     fun setHost(libraries: String, state: String, build: String) = Native.netHost(libraries, state, build)
+
+    /** Tell it every second or so during a drive: a chip that became slow by the heat may come back when the phone is cool. */
+    fun phoneCool(cool: Boolean) = Native.netPhoneCool(cool)
+
+    /** Networks that open from now on stay on the CPU, and [measured] is about the CPU. */
+    fun careful(yes: Boolean) = Native.netsCareful(yes)
 
     fun atWork(): List<AtWork> = works(Native.netStatus())
 
@@ -27,8 +37,11 @@ object Networks {
     /** Takes a while, and a broken driver may end the process: only for a process of its own. */
     fun trial(path: String, threads: Int, seconds: Float, all: Boolean) = trials(Native.netTrial(path, threads, seconds, all))
 
-    /** A running [trial] ends after the present pass; later ones do not start until this is false again. */
-    fun stopTrial(stop: Boolean) = Native.netTrialStop(stop)
+    /** Ends this process at once, whatever a driver is doing. The next [trial] goes on where this one was. */
+    fun endTrial() = Native.netTrialDie()
+
+    /** One line per fact about chip, libraries and drivers. Loads them: only for a process of its own. */
+    fun drivers(): List<String> = Native.netDrivers().lines().filter { it.isNotBlank() }
 
     /** How often a network works during a drive; `onCpu`: it stays there, however fast other chips are. */
     data class Load(val path: String, val perSecond: Float, val onCpu: Boolean = false)
@@ -43,8 +56,9 @@ object Networks {
     /** Milliseconds for one pass on the best chip, null if there was no trial. */
     fun measured(path: String): Float? = results(path).find { it.chosen }?.ms
 
-    internal fun trials(table: String) = rows(table, 8) {
-        Trial(it[0], it[1], it[2] == "1", it[3].toFloat(), it[4].toFloat(), it[5].toFloat(), it[6].toFloat(), it[7].trim())
+    internal fun trials(table: String) = rows(table, 11) {
+        Trial(it[0], it[1], it[2] == "1", it[3].toFloat(), it[4].toFloat(), it[5].toFloat(), it[6].toFloat(),
+            it[7].toFloat(), it[8].toFloat(), it[9].toFloat(), it[10].trim())
     }
 
     private fun works(table: String) = rows(table, 4) { AtWork(it[0], it[1], it[2].toFloat(), it[3].toFloat()) }

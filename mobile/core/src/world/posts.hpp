@@ -20,17 +20,20 @@ struct Upright {
 };
 std::vector<Upright> findUprights(const SceneLook& look);
 
-/// Shows the colour of a light without delay and without flicker.
+/// Shows the colour of a light without delay and without flicker. In the dark, when many other things shine, a colour needs
+/// more looks and every look that does not confirm it speaks against it; yellow must follow a colour that was sure.
 class ColourKeeper {
 public:
-    void see(Time t, LightColour colour, float score);
+    void see(Time t, LightColour colour, float score, bool dark = false);
     LightColour at(Time t) const;
 private:
     LightColour shown_ = LightColour::UNKNOWN, next_ = LightColour::UNKNOWN;
+    LightColour sure_ = LightColour::UNKNOWN;                     ///< The last one that was shown
     int  looks_ = 0;                       ///< In a row with `next_`
     Time first_ = 0;                       ///< The first of them
     Time since_ = 0;                       ///< `shown_` is shown since then
     Time last_ = -1e18;                    ///< Last look that showed `shown_`
+    double life_ = 0;                      ///< How long it is shown without another look [s]
 };
 
 /// Lights, lamps, masts and signs that are followed while driving past.
@@ -57,7 +60,9 @@ private:
         float weight = 0, top = 0;         ///< Upper end [m]
         float plate_weight = 0, plate_bottom = 0, plate_width = 0;
         float is_sign = 0, is_lamp = 0, is_mast = 0;
+        std::vector<Place> looks_from = {};                       ///< Where we were in its looks, h = direction in which it was seen
     };
+    static bool settled(const Post& p);
     struct Light {
         uint32_t id;
         SightedPlace place;
@@ -69,6 +74,10 @@ private:
         float left = 0, right = 0, straight = 0;                  ///< Votes for its arrow
         ColourKeeper colour;
         bool  coloured = false;                                   ///< It has shown us its face
+        bool  dark = false;                                       ///< At its last look
+        Place last = {};                                          ///< Where we were then
+        Thing::Sight sight = {};                                  ///< In its last look
+        Time  born = 0;
     };
     void lights(Time t, const Place& car, const SightPlane& sight, const SceneLook& look, const std::vector<Upright>& all,
                 const std::vector<Track>& tracks, uint32_t& next_id);

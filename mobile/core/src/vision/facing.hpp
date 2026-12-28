@@ -24,13 +24,10 @@ std::vector<size_t> choose(const std::vector<Detection>& found, int most, unsign
 /// Takes direction and size from the raw numbers of the network. Damaged numbers change nothing.
 void take(const float* raw, Detection& d);
 
-/// Whether the lamps of a vehicle in a dark picture speak against its direction: white ones on both sides although it is
-/// said to drive away, or red ones although it is said to come.
-bool againstLamps(const Image& image, const Detection& d);
-
-/// People and two-wheelers are often turned round by the network. Takes the answer away unless a closer look (`closer`)
-/// gave a clear one, for people also if they are small in the picture: then only their movement tells the direction.
-/// So it is with other vehicles in a `dark` picture, where the network takes headlights for rear lamps, but every closer look counts.
+/// Leaves of the answer only what a picture can show. `closer`: it comes from a closer look.
+/// Front and rear of a vehicle look alike in a `dark` picture, where the network takes headlights for rear lamps, and in
+/// one that is too small: then both opposite directions get the same share, and only its movement can tell which one it is.
+/// People and two-wheelers are often turned round by day too: their direction counts only if a closer look was clear.
 void doubt(Detection& d, bool closer, bool dark, int picture_width);
 
 } // namespace miles::facing

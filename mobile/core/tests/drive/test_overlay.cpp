@@ -70,6 +70,9 @@ void bodies() {
     s.tracks[2].heading_sigma = 0.5f;
     Overlay q = overlay(s);
     CHECK(!q.bodies[0].solid && !q.bodies[1].solid && q.bodies[2].solid && !q.bodies[2].sure);
+    s.tracks[2].heading_sigma = 1.57f;                                                     // how it stands, but not which end is the front
+    CHECK(!overlay(s).bodies[2].solid && !overlay(s).bodies[2].sure);
+    s.tracks[2].heading_sigma = 0.1f;
     s.tracks[2].box = {100, 100, 900, 140};                                               // nothing that a car can fill
     CHECK(!overlay(s).bodies[2].solid);
     s.tracks[2] = car(s, 0.5f, 0, 0);
@@ -89,10 +92,12 @@ void street() {
     light.kind = ThingKind::TRAFFIC_LIGHT;
     light.x = 34; light.y = 4; light.bottom = 2.4f; light.height = 3.4f; light.width = 0.35f;
     light.confidence = 0.9f; light.colour = LightColour::RED; light.ours = true;
-    a->things = {light, light, light, light};
+    light.sight = {0.01f, -0.02f, 1.2f};            // seen a little beside and above its place, and larger
+    a->things = {light, light, light, light, light};
     a->things[1].x = 24; a->things[1].colour = LightColour::UNKNOWN;
     a->things[2].confidence = 0.1f;
     a->things[3].kind = ThingKind::SIGN;
+    a->things[4].sight = {};                        // hidden in this picture
     a->right.confidence = 0.9f;
     for (float x = -6; x < 70; x += 2) { a->right.points.push_back({x, 3, x < 40 ? 0.1f : 2.0f}); a->right.open.push_back(x == 12); }
     a->left = a->right;
@@ -104,10 +109,11 @@ void street() {
     CHECK(!o.lights[0].sure && o.lights[1].sure && o.lights[1].colour == LightColour::RED && o.lights[1].ours);
     const RoadView view{s.cam, s.pose, 0};
     float u, v;
-    CHECK(view.toPixel(30, 4.3f, 3.4f, u, v));
-    NEAR(0.5f * (o.lights[1].box.x0 + o.lights[1].box.x1) * kW, u, 1);
-    NEAR(o.lights[1].box.y0 * kH, v, 1);
-    NEAR(o.lights[1].box.width() * kW, 0.35 * 1000 / 30, 0.2);
+    CHECK(view.toPixel(30, 4.3f, 2.9f, u, v));
+    NEAR(0.5f * (o.lights[1].box.x0 + o.lights[1].box.x1) * kW, u + 10, 1);
+    NEAR(0.5f * (o.lights[1].box.y0 + o.lights[1].box.y1) * kH, v - 20, 1);
+    NEAR(o.lights[1].box.height() * kH, 1.2 * 1000 / 30, 0.2);
+    NEAR(o.lights[1].box.width() * kW, 1.2 * 0.35 * 1000 / 30, 0.2);
     int open = 0;
     for (size_t i = 0; i < o.right.size(); ++i) {
         open += o.right[i].open;

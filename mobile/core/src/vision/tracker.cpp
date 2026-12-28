@@ -29,6 +29,9 @@ constexpr float  kSureFrom     = 50.0f;    ///< closer than this less will do, a
 constexpr float  kShapeError   = 0.35f;    ///< Rounded rears, towbars, place of the lens in the car [m]
 constexpr float  kNearSlope    = 0.20f;    ///< Wheels seen this steeply are closer than about 6 m
 constexpr float  kLowestCar    = 1.25f;    ///< Few cars are lower than that [m]
+constexpr float  kFlatFar      = 20.0f;    ///< Further away the pitch tells nobody's height well enough [m]
+constexpr int    kFlatLooks    = 2;
+constexpr float  kFlatScore    = 0.5f;     ///< Paint seldom scores more. Cars do from their first moment, some with 0.52 only: a higher limit hides them for a second
 constexpr float  kPitchSigma   = 0.0055f;  ///< Calibration and hills together, measured on real drives [rad]
 constexpr float  kUnknownPitch = 0.06f;    ///< Before the calibration is done
 
@@ -39,9 +42,13 @@ struct Followed {
     bool  confirmed = false;
     float path_score = 0;                  ///< 0..1, how surely it was in our path lately
     bool  in_path = false;
+    float tall = 0;                        ///< Height above the road that its last boxes show [m]
+    int   tall_looks = 0;                  ///< Boxes that show it
+    bool  proven = false;                  ///< It once was as tall or as clear as vehicles are
 };
 
 bool canLead(ObjClass c) { return c != ObjClass::PERSON; }
+bool isCar(ObjClass c) { return c == ObjClass::CAR || c == ObjClass::TRUCK || c == ObjClass::BUS; }
 
 } // namespace
 
@@ -83,6 +90,8 @@ struct Tracker::Impl {
     void associate(bool clear);
     void forget();
     void judgePath(Followed& f, float dt);
+    void judgeHeight(Followed& f) const;
+    bool flat(const Followed& f) const;
     void chooseLead();
 };
 
@@ -118,8 +127,7 @@ void Tracker::Impl::see(const Intrinsics& cam, const SightLines& lines, const st
             if (s.top > lowest(least) + 0.04f) continue;
             // Close to us almost all cars reach clearly higher. What does not is mostly wet
             // road or a reflection. It may go on being a car that came closer, but does not start one.
-            const bool car = d.cls == ObjClass::CAR || d.cls == ObjClass::TRUCK || d.cls == ObjClass::BUS;
-            s.low = car && s.whole() && s.bottom > kNearSlope && s.top > lowest(kLowestCar);
+            s.low = isCar(d.cls) && s.whole() && s.bottom > kNearSlope && s.top > lowest(kLowestCar);
         }
         sightings.push_back(s);
     }
@@ -202,10 +210,26 @@ void Tracker::Impl::judgePath(Followed& f, float dt) {
     f.in_path = f.path_score > (f.in_path ? 0.35f : 0.6f);
 }
 
+/// The upper edge of what is painted on the road, or shines on it, lies on the road too, so it hardly looks taller than the
+/// lens hangs, however long it is. The detector is never sure of such a thing either.
+void Tracker::Impl::judgeHeight(Followed& f) const {
+    if (!pose.valid || !isCar(f.user.cls())) return;
+    if (f.sighting && f.sighting->whole()) {
+        const float tall = around.camera_height * (1 - f.sighting->top / std::max(1e-3f, f.sighting->bottom));
+        f.tall += (tall - f.tall) / static_cast<float>(std::min(++f.tall_looks, 8));
+    }
+    f.proven = f.proven || (f.user.hits() >= kConfirmHits && (f.user.score() >= kFlatScore || (f.tall_looks >= kFlatLooks && f.tall >= kLowestCar)));
+}
+
+/// Nothing stands there: it is followed, but nobody is told of it.
+bool Tracker::Impl::flat(const Followed& f) const {
+    return isCar(f.user.cls()) && !f.proven && f.tall_looks >= kFlatLooks && f.user.x() < kFlatFar;
+}
+
 void Tracker::Impl::chooseLead() {
     const Followed* best = nullptr;
     for (const Followed& f : users) {
-        if (!f.confirmed || !f.in_path || !canLead(f.user.cls())) continue;
+        if (!f.confirmed || !f.in_path || !canLead(f.user.cls()) || flat(f)) continue;
         const RoadUser& u = f.user;
         const float speed = around.speed + u.vx();
         if (around.speed_known && speed < -1.5f - u.sigmaVx()) continue;      // oncoming
@@ -263,6 +287,7 @@ void Tracker::update(Time t, const Intrinsics& cam, const CameraPose& pose, cons
         f.confirmed = f.confirmed || f.user.hits() >= kConfirmHits;
         f.heading.update(dt, a.yaw_rate * dt, f.user, a, f.sighting);
         m.judgePath(f, dt);
+        m.judgeHeight(f);
     }
     m.forget();
     m.chooseLead();
@@ -273,7 +298,7 @@ std::vector<Track> Tracker::tracks(Time t) const {
     std::vector<Track> out;
     if (!std::isfinite(t)) return out;
     for (const Followed& f : m.users) {
-        if (!f.confirmed) continue;
+        if (!f.confirmed || m.flat(f)) continue;
         RoadUser u = f.user;
         u.predict(t, m.around);
         Track o;

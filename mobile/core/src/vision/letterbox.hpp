@@ -16,6 +16,15 @@ float brightness(const Image& image, const Part& part);
 /// pictures and find more of the dark cars this way; 1 = leave as it is.
 float nightGamma(float brightness);
 
+/// Whether it is night. Headlights and lamps make single pictures of the night as bright as a dull day, just when the
+/// other car is close: after a really dark picture it stays night for a while.
+class Night {
+public:
+    bool at(Time t, float brightness);
+private:
+    Time seen_ = -1e18;                    ///< Last really dark picture
+};
+
 /**
  * Fits a part of a picture into the input of a network: resized without
  * distortion, top left, the rest grey. Reuses its memory from call to call.

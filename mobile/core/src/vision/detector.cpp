@@ -137,6 +137,7 @@ struct Detector::Impl {
     int   threads = 1;
     bool  ready = false, blind = false;
     Letterbox letterbox;
+    Night night;
     std::vector<Detection> crop;
     std::vector<SeenLight> lights, crop_lights;
     Net   closer;                          // one road user, enlarged
@@ -155,7 +156,7 @@ struct Detector::Impl {
         return eye;
     }
 
-    void lookCloser(const Image& image, float gamma, std::vector<Detection>& found) {
+    void lookCloser(const Image& image, float gamma, bool dark, std::vector<Detection>& found) {
         std::vector<bool> done(found.size(), false);
         for (const size_t i : facing::choose(found, most_closer, round++)) {
             const NetMap& in = closer.inputs()[0];
@@ -165,11 +166,7 @@ struct Detector::Impl {
             facing::take(closer.out(0), found[i]);
             done[i] = true;
         }
-        const bool dark = gamma < 1;
-        for (size_t i = 0; i < found.size(); ++i) {
-            const bool clear = done[i] && !(dark && facing::againstLamps(image, found[i]));
-            facing::doubt(found[i], clear, dark, image.width());
-        }
+        for (size_t i = 0; i < found.size(); ++i) facing::doubt(found[i], done[i], dark, image.width());
     }
 
     /// Returns picture pixels per network pixel, 0 if there is no result.
@@ -228,7 +225,8 @@ std::vector<Detection> Detector::run(const Image& image, const Box& road_crop) {
     const bool twice = road_crop.width() > 0 && road_crop.height() > 0;
     const float horizon = twice ? (road_crop.y0 + road_crop.y1) / 2 : static_cast<float>(h) / 2;
     const Part whole = yolox::wholeView(w, h, eye.width, eye.height, horizon);
-    const float gamma = nightGamma(brightness(image, whole));
+    const float light = brightness(image, whole), gamma = nightGamma(light);
+    const bool dark = impl_->night.at(image.t, light);
     impl_->look(eye, image, whole, false, gamma, found, impl_->lights);
     if (twice) {
         const Part part = yolox::enlargedView(road_crop, w, h, eye.width, eye.height);
@@ -236,9 +234,9 @@ std::vector<Detection> Detector::run(const Image& image, const Box& road_crop) {
         yolox::merge(found, impl_->crop, part, step, w, h);
         users::mergeLights(impl_->lights, impl_->crop_lights, part, step, w, h);
     }
-    users::checkColours(image, impl_->lights);
+    users::checkColours(image, impl_->lights, dark);
     yolox::finish(found, whole, w, h);
-    impl_->lookCloser(image, gamma, found);
+    impl_->lookCloser(image, gamma, dark, found);
     return found;
 }
 

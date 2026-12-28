@@ -20,6 +20,9 @@ internal class ParkedWatch {
     /** Time of the last movement, or the start. Totals end here if the drive ends by itself. */
     var lastMoved = -1.0
         private set
+    /** The drive is over because the driver left the car: he needs no word about it. */
+    var leftCar = false
+        private set
     private var lostSince = -1.0
     private var waiting = false
     private val holder = HolderWatch()
@@ -29,8 +32,9 @@ internal class ParkedWatch {
     /**
      * Once per second. `speed` null = unknown; then shaking decides, because GPS is silent in tunnels and
      * garages. Rolling along in a jam is driving, walking off with the phone is not: every step
-     * shakes it. `carGone` = the chosen car's Bluetooth disconnected during this drive.
-     * `gravity` in the axes of the phone tells whether it still sits as it did while driving.
+     * shakes it. `carGone` = the chosen car's Bluetooth disconnected during this drive. In a jam that only means that somebody
+     * switched off the engine or the radio: as long as the phone sits in its holder the drive goes on. Whoever leaves the
+     * car takes it along. `gravity` in the axes of the phone tells whether it still sits as it did while driving.
      */
     fun update(seconds: Double, speed: Float?, shaking: Float?, charging: Boolean, carGone: Boolean, gravity: FloatArray? = null): Course {
         val walking = shaking != null && shaking >= WALKING
@@ -54,7 +58,8 @@ internal class ParkedWatch {
         }
         if (!carGone) lostSince = -1.0 else if (lostSince < 0) lostSince = seconds
         val still = seconds - lastMoved
-        if (lostSince >= 0 && seconds - lostSince >= LOST_S && still >= LOST_S) return Course.OVER
+        leftCar = lostSince >= 0 && seconds - lostSince >= LOST_S && still >= LOST_S && walked >= WALKED_S
+        if (leftCar) return Course.OVER
         // Many sockets stay on after parking, so charging only makes the wait longer. Out of its holder the phone may hang
         // on a charger anywhere.
         val inCar = charging && !out

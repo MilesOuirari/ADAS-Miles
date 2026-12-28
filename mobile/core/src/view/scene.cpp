@@ -199,7 +199,10 @@ void Scene::updateActors(const LiveState* s, float dt, bool snap) {
         // The solid box, if there is one, belongs to the measured direction and says where the middle is.
         const Track::Body& b = t.body;
         const bool solid = b.length > 0 && std::isfinite(b.length + b.width + b.height) && std::fabs(b.ahead) < 15.0f && std::fabs(b.right) < 10.0f;
-        const float length = sensible(solid ? b.length : t.length, shape.length), width = sensible(solid ? b.width : t.width, shape.width);
+        // Three answers are possible: where it faces, only how it stands, or nothing. Then its shape is as deep as wide.
+        const bool person = t.cls == ObjClass::PERSON, stands = std::isfinite(t.heading) && std::isfinite(t.heading_sigma);
+        const float width = sensible(solid ? b.width : t.width, shape.width);
+        const float length = stands || person ? sensible(solid ? b.length : t.length, shape.length) : width;
         const float height = sensible(solid ? b.height : t.height, shape.height);
         const float bumper = kLensToBumper + t.x;
 
@@ -215,11 +218,11 @@ void Scene::updateActors(const LiveState* s, float dt, bool snap) {
             }
         }
         // Half extent along our axis: the measured point is the nearest one, the model is placed by its middle.
-        const bool placed = solid && std::isfinite(t.heading) && t.heading_sigma < 0.5f;
+        const bool placed = solid && stands;
         const auto middle = [&](float heading, float l, float w) {
             if (placed) return V2{bumper + b.ahead, t.y + b.right};
             const float sn = std::sin(heading), cs = std::cos(heading);
-            return V2{bumper + 0.5f * (l * std::fabs(cs) + w * std::fabs(sn)), t.y + 0.5f * l * sn * std::fabs(cs)};
+            return V2{bumper + 0.5f * (l * std::fabs(cs) + w * std::fabs(sn)), t.y + 0.5f * l * sn * cs};
         };
         if (a) {
             const V2 to = middle(a->heading, a->length, a->width), off = to - (a->pos + moved * vel);
@@ -228,8 +231,8 @@ void Scene::updateActors(const LiveState* s, float dt, bool snap) {
         // A changed class must last: detectors waver between car and van.
         if (a && a->cls != t.cls && (a->other_class += dt) > 0.5f) { a->id = 0; a = nullptr; }
         // Front and rear are easily confused. If the opposite direction lasts, the vehicle is shown anew and does not spin.
-        const bool faces = std::isfinite(t.heading) && t.heading_sigma < (a && a->measured_heading ? 0.8f : 0.5f);
-        const bool reversed = a && faces && t.cls != ObjClass::PERSON && std::fabs(angle(t.heading - a->heading)) > 2.1f;
+        const bool faces = stands && t.heading_sigma < (a && a->faces ? 0.8f : 0.5f);
+        const bool reversed = a && faces && !person && a->front > 0.01f && std::fabs(angle(t.heading - a->heading)) > 2.1f;
         if (a && !reversed) a->turned_round = 0;
         if (reversed && (a->turned_round += dt) > 0.4f) { a->id = 0; a = nullptr; }
 
@@ -239,12 +242,10 @@ void Scene::updateActors(const LiveState* s, float dt, bool snap) {
             a->cls = t.cls;
             a->length = length; a->width = width; a->height = height;
             a->model = modelFor(t.cls, height, ModelId::CAR);
-            a->heading = roadHeading(bumper);
+            a->heading = stands ? angle(t.heading) : std::atan2(t.y, bumper);
+            a->front = faces;
             a->certainty = t.reliable ? 1.0f : 0.0f;
             a->ground = {speed + vel.x, 0};
-            if (faces) a->heading = angle(t.heading);
-            else if (a->ground.x < -4.0f) a->heading += kPi;     // clearly oncoming
-            a->measured_heading = faces;
             a->pos = middle(a->heading, length, width);
             a->alpha = snap ? 1.0f : 0.0f;
         } else if (a->cls == t.cls) {
@@ -264,22 +265,20 @@ void Scene::updateActors(const LiveState* s, float dt, bool snap) {
         follow(a->ground.y, over.y, dt, 0.35f, false);
         a->speed = length2(a->ground);
         const float road = roadHeading(bumper), before_turn = a->heading;
-        const bool person = a->cls == ObjClass::PERSON;
         const float fastest = (person ? 4.0f : 2.5f) * dt;
-        if (faces) {
-            a->heading -= yaw_rate * moved;                      // our axes turn with us
-            const float off = a->turned_round > 0 ? 0.0f : angle(t.heading - a->heading);
+        a->heading -= yaw_rate * moved;                          // our axes turn with us
+        if (stands) {
+            float off = angle(t.heading - a->heading);
+            if (!person && !(faces && a->front > 0.01f)) {       // without front and rear a half turn is no turn
+                const float shorter = angle(2.0f * off) / 2.0f;
+                if (faces) a->heading += off - shorter;
+                off = shorter;
+            }
+            if (a->turned_round > 0) off = 0;
             a->heading = angle(a->heading + (snap ? off : clamp(off * approach(dt, 0.25f), -fastest, fastest)));
-        } else if (a->speed > (person ? 0.6f : 2.5f)) {
-            // Traffic keeps to the road direction; sideways speeds below 0.35 m/s are noise of the measurement.
-            const float off = angle(std::atan2(a->ground.y, a->ground.x) - road);
-            const float quiet = person ? 0.0f : clamp((t.reliable ? 0.35f : 1.2f) / a->speed, 0.015f, 0.25f);
-            const auto calm = [quiet](float v) { return v > quiet ? v - quiet : v < -quiet ? v + quiet : 0.0f; };
-            const float back = angle(off - kPi);
-            const float to = std::fabs(off) < 0.6f ? road + 0.8f * calm(off) : std::fabs(back) < 0.6f ? road + kPi + 0.8f * calm(back) : road + off;
-            a->heading = angle(a->heading + clamp(angle(to - a->heading) * approach(dt, 0.30f), -fastest, fastest));
         }
-        a->measured_heading = faces;
+        a->faces = faces;
+        if (snap) a->front = faces; else fade(a->front, faces ? 1.0f : 0.0f, dt, kFadeTime);
         if (moved > 1e-4f) follow(a->turning, clamp(angle(a->heading - before_turn) / moved + yaw_rate, -1.5f, 1.5f), dt, 0.30f, false);
         // A car that faces against its movement is driving backwards.
         if (faces && !person && a->speed > 0.5f && a->ground.x * std::cos(a->heading) + a->ground.y * std::sin(a->heading) < -0.5f * a->speed) a->speed = -a->speed;
@@ -301,7 +300,7 @@ void Scene::updateActors(const LiveState* s, float dt, bool snap) {
         // Rear lamps light up when it loses speed or we get close quickly: both are measured.
         const float loses = (std::isfinite(t.ax) ? t.ax : 0.0f) + accel;
         const bool close_in = t.in_path && vel.x < -1.5f && t.x < -5.0f * vel.x;
-        const bool facing_away = std::fabs(angle(a->heading - road)) < 1.0f;
+        const bool facing_away = faces && std::fabs(angle(a->heading - road)) < 1.0f;
         const float limit = a->brake > 0.5f ? -0.7f : -1.5f;
         const bool brakes = t.reliable && !person && facing_away && (close_in || (loses < limit && over.x > 0.5f));
         follow(a->brake, brakes ? 1.0f : 0.0f, dt, 0.08f, snap);

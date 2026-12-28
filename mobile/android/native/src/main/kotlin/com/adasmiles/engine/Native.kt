@@ -30,9 +30,12 @@ internal object Native {
     // Chips for the neural networks, see Networks.kt
     external fun netHost(libraries: String, state: String, build: String)
     external fun netStatus(): String
+    external fun netPhoneCool(cool: Boolean)
+    external fun netsCareful(careful: Boolean)
     external fun netTrialNeeded(path: String): Boolean
     external fun netTrialForget(path: String)
-    external fun netTrialStop(stop: Boolean)
+    external fun netTrialDie()
+    external fun netDrivers(): String
     external fun netTrial(path: String, threads: Int, seconds: Float, all: Boolean): String
     external fun netTogether(loads: String, threads: Int, seconds: Float): String
     external fun netResults(path: String): String

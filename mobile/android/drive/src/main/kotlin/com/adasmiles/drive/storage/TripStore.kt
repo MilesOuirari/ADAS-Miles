@@ -130,7 +130,8 @@ internal class TripStore(
      * what was saved last, forgotten steps are done and old recordings are removed.
      */
     suspend fun tidy(keepReplayDays: Int, savePlaces: Boolean) {
-        for (row in dao.unfinished()) if (row.id != current) {
+        // After a crash a drive goes on while this runs: its trip is not one of those that were cut off.
+        for (row in housekeeping.withLock { dao.unfinished().filter { it.id != current } }) {
             val trip = row.toRecord()
             if (trip.totals.distanceM < MIN_DISTANCE_M) remove(row.id, row.file)
             else {
