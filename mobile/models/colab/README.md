@@ -35,6 +35,9 @@ nohup python -u run.py --work /content/miles --state /content/state --hours 3.5 
 python pieces.py cut /content/state /content/pieces
 ```
 
+With `MILES_START=FOLDER` in front, a network begins with `FOLDER/<name>.pt` if that file exists (weights as the training scripts beside this
+folder write them) instead of the weights of COCO, and learns in smaller steps. The drives held back must be the same ones.
+
 Started again with the same folders, it goes on where it was. `pieces.py` cuts the newest states and finished networks into files of at
 most 90 MB to carry them to another machine; `pieces.py join` puts them together there.
 

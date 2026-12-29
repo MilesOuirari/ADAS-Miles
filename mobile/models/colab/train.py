@@ -211,6 +211,11 @@ def main():
     task = kind(places, card.device, card.pool(kind, a.mini), int(time.time()), () if a.mini else WITHOUT[a.task])
     if before:
         task.net.load_state_dict(before['weights'])
+    own = f'{os.environ["MILES_START"]}/{a.task}.pt' if os.environ.get('MILES_START') else ''
+    if not before and os.path.exists(own):
+        task.net.load_state_dict(torch.load(own, map_location='cpu', weights_only=True))
+        task.rate = 0.6 * task.rate                           # it knows the streets already: smaller steps
+        print(f'{a.task}: begins with {own}', flush=True)
     run = Training(task, card, a.batch or card.batch(kind, a.mini), a.minutes * 60)
     old = states.load()
     if old and not run.fits(old):                             # saved by an older version of the program
