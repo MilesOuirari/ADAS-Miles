@@ -77,6 +77,9 @@ does all operators:
 | scene | 0.09 and 0.11 | 0.08 to 0.10 | 0.09 and 0.11 | 0.11 to 0.13 |
 | facing | 0.11 and 0.11 | 0.12 to 0.55 | 0.14 and 0.27 | 0.09 to 0.47 |
 
+`scene` in this table is the network of version 1.0.2. The one of today was trained longer and has the same operators: all of them go to the NPU of the
+SM8750 (161 of 161 with 8 bits, 224 of 224 in `scene_large`). How exact its answers are there has not been measured.
+
 The large tolerance for 8 bits has a reason: compared with the float network, the NPU with 8 bits is as good as the CPU with 8 bits
 (boxes: 0.08 to 0.27 on the NPU, 0.09 to 0.26 on the CPU, in units of the raw output). They only round differently, so they differ from
 each other by 5 to 14 % of the size of the numbers. A chip that is wrong (zeros, swapped channels, always the first
@@ -173,7 +176,7 @@ road network (`road.tflite`) is not in the app either: it has no 8-bit file, and
 
 The 8-bit files come back byte for byte. Float weights change by less than 1/1500 of the largest one of their channel. On real pictures that
 means: YOLOX-s finds the same 218 of 218 (score 0.4 and more, edges within 0.4 pixels); the road users network the same kind in all 610 cells that
-say more than 0.2, scores within 0.03; the scene network the same surface in 99.84 % of the places and distances within 0.13 % (rms).
+say more than 0.2, scores within 0.03; the scene network the same surface in 99.8 % of the places and distances within 0.2 to 0.3 % (rms).
 
 **Compiled ahead or on the phone?** Both work. `name.tflite` is compiled on the phone, for every generation of the NPU; that needs
 `libQnnHtpPrepare.so`, a third of the size above. A file `name.SM8750.tflite` beside it is used first on that chip and needs no

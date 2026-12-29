@@ -142,6 +142,7 @@ public:
     ~SceneReader();
     bool load(const std::string& model_path, int threads);
     bool loaded() const;
+    int  width() const;               ///< Of the pictures the network gets [px], 0 = not loaded
     /// Looks once. False if nothing could be computed.
     bool run(const Image& image, SceneLook& out);
 private:

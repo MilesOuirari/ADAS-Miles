@@ -75,7 +75,7 @@ in the result (for `facing` and `users` only the first one is held back).
 `scene.pt`, `facing.pt`, `users.pt`, `scene_large.pt` (weights with 16 bits, to be loaded by the export scripts, `scene_large` with
 `--size m`), the ONNX files of the first three in their usual size,
 the output of the `measure_*.py` scripts, `facts.json` (versions, card, times, loss curves, commit) and `before.txt` (the same numbers of the
-weights before). With PandaSet there is also `facing_panda`: to be used only if it is better than `facing` on the A2D2 drive held back.
+networks in the app). With PandaSet there is also `facing_panda`: to be used only if it is better than `facing` on the A2D2 drive held back.
 **No pictures and no labels**: A2D2 (CC BY-ND) does not allow to pass on changed copies. For the same reason the packed data in the Drive is
 private, and it is deleted when everything is finished.
 

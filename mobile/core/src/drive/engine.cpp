@@ -275,7 +275,7 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     for (const SceneWorker::Answer& a : scene.answers()) doubts.answer(a.of.track, a.of.t, a.of.box, a.look);
     Closeup closeup;
     if (!rests) doubts.remember(image, s->tracks);
-    if (!rests && s->pose.valid) closeup = doubts.examine(image, alarming(s->tracks, ego), lens_to_bumper);
+    if (!rests && s->pose.valid) closeup = doubts.examine(image, alarming(s->tracks, ego), lens_to_bumper, scene.width());
     doubts.judge(p.t, s->tracks);
     std::optional<SceneWorker::Moment> moment;
     if (looks_around && surroundings && !rests && s->pose.valid) {

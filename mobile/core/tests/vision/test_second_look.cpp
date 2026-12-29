@@ -14,6 +14,7 @@ namespace {
 
 using Word = SecondLook::Word;
 constexpr int kWidth = 640, kHeight = 480;
+constexpr int kNetwork = 640;                             // width of the pictures that the scene network gets [px]
 constexpr float kLens = 1.7f;                             // from the lens to the bumper [m]
 
 /// The rear of a car as brightness over -1..1 in both directions: window, body, plate, lamps, shadow below.
@@ -138,12 +139,20 @@ void whatLiesOnTheRoad() {
     CHECK(SecondLook::stands(field(box, Surface::MARKING, Surface::ROAD), box) == Word::NO);
     CHECK(SecondLook::stands(field(box, Surface::CROSSING, Surface::CROSSING), box) == Word::NO);
     CHECK(SecondLook::stands(field(box, Surface::MOVING, Surface::MOVING), box) == Word::YES);
-    CHECK(SecondLook::stands(field(box, Surface::MOVING, Surface::ROAD), box) == Word::YES);       // road below a high one
+    CHECK(SecondLook::stands(field(box, Surface::MOVING, Surface::ROAD), box) == Word::NONE);      // a high one, or paint with a queue behind it
     CHECK(SecondLook::stands(field(box, Surface::ROAD, Surface::MOVING), box) != Word::NO);
     CHECK(SecondLook::stands(field(box, Surface::BARRIER, Surface::ROAD), box) == Word::NONE);       // no idea what that is
     CHECK(SecondLook::stands(field(box, Surface::TREE, Surface::ROAD, 0.55f), box) == Word::NO);   // an arrow far away, trees behind it
     CHECK(SecondLook::stands(field(box, Surface::TREE, Surface::ROAD, 0.35f), box) == Word::NONE);
-    CHECK(SecondLook::stands(field(box, Surface::MOVING, Surface::ROAD, 0.6f), box) == Word::YES);   // a dark car of which only the upper part is seen
+    CHECK(SecondLook::stands(field(box, Surface::MOVING, Surface::ROAD, 0.6f), box) == Word::NONE);  // a dark car of which only the upper part is seen
+    SceneLook wheels = field(box, Surface::ROAD, Surface::ROAD);                                   // a dark car: only the wheels are told from the road
+    for (int r = 0; r < wheels.rows; ++r) for (int c = 0; c < wheels.columns; ++c) {
+        const float x = (static_cast<float>(c) + 0.5f) * 4, y = (static_cast<float>(r) + 0.5f) * 4;
+        if (y > 102 && y < 120 && ((x > 100 && x < 108) || (x > 172 && x < 180))) wheels.surface[static_cast<size_t>(r * wheels.columns + c)] = static_cast<uint8_t>(Surface::MOVING);
+    }
+    CHECK(SecondLook::stands(wheels, box) == Word::NONE);
+    const Box far{100, 60, 116, 92};                      // eight spots where the wheels would be
+    CHECK(SecondLook::stands(field(far, Surface::ROAD, Surface::ROAD), far) == Word::NO);
     const Box tiny{100, 60, 112, 70};
     CHECK(SecondLook::stands(field(tiny, Surface::ROAD, Surface::ROAD), tiny) == Word::NONE);
     CHECK(SecondLook::stands(SceneLook(), box) == Word::NONE);
@@ -183,7 +192,7 @@ struct Drive {
             std::vector<Track> all{car(street.box(), gap, -closing)};
             all[0].cls = kind;
             look.remember(image, all);
-            last = look.examine(image, {&all[0]}, kLens);
+            last = look.examine(image, {&all[0]}, kLens, kNetwork);
             asked += last.track != 0;
             scene(*this);
             look.judge(t, all);
@@ -199,7 +208,7 @@ void onlyContradictionCounts() {
             d.grows = 12;
             if (answers) d.scene = [](Drive& x) { if (x.last.track) x.look.answer(x.last.track, x.last.t, x.last.box, field(x.last.box, Surface::MOVING, Surface::ROAD)); };
             for (int i = 0; i < 25; ++i) { d.run(0.1); CHECK(!d.refuted); }
-            CHECK(d.asked >= 10 && d.asked <= 14);        // five times per second
+            CHECK(d.asked >= 22);                         // at every picture
         }
     }
     {   // The tracker is wrong: known long before a warning would come.
@@ -228,6 +237,66 @@ void onlyContradictionCounts() {
         d.scene = [](Drive&) {};                          // the network hangs: old answers do not count for ever
         d.run(1.2);
         CHECK(!d.refuted);
+    }
+    {   // An arrow with a queue behind it: from far away its box shows the queue above clear road, and that defends nobody.
+        SecondLook look;
+        const Street street;
+        const Box box{100, 60, 180, 120};
+        std::vector<Track> all{car(street.box(), 30, -12)};
+        look.remember(street.at(1), all);
+        double t = 1;
+        for (const Surface inside : {Surface::MOVING, Surface::MOVING, Surface::MOVING, Surface::MARKING, Surface::MARKING}) {
+            CHECK(!all[0].refuted);
+            look.answer(all[0].id, t += 0.1, box, field(box, inside, Surface::ROAD));
+            look.judge(t, all);
+        }
+        CHECK(all[0].refuted);
+    }
+    {   // What was said from far away does not defend for long.
+        for (const bool late : {false, true}) {
+            SecondLook look;
+            const Street street;
+            const Box box{100, 60, 180, 120};
+            std::vector<Track> all{car(street.box(), 30, -12)};
+            look.remember(street.at(1), all);
+            look.answer(all[0].id, 1, box, field(box, Surface::MOVING, Surface::MOVING));
+            const double t = late ? 1.5 : 1.2;
+            look.answer(all[0].id, t, box, field(box, Surface::ROAD, Surface::ROAD));
+            look.answer(all[0].id, t + 0.1, box, field(box, Surface::ROAD, Surface::ROAD));
+            look.judge(t + 0.1, all);
+            CHECK(all[0].refuted == late);
+        }
+    }
+    {   // "Nothing stands there" counts for a second: a slow phone asks only every half second, and its answers come late.
+        SecondLook look;
+        const Street street;
+        const Box box{100, 60, 180, 120};
+        std::vector<Track> all{car(street.box(), 30, -12)};
+        look.remember(street.at(1), all);
+        for (const double t : {1.0, 1.7}) look.answer(all[0].id, t, box, field(box, Surface::ROAD, Surface::ROAD));
+        look.judge(1.8, all);
+        CHECK(all[0].refuted);
+    }
+    {   // "It comes nearer" of the growth counts for a full second too: 0.6 s later two pictures without growth silence nobody.
+        for (const bool heard : {true, false}) {
+            SecondLook look;
+            Street street;
+            std::vector<Track> all{car(street.box(), 30, -12)};
+            const auto see = [&](Time t, float gap, bool ask) {
+                street.width = 1800 / (gap + kLens);
+                const Image image = street.at(t);
+                all[0].box = street.box();
+                all[0].x = gap;
+                look.remember(image, all);
+                if (ask) look.examine(image, {&all[0]}, kLens, 0);
+            };
+            see(1.0, 24, false); see(1.2, 21.6f, false); see(1.5, 18, heard);
+            look.judge(1.5, all);
+            CHECK(!all[0].refuted);
+            see(1.6, 18, false); see(1.8, 18, false); see(2.1, 18, true);
+            look.judge(2.1, all);
+            CHECK(all[0].refuted == !heard);
+        }
     }
     {   // One odd look among many does not end a doubt, two looks that see a car do.
         SecondLook look;
@@ -277,36 +346,49 @@ void onlyContradictionCounts() {
 void closeupsFitTheNetwork() {
     const Street street;
     const Image image = street.at(1);
-    for (const Box& box : {Box{290, 236, 370, 300}, Box{5, 200, 60, 240}, Box{610, 440, 660, 500}, Box{0, 0, 640, 480}, Box{320, 235, 332, 245}}) {
+    for (const int network : {640, 960}) for (const Box& box : {Box{290, 236, 370, 300}, Box{5, 200, 60, 240}, Box{610, 440, 660, 500}, Box{0, 0, 640, 480}, Box{320, 235, 332, 245}}) {
         SecondLook look;
         const Track o = car(box, 30, -10);
         look.remember(image, {o});
-        const Closeup c = look.examine(image, {&o}, kLens);
+        const Closeup c = look.examine(image, {&o}, kLens, network);
         CHECK(c.track == o.id && c.t == 1);
         const int w = c.cut.width(), h = c.cut.height();
-        CHECK(w >= 128 && w <= kWidth && h <= kHeight && c.cut.rgb.size() == static_cast<size_t>(w * h * 3));
+        CHECK(2 * w >= network);                          // enlarged more, an arrow far away looks like a car to it
+        CHECK(w <= kWidth && h <= kHeight && c.cut.rgb.size() == static_cast<size_t>(w * h * 3));
         NEAR(c.box.width(), box.width(), 1e-3);
         NEAR(static_cast<float>(image.cam.cx - c.cut.cam.cx) + c.box.x0, box.x0, 1e-3);           // the same place in the picture
         NEAR(static_cast<float>(image.cam.cy - c.cut.cam.cy) + c.box.y0, box.y0, 1e-3);
         if (box.x1 < kWidth && box.x0 >= 0 && box.width() < 600) CHECK(c.box.x0 >= 0 && c.box.x1 <= static_cast<float>(w));
-        CHECK(!look.examine(image, {&o}, kLens).track);   // asked just now
+        CHECK(!look.examine(image, {&o}, kLens, network).track);     // asked just now
     }
     // The worst comes first, and everybody has a turn.
     SecondLook look;
     const Track a = car({290, 236, 370, 300}, 30, -10, 1), b = car({400, 236, 450, 280}, 40, -10, 2);
     look.remember(image, {a, b});
-    CHECK(look.examine(image, {&b, &a}, kLens).track == 2);
-    CHECK(look.examine(image, {&b, &a}, kLens).track == 1);
+    CHECK(look.examine(image, {&b, &a}, kLens, kNetwork).track == 2);
+    CHECK(look.examine(image, {&b, &a}, kLens, kNetwork).track == 1);
+    // Also in the long run, at ten pictures per second: the second one is not forgotten because the worst may be looked at again.
+    int turns[3] = {0, 0, 0};
+    for (int i = 0; i < 10; ++i) {
+        Image next = image;
+        next.t = 2 + 0.1 * i;
+        ++turns[look.examine(next, {&b, &a}, kLens, kNetwork).track];
+    }
+    CHECK(turns[0] == 0 && turns[1] == 5 && turns[2] == 5);
+    // Nobody knows how large the closeup must be before the network is there.
+    Image early = image;
+    early.t = 4;
+    CHECK(!look.examine(early, {&a}, kLens, 0).track);
     // Without colours nobody can be asked, and who is hidden now is not looked at.
     Image grey = image;
-    grey.t = 2;
+    grey.t = 5;
     grey.rgb.clear();
-    CHECK(!look.examine(grey, {&a}, kLens).track);
+    CHECK(!look.examine(grey, {&a}, kLens, kNetwork).track);
     Track hidden = a;
     hidden.unseen = 0.1f;
     Image later = image;
-    later.t = 3;
-    CHECK(!look.examine(later, {&hidden}, kLens).track);
+    later.t = 6;
+    CHECK(!look.examine(later, {&hidden}, kLens, kNetwork).track);
 }
 
 } // namespace

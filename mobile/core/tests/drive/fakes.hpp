@@ -20,6 +20,8 @@
 
 namespace fake {
 
+constexpr int kSceneWidth = 960;                     ///< Of the pictures the street network gets
+
 // Answers. Atomic, because tests change them while the vision thread runs.
 inline std::atomic<int>   detector_ms{0};           ///< How long one look takes
 inline std::atomic<float> gap{40}, closing{0};      ///< The one car ahead at the time of the picture
@@ -37,7 +39,7 @@ inline std::atomic<int>   looks{0}, crops{0}, sign_looks{0}, lane_looks{0}, rese
 inline std::atomic<int>   picture_width{0};
 inline std::atomic<float> own_width{0};
 inline std::atomic<float> tracker_line{0};           ///< Left lane border the tracker was given
-inline std::atomic<int>   closeups{0};               ///< Looks at a part of the picture
+inline std::atomic<int>   closeups{0}, close_width{0}; ///< Looks at a part of the picture, and how wide the last one was
 inline std::atomic<int>   scene_looks{0}, map_updates{0}, map_looks{0}, map_lights{0}, map_resets{0}, map_disorder{0};
 inline std::atomic<float> map_line{0}, map_y{0};     ///< Left lane border and first road user the map was given
 inline std::atomic<int>   closer{-1};                ///< Closer looks per picture that were asked for
@@ -158,6 +160,7 @@ SceneReader::SceneReader() : impl_(std::make_unique<Impl>()) {}
 SceneReader::~SceneReader() = default;
 bool SceneReader::load(const std::string& path, int) { return impl_->loaded = path == "scene"; }
 bool SceneReader::loaded() const { return impl_->loaded; }
+int  SceneReader::width() const { return impl_->loaded ? fake::kSceneWidth : 0; }
 bool SceneReader::run(const Image& image, SceneLook& out) {
     ++fake::scene_looks;
     std::this_thread::sleep_for(std::chrono::milliseconds(fake::scene_ms.load()));
@@ -165,10 +168,11 @@ bool SceneReader::run(const Image& image, SceneLook& out) {
     if (image.width() < 1) return false;
     const bool works = fake::scene_works, close = image.width() < fake::picture_width;
     out.columns = out.rows = 1;
-    if (close && fake::close_shows >= 0) { out.columns = 64; out.rows = 40; }
+    if (close && fake::close_shows >= 0) { out.columns = fake::kSceneWidth / 4; out.rows = out.columns * 3 / 5; }
     out.area = {0, 0, static_cast<float>(image.width()), static_cast<float>(image.height())};
     out.surface.assign(static_cast<size_t>(out.columns * out.rows), static_cast<uint8_t>(std::max(0, fake::close_shows.load())));
     out.score.assign(out.surface.size(), 255);
+    if (close) fake::close_width = image.width();
     if (close && works) ++fake::closeups;
     return works;                          // what was written before it failed must not count
 }

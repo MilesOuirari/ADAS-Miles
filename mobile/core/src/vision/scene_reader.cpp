@@ -39,6 +39,7 @@ bool SceneReader::load(const std::string& model_path, int threads) {
 }
 
 bool SceneReader::loaded() const { return impl_->ready; }
+int  SceneReader::width() const { return impl_->ready ? impl_->net.inputs()[0].columns : 0; }
 
 bool SceneReader::run(const Image& image, SceneLook& out) {
     out = {};

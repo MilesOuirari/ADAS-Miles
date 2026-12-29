@@ -44,6 +44,8 @@ public:
     /// Moments must come in the order of time. The content of `picture` is taken away, another one comes back.
     void add(Moment moment, Image* picture = nullptr);
 
+    /// Width of the pictures the network gets [px], 0 = not ready. Closeups are cut out for it.
+    int width() const;
     /// A vehicle that may become dangerous matters more than the street: it is looked at before all that waits. False if the
     /// network is not ready, has not got to the last one yet, or did not rest long enough after it.
     bool ask(Closeup closeup);
@@ -77,7 +79,7 @@ private:
     bool                    closeup_out_ = false; ///< Waits or is being looked at
     std::vector<Answer>     answers_;
     std::string             path_;
-    int                     threads_ = 1;
+    int                     threads_ = 1, width_ = 0;
     bool                    load_ = false, ready_ = false, working_ = false, stop_ = false;
     bool                    picture_out_ = false; ///< Waits in jobs_ or is being looked at
     unsigned                life_ = 0;            ///< Counts clear()

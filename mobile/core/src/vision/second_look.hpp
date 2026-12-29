@@ -35,8 +35,8 @@ public:
     void remember(const Image& image, const std::vector<Track>& tracks);
 
     /// `alarming` of the tracks begin to become dangerous, the worst first. Measures how they grow, and says at which one the
-    /// scene network should look now.
-    Closeup examine(const Image& image, const std::vector<const Track*>& alarming, float lens_to_bumper);
+    /// scene network should look now. `network`: width of the pictures it gets [px], 0 = not ready, then nobody is looked at.
+    Closeup examine(const Image& image, const std::vector<const Track*>& alarming, float lens_to_bumper, int network);
 
     /// What the scene network saw in a closeup.
     void answer(uint32_t track, Time t, const Box& box, const SceneLook& look);
@@ -60,7 +60,7 @@ private:
     };
     Known* find(uint32_t track);
     static void say(std::deque<Said>& all, Time t, Word word, size_t keep);
-    static bool against(const std::deque<Said>& all, Time t, bool already);
+    static bool against(const std::deque<Said>& all, Time t, bool already, double defends);
 
     std::vector<Known> known_;
 };

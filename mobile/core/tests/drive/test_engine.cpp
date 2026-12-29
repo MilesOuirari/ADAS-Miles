@@ -414,6 +414,7 @@ void looksAgain() {
         if (critical(b.s) != c.warns) std::printf("    %s, tier %d\n", c.name, tier);
         CHECK(critical(b.s) == c.warns && b.s.lead() && b.s.lead()->refuted == !c.warns);
         CHECK((fake::closeups > 0) == (c.model[0] != 0 && c.works));
+        if (fake::closeups > 0) CHECK(2 * fake::close_width >= fake::kSceneWidth);          // not enlarged more than twice
     }
     {   // Nobody is dangerous: not one look more.
         fake::clear();

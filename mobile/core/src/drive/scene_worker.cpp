@@ -90,6 +90,11 @@ void SceneWorker::add(Moment moment, Image* picture) {
     wake_.notify_one();
 }
 
+int SceneWorker::width() const {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    return ready_ ? width_ : 0;
+}
+
 bool SceneWorker::ask(Closeup closeup) {
     {
         const std::lock_guard<std::mutex> lock(mutex_);
@@ -160,6 +165,7 @@ void SceneWorker::load(std::unique_lock<std::mutex>& lock) {
     if (path != path_) return;            // another one was asked for in the meantime
     load_ = false;
     ready_ = ok;
+    width_ = reader_.width();
     pass_ = 0;
 }
 

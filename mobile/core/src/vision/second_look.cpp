@@ -19,20 +19,47 @@ constexpr float  kFits       = 0.80f;      ///< Correlation from which the two p
 constexpr float  kBetter     = 0.02f;      ///< and how much better one growth must fit than the other
 
 constexpr float  kInView     = 0.13f;      ///< Share of the closeup that the vehicle fills
-constexpr float  kLeastView  = 0.2f;       ///< Width of a closeup, share of the picture: more enlargement shows nothing new
-constexpr double kAskAgain   = 0.19;       ///< [s]
+constexpr float  kEnlarged   = 2.0f;       ///< So many pixels of the network for one of the picture at most. It has not learned from a blur: there it takes
+                                           ///< paint for the cars behind it, and real vehicles for nothing
+constexpr double kAskAgain   = 0.09;       ///< [s]
 constexpr float  kFoot       = 0.3f;       ///< Lower part of the box, where wheels and bumper are
 constexpr float  kFootRoad   = 0.90f;      ///< Share of road there
 constexpr float  kAllRoad    = 0.45f;      ///< and in the whole box, whose upper edge often reaches over the road, from which nothing stands on it
 constexpr float  kSomebody   = 0.30f;      ///< Share of vehicles and people in the whole box from which somebody does
-constexpr int    kFewest     = 12;         ///< Spots of the field in the lower part: with fewer it is too small to tell
+constexpr int    kFewest     = 8;          ///< Spots of the field in the lower part: with fewer it is too small to tell
 constexpr int    kSureRoad   = 64;         ///< Of 255: a chip that gives nothing but zeros means every surface alike, and the first of them is road
 
 constexpr double kKeeps      = 1.0;        ///< An answer counts this long [s]
+constexpr double kDefends    = 0.5;        ///< but "somebody stands there" only so long: farther away, paint and the cars behind it look like one
 constexpr size_t kGroundSaid = 3, kGrowthSaid = 6;               ///< The newest answers count
 constexpr int    kMajority   = 2;          ///< So many more of them must contradict than agree. Then the doubt stays until they are even
 
 bool isVehicle(ObjClass c) { return c == ObjClass::CAR || c == ObjClass::TRUCK || c == ObjClass::BUS; }
+
+/// The part of the picture around a vehicle, shaped like the input of the network. Without a track if the picture is too small or grey.
+Closeup around(const Track& o, const Image& image, int network) {
+    Closeup c;
+    const int w = image.width(), h = image.height();
+    const float side = std::max(o.box.width(), o.box.height()), least = static_cast<float>(network) / kEnlarged;
+    const int cw = static_cast<int>(std::min(std::max(side / kInView, least), static_cast<float>(w))), ch = std::min(cw * 3 / 5, h);
+    if (cw < 32 || ch < 32 || image.rgb.size() < static_cast<size_t>(w) * static_cast<size_t>(h) * 3) return c;
+    const int x0 = std::clamp(static_cast<int>((o.box.x0 + o.box.x1 - static_cast<float>(cw)) / 2), 0, w - cw);
+    const int y0 = std::clamp(static_cast<int>((o.box.y0 + o.box.y1 - static_cast<float>(ch)) / 2), 0, h - ch);
+    c.track = o.id;
+    c.t = image.t;
+    c.box = {o.box.x0 - static_cast<float>(x0), o.box.y0 - static_cast<float>(y0), o.box.x1 - static_cast<float>(x0), o.box.y1 - static_cast<float>(y0)};
+    c.cut.t = image.t;
+    c.cut.cam = image.cam;
+    c.cut.cam.width = cw;
+    c.cut.cam.height = ch;
+    c.cut.cam.cx -= static_cast<float>(x0);
+    c.cut.cam.cy -= static_cast<float>(y0);
+    const size_t row = static_cast<size_t>(cw) * 3;
+    c.cut.rgb.resize(row * static_cast<size_t>(ch));
+    for (int y = 0; y < ch; ++y)
+        std::copy_n(&image.rgb[(static_cast<size_t>(y0 + y) * static_cast<size_t>(w) + static_cast<size_t>(x0)) * 3], row, &c.cut.rgb[static_cast<size_t>(y) * row]);
+    return c;
+}
 
 } // namespace
 
@@ -56,16 +83,16 @@ void SecondLook::remember(const Image& image, const std::vector<Track>& tracks) 
     known_.erase(std::remove_if(known_.begin(), known_.end(), [now](const Known& k) { return now - k.seen > 2 || now < k.seen; }), known_.end());
 }
 
-Closeup SecondLook::examine(const Image& image, const std::vector<const Track*>& alarming, float lens_to_bumper) {
-    Closeup c;
-    const int w = image.width(), h = image.height();
+Closeup SecondLook::examine(const Image& image, const std::vector<const Track*>& alarming, float lens_to_bumper, int network) {
+    const auto visible = [this](const Track& o) { return isVehicle(o.cls) && o.unseen <= 0 ? find(o.id) : nullptr; };
     int measured = 0;
     for (const Track* o : alarming) {
-        Known* k = isVehicle(o->cls) && o->unseen <= 0 ? find(o->id) : nullptr;
-        if (!k) continue;
-        const bool due = measured < kAtOnce && image.t >= k->measured + kMeasureAgain;
-        const Patch now = due ? cutOut(image, o->box, kAround, kSamples) : Patch();
-        if (due) { ++measured; k->measured = image.t; }
+        if (measured == kAtOnce) break;
+        Known* k = visible(*o);
+        if (!k || image.t < k->measured + kMeasureAgain) continue;
+        ++measured;
+        k->measured = image.t;
+        const Patch now = cutOut(image, o->box, kAround, kSamples);
         int sum = 0;
         for (const double back : kBack) {
             if (now.empty() || std::abs(sum) > 1) break;             // two that say the same are enough
@@ -78,30 +105,18 @@ Closeup SecondLook::examine(const Image& image, const std::vector<const Track*>&
             sum += word == Word::YES ? 1 : word == Word::NO ? -1 : 0;
             say(k->growth, image.t, word, kGrowthSaid);
         }
-
-        if (c.track || image.t < k->asked + kAskAgain) continue;
-        // Shaped like the input of the network, and inside the picture.
-        const float side = std::max(o->box.width(), o->box.height());
-        const int cw = static_cast<int>(std::clamp(side / kInView, kLeastView * static_cast<float>(w), static_cast<float>(w))), ch = std::min(cw * 3 / 5, h);
-        const int x0 = std::clamp(static_cast<int>((o->box.x0 + o->box.x1 - static_cast<float>(cw)) / 2), 0, w - cw);
-        const int y0 = std::clamp(static_cast<int>((o->box.y0 + o->box.y1 - static_cast<float>(ch)) / 2), 0, h - ch);
-        if (cw < 32 || ch < 32 || image.rgb.size() < static_cast<size_t>(w) * static_cast<size_t>(h) * 3) continue;
-        k->asked = image.t;
-        c.track = o->id;
-        c.t = image.t;
-        c.box = {o->box.x0 - static_cast<float>(x0), o->box.y0 - static_cast<float>(y0), o->box.x1 - static_cast<float>(x0), o->box.y1 - static_cast<float>(y0)};
-        c.cut.t = image.t;
-        c.cut.cam = image.cam;
-        c.cut.cam.width = cw;
-        c.cut.cam.height = ch;
-        c.cut.cam.cx -= static_cast<float>(x0);
-        c.cut.cam.cy -= static_cast<float>(y0);
-        const size_t row = static_cast<size_t>(cw) * 3;
-        c.cut.rgb.resize(row * static_cast<size_t>(ch));
-        for (int y = 0; y < ch; ++y)
-            std::copy_n(&image.rgb[(static_cast<size_t>(y0 + y) * static_cast<size_t>(w) + static_cast<size_t>(x0)) * 3], row, &c.cut.rgb[static_cast<size_t>(y) * row]);
     }
-    return c;
+
+    if (network <= 0) return {};
+    // The worst first, but whoever has waited for two turns comes before one that was just looked at.
+    for (const double pause : {2 * kAskAgain, kAskAgain}) for (const Track* o : alarming) {
+        Known* k = visible(*o);
+        if (!k || image.t < k->asked + pause) continue;
+        Closeup c = around(*o, image, network);
+        if (c.track) k->asked = image.t;
+        return c;
+    }
+    return {};
 }
 
 void SecondLook::answer(uint32_t track, Time t, const Box& box, const SceneLook& look) {
@@ -110,8 +125,8 @@ void SecondLook::answer(uint32_t track, Time t, const Box& box, const SceneLook&
 
 void SecondLook::judge(Time t, std::vector<Track>& tracks) {
     for (Known& k : known_) {
-        k.lies = against(k.ground, t, k.lies);
-        k.stays = against(k.growth, t, k.stays);
+        k.lies = against(k.ground, t, k.lies, kDefends);
+        k.stays = against(k.growth, t, k.stays, kKeeps);
         for (Track& o : tracks) if (o.id == k.track) o.refuted = k.lies || k.stays;
     }
 }
@@ -136,8 +151,10 @@ SecondLook::Word SecondLook::stands(const SceneLook& look, const Box& box) {
     }
     if (low < kFewest) return Word::NONE;
     const float whole = static_cast<float>(all);
-    if (static_cast<float>(somebody) >= kSomebody * whole) return Word::YES;
-    return static_cast<float>(low_road) >= kFootRoad * static_cast<float>(low) && static_cast<float>(all_road) >= kAllRoad * whole ? Word::NO : Word::NONE;
+    const bool clear = static_cast<float>(low_road) >= kFootRoad * static_cast<float>(low);
+    // Vehicles above a clear road: a high one, or paint with a queue far behind it. Nobody can tell.
+    if (static_cast<float>(somebody) >= kSomebody * whole) return clear ? Word::NONE : Word::YES;
+    return clear && static_cast<float>(all_road) >= kAllRoad * whole ? Word::NO : Word::NONE;
 }
 
 SecondLook::Word SecondLook::nears(const Patch& before, const Patch& now, float claimed) {
@@ -153,9 +170,9 @@ void SecondLook::say(std::deque<Said>& all, Time t, Word word, size_t keep) {
     while (all.size() > keep) all.pop_front();
 }
 
-bool SecondLook::against(const std::deque<Said>& all, Time t, bool already) {
+bool SecondLook::against(const std::deque<Said>& all, Time t, bool already, double defends) {
     int sum = 0;
-    for (const Said& s : all) if (t - s.t < kKeeps) sum += s.no ? 1 : -1;
+    for (const Said& s : all) if (t - s.t < (s.no ? kKeeps : defends)) sum += s.no ? 1 : -1;
     return sum >= (already ? 1 : kMajority);
 }
 

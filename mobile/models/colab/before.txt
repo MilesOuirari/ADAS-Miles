@@ -1,121 +1,122 @@
-The networks before the training on a graphics card: short trainings of 27 December 2026 on 4 processor cores.
-They are the files in ../bundled when the notebook was made. Same scripts, same pictures and same settings as in scene.txt, facing.txt
-and users.txt of the result. States of 17:20 (scene), 17:07 (facing) and 17:08 UTC (users).
-Mean IoU of scene over the surfaces and both drives (mean_iou in facts.json): 640 x 384: 0.575, 960 x 576: 0.593
+The networks before the training on a graphics card, trained on 4 processor cores. They are the files in ../bundled since version 1.0.3:
+scene of 29 December 2026 (12 hours, see ../scene/README.md), facing and users of 27 December 2026 (short trainings).
+Same scripts, same pictures and same settings as in scene.txt, facing.txt and users.txt of the result.
+Mean IoU of scene over the surfaces and both drives (mean_iou in facts.json): 640 x 384: 0.651, 960 x 576: 0.670
+Up to version 1.0.2 the app had a scene network of 3 hours with 0.575 and 0.593.
 
 
 ==================== scene
 ######## input 640 x 384
 
-20180810_142822: 94 pictures, right 0.898, where surer than 0.8 (0.79 of all): 0.977
+20180810_142822: 94 pictures, right 0.919, where surer than 0.8 (0.85 of all): 0.977
        surface  share %    IoU  recall precision   taken for
-          ROAD   22.802  0.880   0.955     0.918   SIDEWALK 0.03, MARKING 0.01
-       MARKING    1.588  0.569   0.655     0.813   ROAD 0.30, SIDEWALK 0.03
-      SIDEWALK    6.745  0.668   0.837     0.768   ROAD 0.12, GREEN 0.02
-       PARKING    0.698  0.035   0.036     0.634   ROAD 0.59, SIDEWALK 0.25
-         GREEN    2.230  0.617   0.788     0.739   SIDEWALK 0.13, TREE 0.04
-          TREE   19.372  0.877   0.939     0.930   BUILDING 0.02, GREEN 0.02
-      BUILDING   16.182  0.816   0.910     0.888   TREE 0.03, SIDEWALK 0.01
-       BARRIER    0.801  0.259   0.398     0.426   BUILDING 0.30, MOVING 0.07
-          POLE    1.628  0.365   0.473     0.614   BUILDING 0.18, TREE 0.13
- TRAFFIC_LIGHT    0.179  0.472   0.670     0.614   TREE 0.09, SIGN 0.08
-          SIGN    1.220  0.397   0.513     0.638   BUILDING 0.21, TREE 0.12
-        MOVING    6.538  0.836   0.933     0.889   ROAD 0.02, BUILDING 0.01
-           SKY   19.247  0.955   0.968     0.986   TREE 0.02, BUILDING 0.01
-         OTHER    0.540  0.087   0.092     0.611   BUILDING 0.41, MOVING 0.11
-          LAMP    0.232  0.165   0.202     0.475   TREE 0.27, BUILDING 0.18
-edge of the road at 10 m: 86 times, median 4.8 px = 0.10 m, 90 % 25.0 px = 0.50 m; not found 4
-edge of the road at 20 m: 100 times, median 5.1 px = 0.20 m, 90 % 27.8 px = 1.11 m; not found 0
-edge of the road at 30 m: 85 times, median 5.8 px = 0.35 m, 90 % 41.7 px = 2.50 m; not found 1
-edge of the road at 50 m: 63 times, median 5.0 px = 0.50 m, 90 % 19.3 px = 1.93 m; not found 9
+          ROAD   22.802  0.911   0.966     0.940   SIDEWALK 0.02, MARKING 0.01
+       MARKING    1.588  0.645   0.726     0.853   ROAD 0.24, SIDEWALK 0.03
+      SIDEWALK    6.745  0.737   0.884     0.816   ROAD 0.08, GREEN 0.01
+       PARKING    0.698  0.190   0.205     0.720   ROAD 0.42, SIDEWALK 0.29
+         GREEN    2.230  0.664   0.814     0.782   SIDEWALK 0.10, TREE 0.03
+          TREE   19.372  0.895   0.949     0.940   BUILDING 0.02, GREEN 0.01
+      BUILDING   16.182  0.850   0.920     0.918   TREE 0.03, SIDEWALK 0.01
+       BARRIER    0.800  0.411   0.609     0.559   BUILDING 0.17, SIDEWALK 0.05
+          POLE    1.628  0.463   0.595     0.677   BUILDING 0.12, TREE 0.10
+ TRAFFIC_LIGHT    0.179  0.620   0.781     0.751   TREE 0.07, SIGN 0.04
+          SIGN    1.220  0.490   0.620     0.701   BUILDING 0.16, TREE 0.09
+        MOVING    6.538  0.867   0.934     0.924   ROAD 0.02, BUILDING 0.01
+           SKY   19.247  0.962   0.972     0.989   TREE 0.01, BUILDING 0.01
+         OTHER    0.540  0.283   0.356     0.580   BUILDING 0.29, SIDEWALK 0.07
+          LAMP    0.232  0.353   0.478     0.574   TREE 0.17, BUILDING 0.14
+edge of the road at 10 m: 89 times, median 3.0 px = 0.06 m, 90 % 22.6 px = 0.45 m; not found 1
+edge of the road at 20 m: 100 times, median 3.0 px = 0.12 m, 90 % 18.7 px = 0.75 m; not found 0
+edge of the road at 30 m: 85 times, median 4.3 px = 0.26 m, 90 % 21.5 px = 1.29 m; not found 1
+edge of the road at 50 m: 67 times, median 3.5 px = 0.35 m, 90 % 13.5 px = 1.35 m; not found 5
 distance, middle error (bias) in %:          3-10 m       10-20 m       20-35 m       35-60 m       60-90 m
-          ROAD       4.6 (-1)       6.2 (-3)     14.6 (-14)     35.0 (-35)              -
-      STANDING     21.6 (+20)      15.6 (-4)     21.7 (-12)     26.4 (-25)     41.4 (-41)
-        MOVING       8.1 (+1)       9.5 (-4)     16.6 (-13)     37.1 (-37)     58.4 (-58)
+          ROAD       2.7 (-1)       4.2 (-2)       9.7 (-9)     23.0 (-23)              -
+      STANDING      10.7 (+7)      11.9 (-3)      16.8 (-7)     18.4 (-15)     31.7 (-32)
+        MOVING       4.6 (-0)       7.3 (-3)     13.8 (-11)     34.2 (-33)     56.5 (-57)
 
-20181204_170238: 98 pictures, right 0.937, where surer than 0.8 (0.88 of all): 0.986
+20181204_170238: 98 pictures, right 0.948, where surer than 0.8 (0.91 of all): 0.983
        surface  share %    IoU  recall precision   taken for
-          ROAD   26.737  0.936   0.964     0.970   MARKING 0.01, GREEN 0.01
-       MARKING    2.294  0.741   0.861     0.841   ROAD 0.11, BARRIER 0.01
-      SIDEWALK    1.380  0.394   0.480     0.689   ROAD 0.23, GREEN 0.22
-       PARKING    0.010  0.000   0.000     0.000   ROAD 0.78, GREEN 0.10
-         GREEN    6.496  0.752   0.930     0.797   TREE 0.02, ROAD 0.02
-          TREE   25.873  0.902   0.952     0.945   GREEN 0.02, SKY 0.01
-      BUILDING    1.589  0.499   0.639     0.695   TREE 0.19, BARRIER 0.05
-       BARRIER    1.912  0.541   0.722     0.682   GREEN 0.14, BUILDING 0.06
-          POLE    0.453  0.349   0.429     0.652   GREEN 0.18, TREE 0.14
-          SIGN    0.620  0.610   0.757     0.758   TREE 0.13, BUILDING 0.04
-        MOVING    1.369  0.791   0.862     0.906   ROAD 0.06, TREE 0.02
-           SKY   31.142  0.963   0.975     0.988   TREE 0.02, BUILDING 0.00
-         OTHER    0.113  0.048   0.053     0.337   TREE 0.25, GREEN 0.24
-          LAMP    0.011  0.197   0.267     0.429   TREE 0.34, SKY 0.22
-edge of the road at  5 m: 1 times, median 149.9 px = 1.50 m, 90 % 149.9 px = 1.50 m; not found 0
-edge of the road at 10 m: 124 times, median 2.5 px = 0.05 m, 90 % 12.3 px = 0.25 m; not found 5
-edge of the road at 20 m: 159 times, median 4.4 px = 0.17 m, 90 % 25.6 px = 1.02 m; not found 1
-edge of the road at 30 m: 117 times, median 3.4 px = 0.20 m, 90 % 22.2 px = 1.33 m; not found 1
-edge of the road at 50 m: 80 times, median 4.3 px = 0.43 m, 90 % 14.3 px = 1.43 m; not found 2
+          ROAD   26.737  0.949   0.969     0.978   MARKING 0.01, GREEN 0.01
+       MARKING    2.294  0.787   0.906     0.857   ROAD 0.07, GREEN 0.01
+      SIDEWALK    1.380  0.527   0.633     0.760   GREEN 0.18, ROAD 0.15
+       PARKING    0.010  0.000   0.000     0.000   ROAD 0.38, BUILDING 0.37
+         GREEN    6.496  0.780   0.942     0.820   ROAD 0.02, TREE 0.02
+          TREE   25.873  0.913   0.964     0.945   GREEN 0.02, SKY 0.01
+      BUILDING    1.589  0.556   0.695     0.735   TREE 0.18, BARRIER 0.03
+       BARRIER    1.912  0.621   0.719     0.821   GREEN 0.13, BUILDING 0.08
+          POLE    0.453  0.489   0.602     0.723   GREEN 0.14, TREE 0.13
+          SIGN    0.620  0.735   0.852     0.842   TREE 0.09, BUILDING 0.02
+        MOVING    1.369  0.834   0.889     0.932   ROAD 0.04, TREE 0.03
+           SKY   31.142  0.966   0.973     0.992   TREE 0.02, BUILDING 0.00
+         OTHER    0.113  0.070   0.079     0.379   GREEN 0.29, BARRIER 0.19
+          LAMP    0.011  0.255   0.356     0.474   TREE 0.25, SKY 0.16
+edge of the road at  5 m: 1 times, median 5.3 px = 0.05 m, 90 % 5.3 px = 0.05 m; not found 0
+edge of the road at 10 m: 129 times, median 2.8 px = 0.06 m, 90 % 13.3 px = 0.27 m; not found 0
+edge of the road at 20 m: 160 times, median 3.7 px = 0.15 m, 90 % 15.7 px = 0.63 m; not found 0
+edge of the road at 30 m: 117 times, median 3.5 px = 0.21 m, 90 % 17.8 px = 1.07 m; not found 1
+edge of the road at 50 m: 79 times, median 3.8 px = 0.38 m, 90 % 15.4 px = 1.54 m; not found 3
 distance, middle error (bias) in %:          3-10 m       10-20 m       20-35 m       35-60 m       60-90 m
-          ROAD       4.6 (+3)       6.1 (+2)     16.4 (-15)     48.0 (-48)   112.3 (-112)
-      STANDING     19.3 (+17)      15.2 (+7)      16.2 (-6)     28.7 (-28)     48.2 (-48)
-        MOVING       9.3 (-7)     13.0 (+12)       9.1 (+1)     19.5 (-19)     38.0 (-38)
-comma10k by day: road IoU 0.926, recall 0.951
-comma10k dark: road IoU 0.876, recall 0.918
+          ROAD       2.7 (+0)       4.4 (+0)      11.8 (-4)     28.0 (-24)     81.5 (-81)
+      STANDING     19.0 (+14)      15.6 (+8)      16.2 (-6)     22.0 (-21)     30.0 (-30)
+        MOVING       5.2 (-2)       7.1 (+6)       9.7 (-7)     22.5 (-22)     36.2 (-36)
+comma10k by day: road IoU 0.949, recall 0.965
+comma10k dark: road IoU 0.915, recall 0.947
 
 ######## input 960 x 576
 
-20180810_142822: 94 pictures, right 0.909, where surer than 0.8 (0.82 of all): 0.977
+20180810_142822: 94 pictures, right 0.929, where surer than 0.8 (0.87 of all): 0.978
        surface  share %    IoU  recall precision   taken for
-          ROAD   23.009  0.891   0.956     0.929   SIDEWALK 0.03, MARKING 0.00
-       MARKING    1.432  0.586   0.651     0.854   ROAD 0.30, SIDEWALK 0.04
-      SIDEWALK    6.814  0.696   0.860     0.785   ROAD 0.10, GREEN 0.02
-       PARKING    0.706  0.029   0.030     0.495   ROAD 0.58, SIDEWALK 0.29
-         GREEN    2.234  0.651   0.808     0.770   SIDEWALK 0.10, TREE 0.05
-          TREE   19.450  0.895   0.948     0.941   BUILDING 0.02, GREEN 0.01
-      BUILDING   16.250  0.831   0.925     0.891   TREE 0.02, MOVING 0.01
-       BARRIER    0.806  0.268   0.386     0.468   BUILDING 0.35, MOVING 0.05
-          POLE    1.462  0.395   0.503     0.649   BUILDING 0.18, TREE 0.12
- TRAFFIC_LIGHT    0.167  0.543   0.741     0.671   TREE 0.07, SIGN 0.06
-          SIGN    1.148  0.463   0.604     0.664   BUILDING 0.19, TREE 0.09
-        MOVING    6.544  0.861   0.938     0.913   ROAD 0.02, BUILDING 0.01
-           SKY   19.235  0.965   0.975     0.989   TREE 0.01, BUILDING 0.01
-         OTHER    0.542  0.100   0.113     0.461   BUILDING 0.48, MOVING 0.09
-          LAMP    0.201  0.168   0.193     0.573   TREE 0.23, BUILDING 0.16
-edge of the road at 10 m: 90 times, median 10.0 px = 0.13 m, 90 % 54.0 px = 0.72 m; not found 0
-edge of the road at 20 m: 100 times, median 5.9 px = 0.16 m, 90 % 35.5 px = 0.95 m; not found 0
-edge of the road at 30 m: 83 times, median 5.7 px = 0.23 m, 90 % 24.6 px = 0.99 m; not found 5
-edge of the road at 50 m: 64 times, median 5.0 px = 0.33 m, 90 % 30.1 px = 2.01 m; not found 5
+          ROAD   23.009  0.922   0.971     0.949   SIDEWALK 0.02, MARKING 0.01
+       MARKING    1.432  0.675   0.750     0.872   ROAD 0.22, SIDEWALK 0.03
+      SIDEWALK    6.814  0.763   0.897     0.836   ROAD 0.07, GREEN 0.02
+       PARKING    0.706  0.165   0.183     0.620   ROAD 0.41, SIDEWALK 0.34
+         GREEN    2.234  0.681   0.825     0.796   SIDEWALK 0.08, TREE 0.05
+          TREE   19.450  0.910   0.955     0.951   BUILDING 0.01, GREEN 0.01
+      BUILDING   16.250  0.869   0.937     0.923   TREE 0.02, SIDEWALK 0.01
+       BARRIER    0.806  0.414   0.558     0.615   BUILDING 0.23, MOVING 0.04
+          POLE    1.462  0.502   0.636     0.704   BUILDING 0.13, TREE 0.08
+ TRAFFIC_LIGHT    0.167  0.694   0.822     0.816   TREE 0.06, POLE 0.04
+          SIGN    1.148  0.566   0.684     0.767   BUILDING 0.13, TREE 0.07
+        MOVING    6.544  0.886   0.941     0.939   ROAD 0.02, BUILDING 0.01
+           SKY   19.235  0.972   0.980     0.991   TREE 0.01, BUILDING 0.01
+         OTHER    0.542  0.294   0.381     0.562   BUILDING 0.34, MOVING 0.06
+          LAMP    0.201  0.411   0.542     0.630   TREE 0.15, BUILDING 0.14
+edge of the road at 10 m: 90 times, median 4.1 px = 0.05 m, 90 % 31.9 px = 0.43 m; not found 0
+edge of the road at 20 m: 100 times, median 3.7 px = 0.10 m, 90 % 19.8 px = 0.53 m; not found 0
+edge of the road at 30 m: 87 times, median 3.6 px = 0.15 m, 90 % 31.3 px = 1.25 m; not found 1
+edge of the road at 50 m: 66 times, median 2.9 px = 0.19 m, 90 % 21.1 px = 1.40 m; not found 3
 distance, middle error (bias) in %:          3-10 m       10-20 m       20-35 m       35-60 m       60-90 m
-          ROAD       5.5 (+3)       5.8 (-3)      10.1 (-9)     23.9 (-24)     48.5 (-48)
-      STANDING     35.4 (+35)      14.7 (+0)     23.5 (-19)     34.9 (-34)     37.1 (-37)
-        MOVING      13.0 (+3)      11.7 (-5)     18.2 (-16)     38.7 (-39)     55.3 (-55)
+          ROAD       3.1 (+1)       3.5 (-1)       5.8 (-4)     16.1 (-16)     19.3 (-19)
+      STANDING     18.5 (+18)      13.0 (-1)      14.6 (-8)     20.8 (-17)     23.4 (-22)
+        MOVING       6.7 (+2)       7.0 (-3)     12.2 (-10)     32.4 (-32)     48.7 (-49)
 
-20181204_170238: 98 pictures, right 0.939, where surer than 0.8 (0.88 of all): 0.985
+20181204_170238: 98 pictures, right 0.949, where surer than 0.8 (0.92 of all): 0.982
        surface  share %    IoU  recall precision   taken for
-          ROAD   27.027  0.945   0.968     0.975   SIDEWALK 0.01, GREEN 0.01
-       MARKING    1.991  0.774   0.871     0.875   ROAD 0.10, BARRIER 0.01
-      SIDEWALK    1.391  0.418   0.530     0.664   GREEN 0.22, ROAD 0.19
-       PARKING    0.010  0.000   0.000     0.000   ROAD 0.46, SIDEWALK 0.29
-         GREEN    6.536  0.755   0.914     0.813   TREE 0.04, ROAD 0.02
-          TREE   25.949  0.906   0.956     0.945   GREEN 0.02, SKY 0.01
-      BUILDING    1.592  0.501   0.682     0.654   TREE 0.15, BARRIER 0.04
-       BARRIER    1.934  0.547   0.700     0.716   GREEN 0.13, BUILDING 0.09
-          POLE    0.405  0.398   0.479     0.702   GREEN 0.17, BARRIER 0.11
-          SIGN    0.594  0.608   0.759     0.753   TREE 0.08, BUILDING 0.07
-        MOVING    1.368  0.820   0.893     0.909   ROAD 0.05, BARRIER 0.02
-           SKY   31.083  0.962   0.972     0.989   TREE 0.02, BUILDING 0.00
-         OTHER    0.111  0.046   0.117     0.070   TREE 0.22, GREEN 0.20
-          LAMP    0.009  0.151   0.214     0.339   TREE 0.32, SIGN 0.20
-edge of the road at  5 m: 1 times, median 106.7 px = 0.71 m, 90 % 106.7 px = 0.71 m; not found 0
-edge of the road at 10 m: 129 times, median 4.5 px = 0.06 m, 90 % 34.2 px = 0.46 m; not found 0
-edge of the road at 20 m: 157 times, median 4.7 px = 0.13 m, 90 % 23.6 px = 0.63 m; not found 1
-edge of the road at 30 m: 115 times, median 4.2 px = 0.17 m, 90 % 41.2 px = 1.65 m; not found 0
-edge of the road at 50 m: 80 times, median 4.5 px = 0.30 m, 90 % 21.1 px = 1.40 m; not found 1
+          ROAD   27.027  0.955   0.974     0.980   MARKING 0.01, SIDEWALK 0.01
+       MARKING    1.991  0.810   0.906     0.884   ROAD 0.07, GREEN 0.01
+      SIDEWALK    1.391  0.560   0.679     0.761   GREEN 0.16, ROAD 0.13
+       PARKING    0.010  0.000   0.000     0.000   ROAD 0.62, SIDEWALK 0.24
+         GREEN    6.536  0.793   0.932     0.842   TREE 0.03, ROAD 0.02
+          TREE   25.949  0.919   0.965     0.950   GREEN 0.01, BUILDING 0.01
+      BUILDING    1.592  0.530   0.718     0.669   TREE 0.14, BARRIER 0.04
+       BARRIER    1.934  0.641   0.730     0.841   GREEN 0.11, BUILDING 0.10
+          POLE    0.405  0.519   0.646     0.726   GREEN 0.12, TREE 0.11
+          SIGN    0.594  0.740   0.862     0.839   TREE 0.06, BUILDING 0.04
+        MOVING    1.368  0.867   0.912     0.946   ROAD 0.03, TREE 0.02
+           SKY   31.083  0.961   0.968     0.993   TREE 0.02, OTHER 0.01
+         OTHER    0.111  0.074   0.222     0.101   GREEN 0.24, TREE 0.17
+          LAMP    0.009  0.269   0.412     0.438   TREE 0.24, SKY 0.13
+edge of the road at  5 m: 1 times, median 3.9 px = 0.03 m, 90 % 3.9 px = 0.03 m; not found 0
+edge of the road at 10 m: 128 times, median 2.8 px = 0.04 m, 90 % 18.3 px = 0.24 m; not found 1
+edge of the road at 20 m: 158 times, median 3.9 px = 0.10 m, 90 % 19.7 px = 0.52 m; not found 0
+edge of the road at 30 m: 115 times, median 3.5 px = 0.14 m, 90 % 20.6 px = 0.82 m; not found 0
+edge of the road at 50 m: 79 times, median 3.9 px = 0.26 m, 90 % 17.9 px = 1.19 m; not found 2
 distance, middle error (bias) in %:          3-10 m       10-20 m       20-35 m       35-60 m       60-90 m
-          ROAD       6.1 (+4)       6.0 (+2)     13.7 (-10)     41.7 (-42)     97.1 (-97)
-      STANDING     26.6 (+26)     15.0 (+10)     18.1 (-13)     40.7 (-40)     39.8 (-40)
-        MOVING      11.1 (-6)       8.4 (+7)       8.5 (-1)     20.1 (-19)     34.7 (-35)
-comma10k by day: road IoU 0.906, recall 0.933
-comma10k dark: road IoU 0.843, recall 0.877
+          ROAD       3.6 (+2)       4.3 (+0)      10.8 (-1)     27.8 (-23)     82.2 (-82)
+      STANDING     23.4 (+22)     18.5 (+13)      15.0 (-4)     26.0 (-24)     32.2 (-28)
+        MOVING       8.7 (-8)       6.5 (+4)       8.0 (-7)     18.3 (-18)     28.1 (-28)
+comma10k by day: road IoU 0.940, recall 0.955
+comma10k dark: road IoU 0.898, recall 0.925
 
 
 ==================== facing
