@@ -19,8 +19,8 @@ android {
         applicationId = "com.adasmiles.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
         // Same list as in :native, otherwise the app would install on phones it cannot run on.
         ndk { abiFilters += (providers.gradleProperty("miles.abis").orNull ?: "arm64-v8a").split(",") }
     }

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <utility>
 
 namespace miles {
 namespace {
@@ -108,15 +109,22 @@ Closeup SecondLook::examine(const Image& image, const std::vector<const Track*>&
     }
 
     if (network <= 0) return {};
-    // The worst first, but whoever has waited for two turns comes before one that was just looked at.
-    for (const double pause : {2 * kAskAgain, kAskAgain}) for (const Track* o : alarming) {
+    // One contradiction alone changes nothing. So first comes whoever has one more than agreements when the next answer is there: it decides (0).
+    // Then those of whom nothing was heard for a second (1), then the others (2). In each group whoever has waited longest, among equals the worst.
+    const Track* who = nullptr;
+    Known* next = nullptr;
+    std::pair<int, Time> first;
+    for (const Track* o : alarming) {
         Known* k = visible(*o);
-        if (!k || image.t < k->asked + pause) continue;
-        Closeup c = around(*o, image, network);
-        if (c.track) k->asked = image.t;
-        return c;
+        if (!k || image.t < k->asked + kAskAgain) continue;
+        const bool decides = balance(k->ground, image.t + kAskAgain, kDefends) == kMajority - 1;
+        const std::pair<int, Time> turn{decides ? 0 : k->ground.empty() || image.t - k->ground.back().t >= kKeeps ? 1 : 2, k->asked};
+        if (!next || turn < first) { who = o; next = k; first = turn; }
     }
-    return {};
+    if (!next) return {};
+    Closeup c = around(*who, image, network);
+    if (c.track) next->asked = image.t;
+    return c;
 }
 
 void SecondLook::answer(uint32_t track, Time t, const Box& box, const SceneLook& look) {
@@ -170,10 +178,14 @@ void SecondLook::say(std::deque<Said>& all, Time t, Word word, size_t keep) {
     while (all.size() > keep) all.pop_front();
 }
 
-bool SecondLook::against(const std::deque<Said>& all, Time t, bool already, double defends) {
+int SecondLook::balance(const std::deque<Said>& all, Time t, double defends) {
     int sum = 0;
     for (const Said& s : all) if (t - s.t < (s.no ? kKeeps : defends)) sum += s.no ? 1 : -1;
-    return sum >= (already ? 1 : kMajority);
+    return sum;
+}
+
+bool SecondLook::against(const std::deque<Said>& all, Time t, bool already, double defends) {
+    return balance(all, t, defends) >= (already ? 1 : kMajority);
 }
 
 } // namespace miles

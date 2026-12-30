@@ -16,8 +16,11 @@ constexpr float kLeastClosing    = 1.5f;      ///< Slower approaches are parking
 constexpr float kLeastSpeed      = 3.5f;      ///< [m/s]
 constexpr float kDoubt           = 1.3f;      ///< Even if the other one is this many sigmas faster than measured,
 constexpr float kDoubtShare      = 0.5f;      ///< this share of the braking must be needed
-constexpr float kPersonSpeed     = 110 / 3.6f;   ///< Faster only on motorways, where a "person" is a mistake
-constexpr float kPersonQuick     = 70 / 3.6f;    ///< Below, a short look at a person is enough
+constexpr float kPersonSpeed     = 110 / 3.6f;   ///< Faster only on motorways. Hardly anybody walks there, so a person counts
+constexpr float kPersonClear     = 0.45f;        ///< only with this score. A fifth of the mistakes have more, but they do not last long enough
+constexpr float kPersonQuick     = 70 / 3.6f;    ///< Below, a short look at a person is enough. Above, also at a cyclist, if we are there
+constexpr float kNoTime          = 1.5f;         ///< in less than this time [s] and he is and stays nearer than
+constexpr float kCentral         = 0.8f;         ///< this to the middle of our path [m]
 constexpr float kHidden          = 0.3f;         ///< Missing in the pictures for longer than this: hidden [s]
 constexpr float kTooOld          = 0.6f;         ///< This long after the exposure the engine calls nothing reliable [s]
 
@@ -77,6 +80,7 @@ struct Known {
     float    usual = 0, steady = 0;           ///< Speed relative to us, smoothed [m/s], and for how long it has been like that [s]
     float    firm_time = 0, hard_time = 0;    ///< How long braking has been needed [s]
     int      firm_looks = 0, hard_looks = 0;  ///< In how many pictures
+    bool     no_time = false;                 ///< A person or cyclist right in front of us, and we are fast
     float    needed = 0;                      ///< [m/s²]
 
     /// Nothing appears for the first time right at our bumper while we drive: that
@@ -223,9 +227,12 @@ void Warner::Impl::judge(Known& k, const Track& o, const LiveState& s) {
     const float sideways = std::fabs(curvature) * speed * speed;
     float settle = o.id == s.lead_id || (person && speed < kPersonQuick) ? 0.2f : 0.5f;
     if (own_known && other < 1.5f && sideways > 1.0f) settle = 0.8f;
+    const bool central = std::max(std::fabs(off), std::fabs(later)) < kCentral;
+    k.no_time = (person || o.cls == ObjClass::BICYCLE) && central && own_known && speed >= kPersonQuick && o.x < kNoTime * speed;
+    if (k.no_time) settle = 0.2f;
     bool ahead = o.in_path && sure && !o.refuted && s.pose.valid && !leaves && k.in_path >= settle && k.credible(speed);
     if (own_known && other < 1.5f) ahead = ahead && std::fabs(off) < reach;
-    if (own_known && other < -2.5f) ahead = ahead && sideways < 0.7f && std::fabs(off) < 0.9f && k.in_path >= 0.8f;
+    if (own_known && other < -2.5f && !(person && central)) ahead = ahead && sideways < 0.7f && std::fabs(off) < 0.9f && k.in_path >= 0.8f;
 
     const bool moving = speed > kLeastSpeed && closing > kLeastClosing;
     const auto braking_needed = [&] {
@@ -256,21 +263,23 @@ void Warner::Impl::closingIn(const LiveState& s, bool person) {
     const AlertKind kind = person ? AlertKind::PERSON_AHEAD : AlertKind::CLOSING_IN;
     // Cyclists are vehicles, but the driver may as well expect them under "people".
     const auto wanted = [&](ObjClass c) {
-        if (person) return set.person && (!speedSure(s.ego) || s.ego.speed < kPersonSpeed);
+        if (person) return set.person;
         return set.closing_in || (set.person && c == ObjClass::BICYCLE);
     };
     if (!wanted(person ? ObjClass::PERSON : ObjClass::BICYCLE)) { if (of(kind).on()) end(kind); return; }
 
+    const bool motorway = speedSure(s.ego) && s.ego.speed >= kPersonSpeed;
     AlertLevel level = AlertLevel::NONE;
     const Known* worst = nullptr;
     float tension = 0;                        // of the road user the alert is about
     Active& a = of(kind);
     for (const Known& k : known) {
         if ((k.last.cls == ObjClass::PERSON) != person || k.seen != now || !wanted(k.last.cls)) continue;
+        if (person && motorway && k.last.score < kPersonClear) continue;
         if (k.id == a.track) tension = k.needed;
         AlertLevel l = AlertLevel::NONE;
         if (k.firm_time >= 0.5f && k.firm_looks >= 3) l = AlertLevel::CAUTION;
-        if (k.hard_time >= 0.15f && k.hard_looks >= 2) l = AlertLevel::CRITICAL;
+        if (k.no_time ? k.hard_looks >= 1 : k.hard_time >= 0.15f && k.hard_looks >= 2) l = AlertLevel::CRITICAL;
         if (l > level || (l == level && worst && k.needed > worst->needed)) { level = l; worst = &k; }
     }
     if (worst && level != AlertLevel::NONE) {

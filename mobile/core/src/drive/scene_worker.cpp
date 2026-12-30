@@ -90,16 +90,20 @@ void SceneWorker::add(Moment moment, Image* picture) {
     wake_.notify_one();
 }
 
-int SceneWorker::width() const {
+/// The caller holds the lock.
+bool SceneWorker::takesCloseup(Time t) const {
+    return ready_ && !stop_ && !closeup_out_ && (t < last_close_ || t >= last_close_ + rest() - kTimesOff);
+}
+
+int SceneWorker::width(Time t) const {
     const std::lock_guard<std::mutex> lock(mutex_);
-    return ready_ ? width_ : 0;
+    return takesCloseup(t) ? width_ : 0;
 }
 
 bool SceneWorker::ask(Closeup closeup) {
     {
         const std::lock_guard<std::mutex> lock(mutex_);
-        const bool rested = closeup.t < last_close_ || closeup.t >= last_close_ + rest() - kTimesOff;
-        if (!thread_.joinable() || stop_ || !ready_ || !rested || closeup_out_ || !closeup.track) return false;
+        if (!takesCloseup(closeup.t) || !closeup.track) return false;
         closeup_out_ = true;
         last_close_ = closeup.t;
         closeup_ = std::move(closeup);

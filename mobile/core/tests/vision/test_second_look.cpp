@@ -7,6 +7,8 @@
 #include <cmath>
 #include <functional>
 #include <random>
+#include <string>
+#include <utility>
 
 using namespace miles;
 
@@ -375,9 +377,17 @@ void closeupsFitTheNetwork() {
         ++turns[look.examine(next, {&b, &a}, kLens, kNetwork).track];
     }
     CHECK(turns[0] == 0 && turns[1] == 5 && turns[2] == 5);
+    // Who comes while the network rests keeps the turn: 30 pictures per second, every second one finds it free.
+    turns[1] = turns[2] = 0;
+    for (int i = 0; i < 30; ++i) {
+        Image next = image;
+        next.t = 3.2 + i / 30.0;
+        ++turns[look.examine(next, {&b, &a}, kLens, i % 2 ? 0 : kNetwork).track];
+    }
+    CHECK(turns[1] >= 7 && turns[2] >= 7);
     // Nobody knows how large the closeup must be before the network is there.
     Image early = image;
-    early.t = 4;
+    early.t = 4.5;
     CHECK(!look.examine(early, {&a}, kLens, 0).track);
     // Without colours nobody can be asked, and who is hidden now is not looked at.
     Image grey = image;
@@ -391,6 +401,91 @@ void closeupsFitTheNetwork() {
     CHECK(!look.examine(later, {&hidden}, kLens, kNetwork).track);
 }
 
+/// Several are dangerous at once. The network is free in every `every`-th picture, needs a third of that time for a look and tells the truth.
+struct Crowd {
+    SecondLook look;
+    std::vector<Track> all;                               ///< The worst first
+    std::string real;                                     ///< Letters of those that stand there, a = number 1. The others are paint
+    uint32_t stranger = 0;                                ///< Not 0: somebody seems to be worse than all, and gets a new number every fourth picture
+    Time     t = 1;
+    int      count = 0;                                   ///< Pictures
+    Closeup  asked;
+    explicit Crowd(uint32_t size) { for (uint32_t i = 1; i <= size; ++i) all.push_back(car({300, 200, 340, 232}, 30, -1, i)); }
+    /// Letters of those who were looked at, a capital one if that vehicle is not believed when the answer is there.
+    std::string run(int pictures, double step, int every = 1) {
+        std::string turns;
+        for (const int end = count + pictures; count < end; ++count) {
+            const Image image = Street().at(t += step);
+            std::vector<Track> seen;
+            if (stranger) seen.push_back(car({200, 200, 240, 232}, 30, -1, stranger + static_cast<uint32_t>(count) / 4));
+            seen.insert(seen.end(), all.begin(), all.end());
+            std::vector<const Track*> worst;
+            for (const Track& o : seen) worst.push_back(&o);
+            const bool heard = asked.track && count % every == (every + 1) / 3 % every;
+            const Closeup c = heard ? std::exchange(asked, Closeup()) : Closeup();
+            const Surface shows = real.find(letter(c)) != std::string::npos ? Surface::MOVING : Surface::ROAD;
+            if (heard) look.answer(c.track, c.t, c.box, field(c.box, shows, shows));
+            look.remember(image, seen);
+            Closeup next = look.examine(image, worst, kLens, count % every ? 0 : kNetwork);
+            look.judge(t, all);
+            if (heard && c.track <= all.size() && all[c.track - 1].refuted && !turns.empty()) turns.back() = static_cast<char>(turns.back() - 'a' + 'A');
+            if (next.track) { asked = std::move(next); turns += letter(asked); }
+        }
+        return turns;
+    }
+    char letter(const Closeup& c) const { return c.track > all.size() ? '?' : static_cast<char>('a' + c.track - 1); }
+};
+
+void everybodyHasATurn() {
+    {   // One contradiction alone helps nobody: the worst is judged as early as if it were alone, then the next one.
+        Crowd alone(1), two(2), three(3);
+        CHECK(alone.run(5, 0.2) == "aAAAa");
+        CHECK(two.run(5, 0.2) == "aAbBa");
+        CHECK(three.run(7, 0.1) == "aAbBcCa");
+        bool lapsed = false;
+        for (int i = 0; i < 20; ++i) { two.run(1, 0.2); lapsed |= !two.all[0].refuted || !two.all[1].refuted; }
+        CHECK(!lapsed);
+    }
+    {   // Whoever stands there needs no second look at once.
+        Crowd c(2);
+        c.real = "a";
+        CHECK(c.run(4, 0.2) == "abBa");
+        CHECK(!c.all[0].refuted && c.all[1].refuted);
+    }
+    {   // With 0.4 s between two looks there is just time for two.
+        Crowd c(2);
+        CHECK(c.run(18, 0.1, 4) == "aAbAB");
+        bool lapsed = false;
+        for (int i = 0; i < 40; ++i) { c.run(1, 0.1, 4); lapsed |= !c.all[0].refuted || !c.all[1].refuted; }
+        CHECK(!lapsed);
+    }
+    {   // A slower one has no time for two. Then the worst must not be forgotten for the sake of the other one.
+        Crowd c(2);
+        CHECK(c.run(9, 0.0775, 6) == "aA");
+        bool lapsed = false;
+        for (int i = 0; i < 60; ++i) { c.run(1, 0.0775, 6); lapsed |= !c.all[0].refuted; }
+        CHECK(!lapsed);
+    }
+    {   // Where somebody was seen another look changes nothing: the turn belongs to whom the network could not tell yet. But only for a second.
+        SecondLook look;
+        const Track worst = car({300, 200, 340, 232}, 30, -1, 1), other = car({300, 200, 340, 232}, 40, -1, 2);
+        std::string turns;
+        for (int i = 0; i < 6; ++i) {
+            const Image image = Street().at(1 + 0.2 * i);
+            look.remember(image, {worst, other});
+            const Closeup c = i ? look.examine(image, {&worst, &other}, kLens, kNetwork) : look.examine(image, {&other}, kLens, kNetwork);
+            turns += static_cast<char>('0' + c.track);
+            look.answer(c.track, c.t, c.box, c.track == 2 ? field(c.box, Surface::MOVING, Surface::MOVING) : field(c.box, Surface::TREE, Surface::ROAD, 0.35f));
+        }
+        CHECK(turns == "211112");
+    }
+    {   // Somebody whose number changes all the time does not take all the turns. (The tracker keeps a number for 0.35 s at least.)
+        Crowd c(1);
+        c.stranger = 100;
+        CHECK(c.run(9, 0.1).size() == 9 && c.all[0].refuted);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -398,5 +493,6 @@ int main() {
     whatLiesOnTheRoad();
     onlyContradictionCounts();
     closeupsFitTheNetwork();
+    everybodyHasATurn();
     return REPORT();
 }

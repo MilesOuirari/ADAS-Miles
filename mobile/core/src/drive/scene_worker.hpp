@@ -44,8 +44,9 @@ public:
     /// Moments must come in the order of time. The content of `picture` is taken away, another one comes back.
     void add(Moment moment, Image* picture = nullptr);
 
-    /// Width of the pictures the network gets [px], 0 = not ready. Closeups are cut out for it.
-    int width() const;
+    /// Width of the pictures the network gets [px], closeups are cut out for it. 0 if ask() would refuse one of the time `t`:
+    /// then nobody loses a turn by asking in vain.
+    int width(Time t) const;
     /// A vehicle that may become dangerous matters more than the street: it is looked at before all that waits. False if the
     /// network is not ready, has not got to the last one yet, or did not rest long enough after it.
     bool ask(Closeup closeup);
@@ -70,6 +71,7 @@ private:
     void lookClose(std::unique_lock<std::mutex>& lock);
     void took(double seconds);
     double rest() const;
+    bool takesCloseup(Time t) const;
 
     mutable std::mutex      mutex_;               ///< Protects everything except reader_, map_ and a picture in work
     std::condition_variable wake_, idle_;

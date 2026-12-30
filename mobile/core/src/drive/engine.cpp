@@ -272,10 +272,11 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     if (!rests) tracker.update(p.t, image.cam, s->pose, ego, s->lanes, detections);
     s->tracks = tracker.tracks(p.t);
     // Whoever begins to become dangerous is looked at again. Without a position nobody is warned anyway.
+    const int network = scene.width(p.t);           // before the answers: if it is free, its last one is among them
     for (const SceneWorker::Answer& a : scene.answers()) doubts.answer(a.of.track, a.of.t, a.of.box, a.look);
     Closeup closeup;
     if (!rests) doubts.remember(image, s->tracks);
-    if (!rests && s->pose.valid) closeup = doubts.examine(image, alarming(s->tracks, ego), lens_to_bumper, scene.width());
+    if (!rests && s->pose.valid) closeup = doubts.examine(image, alarming(s->tracks, ego), lens_to_bumper, network);
     doubts.judge(p.t, s->tracks);
     std::optional<SceneWorker::Moment> moment;
     if (looks_around && surroundings && !rests && s->pose.valid) {

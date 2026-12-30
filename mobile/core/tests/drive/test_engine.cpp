@@ -2,11 +2,13 @@
 
 #include "check.hpp"
 #include "fakes.hpp"
+#include "../../src/drive/scene_worker.hpp"
 #include "miles/engine.hpp"
 #include "miles/trip.hpp"
 #include <algorithm>
 #include <ctime>
 #include <filesystem>
+#include <functional>
 #include <unistd.h>
 
 using namespace miles;
@@ -446,6 +448,57 @@ void looksAgain() {
     }
 }
 
+/// Whoever asks while the network is at work or at rest is told so before, and loses no turn.
+void restsBetweenCloseups() {
+    fake::clear();
+    fake::scene_ms = 50;
+    fake::picture_width = 1280;
+    SceneWorker w;
+    CHECK(w.width(1) == 0);                               // nothing was opened yet
+    w.open("scene", 1);
+    const auto wait = [](const std::function<bool()>& done) {
+        for (int i = 0; i < 400 && !done(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return done();
+    };
+    const auto closeup = [](Time t) { Closeup c; c.track = 7; c.t = t; c.cut.cam.width = c.cut.cam.height = 64; c.cut.rgb.resize(64 * 64 * 3); return c; };
+    std::vector<SceneWorker::Answer> heard;
+    const auto answered = [&] { for (auto& a : w.answers()) heard.push_back(std::move(a)); return !heard.empty(); };
+    CHECK(wait([&] { return w.width(1) == fake::kSceneWidth; }));
+    CHECK(w.ask(closeup(1)));
+    CHECK(w.width(1.01) == 0 && !w.ask(closeup(1.01)));   // still at work
+    CHECK(wait(answered));
+    CHECK(w.width(1.1) == 0 && !w.ask(closeup(1.1)));     // a look took 50 ms: at rest for 150 ms
+    CHECK(w.width(10) == fake::kSceneWidth && w.ask(closeup(10)));
+    heard.clear();
+    CHECK(wait(answered));
+    w.open("missing", 1);
+    CHECK(w.width(20) == 0 && !w.ask(closeup(20)));       // another network is loading
+}
+
+/// The engine tells the second look that the network rests. Otherwise a vehicle would lose its turn: it counts as looked at, but nobody looked.
+void noTurnIsLost() {
+    fake::clear();
+    fake::gap = 25; fake::closing = 14;
+    fake::scene_ms = 57;                                  // so it rests for 170 ms: every third picture finds it free
+    Camera camera;
+    Engine e;
+    CHECK(e.start(street(false)));
+    e.setSurroundings(false);
+    const double begin = now(), step = 0.08;
+    int before = 0;
+    for (int i = 0; i < 75; ++i) {
+        const double t = begin + step * i;
+        while (now() < t) std::this_thread::sleep_for(std::chrono::microseconds(200));
+        e.imu(t, {0, 0, -9.8f}, {});
+        if (i % 10 == 0) e.gps(fix(t, 20));
+        e.picture(camera.at(t));
+        if (i == 14) before = fake::closeups;
+    }
+    const int looks = fake::closeups - before;            // of 60 pictures: 20. If it asked in vain every fourth one: 15
+    if (looks < 18) std::printf("    %d closeups\n", looks);
+    CHECK(looks >= 18);
+}
+
 void worksWithMissingParts() {
     LiveState s;
     {   // No detector: speed, lanes and signs go on, and the driver is told that nobody watches the traffic.
@@ -785,6 +838,8 @@ int main() {
     looksAround();
     warningsNeverWait();
     looksAgain();
+    restsBetweenCloseups();
+    noTurnIsLost();
     worksWithMissingParts();
     calibrationIsKept();
     warnsOnce();

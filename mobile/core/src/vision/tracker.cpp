@@ -25,6 +25,9 @@ constexpr float  kKnownSpeed   = 3.5f;     ///< Of its speed [m/s],
 constexpr float  kKnownShare   = 0.20f;    ///< or when it comes closer quickly, share of that speed: then the time left is known as well
 constexpr float  kSureScore    = 0.25f;    ///< Of a reliable track, where pictures without it count as 0;
 constexpr float  kSureFrom     = 50.0f;    ///< closer than this less will do, as there is less time [m]
+constexpr float  kFastRoad     = 70 / 3.6f; ///< Above this speed [m/s] people and cyclists need fewer looks to be known,
+constexpr float  kNoTime       = 1.5f;     ///< if we are there in less than this time [s]
+constexpr float  kClearPerson  = 0.50f;    ///< and they have at least this score
 constexpr float  kShapeError   = 0.5f;     ///< Rounded rears, towbars, place of the lens in the car [m]
 constexpr float  kScaleError   = 0.06f;    ///< Height of the lens and usual sizes, wrong in the same way for all vehicles: share of the distance
 constexpr float  kNearSlope    = 0.20f;    ///< Wheels seen this steeply are closer than about 6 m
@@ -322,7 +325,10 @@ std::vector<Track> Tracker::tracks(Time t) const {
         o.age = static_cast<float>(t - u.born());
         o.unseen = static_cast<float>(t - u.lastSeen());
         o.in_path = f.in_path;
-        const bool known = m.pose.valid && u.looks() >= 6 && t - u.begun() > 0.7 && o.unseen < 0.35f && u.score() > kSureScore * std::min(1.0f, u.x() / kSureFrom) &&
+        const bool soon = (o.cls == ObjClass::PERSON || o.cls == ObjClass::BICYCLE) && o.score >= kClearPerson && m.around.speed_known &&
+                          m.around.speed > kFastRoad && u.x() < kNoTime * m.around.speed;
+        const bool known = m.pose.valid && u.looks() >= (soon ? 4 : 6) && t - u.begun() > (soon ? 0.35 : 0.7) && o.unseen < 0.35f &&
+                           u.score() > kSureScore * std::min(1.0f, u.x() / kSureFrom) &&
                            o.sigma_vx < std::max(kKnownSpeed, -kKnownShare * u.vx());
         o.reliable = known && u.cuesAgree() && u.sigmaX() < kKnownRange * u.x();
         o.ttc_reliable = known && u.possible() && u.sigmaX() < kRoughRange * u.x();

@@ -9,6 +9,13 @@ of reaction, to stay behind it. From 5 m/s² it shouts "Brake!", from 3 to 3.6 m
 measurement may be wrong: even if the vehicle ahead were 1.3 standard deviations faster than measured, half of that braking must
 still be needed. The position of the camera must be known, and one picture is never enough.
 
+**People and cyclists on fast roads.** At 110 km/h every tenth of a second is 3 m. So above 70 km/h the app waits less if we would be there in less
+than 1.5 s: a clear person or cyclist (score 0.5) is known after 4 pictures and 0.35 s instead of 6 and 0.7 s. If he is also within 0.8 m of the middle
+of our path, he has to be there for 0.2 s instead of 0.5 to 0.8 s, and the first picture after that in which hard braking is needed is enough. Whoever is
+further away is judged as carefully as ever: there is time, and from afar it is hard to tell whether somebody stands in our path or beside it. From
+110 km/h on a person counts only with a score of 0.45, as most mistakes of the network have less. And a person in the middle of our path is never taken for
+oncoming traffic, for which stricter rules hold.
+
 ## The second look
 
 Distance and closing speed come from the boxes of one network. If a box is wrong, the closing speed is wrong too, and it can be
@@ -61,19 +68,22 @@ brakes. Nearly all false warnings that come in through that are of the kind that
 
 As soon as a vehicle in our path needs half the braking of a warning (1.5 m/s²), in the cases below 0.5 to 1 s before the warning. The
 growth is measured at most every 0.09 s for two vehicles at a time. The street network looks closer at one vehicle per picture, on its own
-thread, so no picture and no warning waits for it. The same vehicle is looked at every 0.09 s at most. If two are dangerous they take
-turns: the worst comes first, but whoever has waited for 0.18 s comes before one that was just looked at. On a slow phone the network
-rests three times as long as a look takes, as always, and the usual look at the street waits meanwhile. While the network is loading
-nobody is looked at. When nothing is dangerous, the app only keeps small copies of the vehicles of the last second, each at most 48
-points wide, in memory.
+thread, so no picture and no warning waits for it. The same vehicle is looked at every 0.09 s at most. If several are dangerous they take
+turns. One contradiction alone changes nothing, so first comes a vehicle for which the next answer decides. Then come those of which
+nothing was heard for a second, then the others. In each group whoever has waited longest comes first, and among equals the worst. On a slow
+phone the network rests three times as long as a look takes, as always, and the usual look at the street waits meanwhile. Nobody loses a
+turn because the network rests. While it is loading nobody is looked at. When nothing is dangerous, the app only keeps small copies of the
+vehicles of the last second, each at most 48 points wide, in memory.
 
-The turns do not work on every phone. A vehicle counts as looked at even if the network was still resting, so the second one can lose every turn.
-Calculated: at 5 pictures per second, as on a hot phone, all looks go to the worst one, however fast the network is. The same happens at 10 per second
-from 40 ms per look and at some other rates, at 24 and 30 per second already with 20 ms. A third vehicle is never looked at at 7.5 to 10 pictures per
-second. In version 1.0.2 this happened more often. A false warning about those left out is taken back by the growth or not at all; no real one is lost.
+A slow phone has no time for everybody. An answer counts for a second at most, so with 0.4 s between two looks there is time for two vehicles,
+with 0.5 s only for the worst one. A false warning about another one is then taken back by the growth or not at all. Calculated for 5 to 30
+pictures per second, 5 to 110 ms per look and two or three pieces of paint at once, 60 cases: the worst one is found out in all of them, after
+0.3 s on average, the second one too, after 0.75 s, the third one in 23 of 30. In version 1.0.3, where all looks could go to the worst one, these
+were 57, 29 and 9. In the whole engine, with two dangerous vehicles made up in 1974 runs, false "Brake!" fell from 157 to 110. No real vehicle was
+silenced by it. "Brake!" for a real one came sooner in 32 runs and later in 3, by 0.3 to 0.75 s.
 
-In the first seconds, while the position of the camera is not known, there are no urgent warnings, so nobody is asked. The small
-copies are kept already.
+As long as the position of the camera is not confirmed, there are no urgent warnings, about nobody, so nobody is asked. That is 1 to 2 seconds if the
+phone sits as in the last drive, now and then much longer. The small copies are kept already.
 
 ## What it does
 
@@ -149,9 +159,52 @@ network and the rules of today these are the same 95. With the cars at night dar
 same places and with darkness, rain and glare painted in, it comes in 221: as many as without a second look, none later by more than 0.1 s. All 48
 with people, a cyclist and lorries by day were warned of.
 
-**People in the dark are missed too often.** The same cut-outs, darkened and put into night drives, give "Brake!" in 47 of 56 cases: in 8 of 14 with
-people, 13 of 14 with the cyclist and 26 of 28 with lorries. It is the same in version 1.0.2 and without a second look, so the second look is not the
-reason.
+**People at high speed.** Up to version 1.0.3 "Brake!" came for only 8 of 14 people put into drives at night. The darkness was not the main reason. Five
+of the six were silenced by an old rule: no warning about a person from 110 km/h on, because a "person" on a motorway was taken for a mistake of the
+network. The drives at night are simply faster than those by day. In the sixth case the position of the camera was not confirmed yet, as the test
+began too late, and most likely that is also why one cyclist and two lorries were missing. The rule is lifted now, and on fast roads people and cyclists
+are known sooner (see "When it warns"). To measure it, 12 people cut out of pictures by day stand in our lane in recorded drives, at night darkened to
+35 %. The position is confirmed before each case begins.
+
+| People standing in our lane, small network | Cases | "Brake!" in 1.0.3 | today | 1 s or more before the contact in 1.0.3 | today | In the middle today |
+|---|---|---|---|---|---|---|
+| Night, below 110 km/h | 43 | 42 | 43 | 27 | 32 | 1.4 s |
+| Night, 110 to 128 km/h | 42 | 14 | 42 | 2 | 26 | 1.0 s |
+| Day, below 110 km/h | 33 | 33 | 33 | 26 | 31 | 1.8 s |
+| Day, from 110 km/h on | 9 | 5 | 9 | 1 | 6 | 1.2 s |
+| Night, lit only as by our low beam, below 110 km/h | 29 | 25 | 28 | 12 | 19 | 1.2 s |
+| Night, lit only as by our low beam, from 110 km/h on | 30 | 10 | 30 | 0 | 11 | 0.8 s |
+
+Where 1.0.3 did warn from 110 km/h on, the app had measured its own speed a little too low or taken the person for a rider or a vehicle.
+
+With the large network of fast phones "Brake!" comes in 45 of 45 cases by day and at night instead of 33, in 35 instead of 21 at least 1 s before, and from
+110 km/h on at night in the middle 1.0 s before. A cyclist who rides in front of us at night with 18 km/h is warned of in all 59 cases as before, but in 48
+instead of 30 at least 1 s before. For the cyclist who brakes and the lorries it comes in all 42 cases at night, in 1.0.3 as well. In 10 runs of
+each case, nine of them with small changes, the warning never came later than in 1.0.3.
+
+**From 110 km/h on this warning is late.** One second is 31 m there, and that second is what a driver needs to react. So the warning can take away some
+speed or make the driver steer, but he can no longer stop. At night the small network finds a person only from about 1.7 s before the contact on. Then
+he has to be seen in three pictures, to be in our path and to be known, which takes 0.7 s. At the same speed the darkness costs 0.1 to 0.4 s.
+
+**People beside the road.** People were also made up beside our way in 200 recorded drives, as boxes without pictures. Seen from 40 to 70 m on, somebody
+who stands 1.6 m from the middle of our path gets a "Brake!" in 2.0 % of the cases at 70 to 110 km/h and in 0.3 % above, at 1.9 m in 0.4 % and
+never. Seen from 80 to 150 m on it is far more: 25 and 17 % at 1.6 m, 12 and 6 % at 1.9 m. Below 110 km/h that is as in 1.0.3, above it is the
+price of the lifted rule. These tests know no lines on the road, which would help to tell. In 206 recorded drives of one minute, each 30 times with small
+changes, there is no warning about a person at all, before and now, and those about vehicles are the same. But hardly anybody walks near the road there.
+
+**Nobody has measured real people on unlit roads.** None of our recordings at night has one in our path. A real one may be darker than a cut-out, may move or
+wear something that shines, and we do not know from how far the network sees him. And before the position of the camera is confirmed the app warns of
+nothing at all. In 27 drives at night that began with the position of the last drive this took 1.7 s in the middle, more than 5 s in 4 and 47 s in one.
+
+**What a second set of such cases showed.** Other people, 0.5 m beside the middle of our path, in the same drives: at night from 110 km/h on "Brake!" came
+in 13 of 13 cases, but in the middle 0.9 s before the contact and only in 4 of them at least 1 s before. By day it came in 12 of 13. The small network
+often takes somebody with a pram for a motorcycle, for which none of the faster rules hold: two of 63 cases were never warned of because of that, in 1.0.3
+as well. At the edge of our car, 1.2 m from the middle, somebody seen from near gets a "Brake!" in 58 % of the cases from 110 km/h on, in 1.0.3 in 10 %.
+
+**A car standing or creeping across our lane at night can be taken for empty road.** Its dark side has no lamps, and the closeup of the street network
+then says "nothing stands there". Of 95 such cases made up from cut-out cars that are warned of without a second look, the small network of slower phones
+silences "Brake!" in 5 and delays it in 17, the large one of fast phones in 0 and 4. In 168 others it was 0 and 6 with the small one, 0 and 0 with the
+large one. This is so since version 1.0.3 at the latest and is not repaired. The networks have to learn from more cars seen from the side at night.
 
 **Dirt on the glass.** Specks on the windscreen do not grow when a car comes nearer. In 40 emergencies with rain, dirt, specks,
 low sun or a shaking phone painted in, the second look delayed one "Brake!": by 0.9 s, with sharp specks right in front of the

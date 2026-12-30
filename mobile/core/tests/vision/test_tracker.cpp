@@ -468,6 +468,31 @@ void onFootAndByBike() {
     CHECK(r.tracker.leadId() == b->id);                         // a cyclist ahead limits our speed
 }
 
+/// Above 70 km/h there is little time for people and cyclists: whoever is clear and near is known after half the usual time.
+/// Not so a doubtful one, one still far away, one in town, or a car.
+void littleTimeForPeople() {
+    struct Case { ObjClass cls; float kmh, ahead, score; bool soon; };
+    for (const Case c : {Case{ObjClass::PERSON, 110, 55, 0.7f, true}, Case{ObjClass::PERSON, 80, 45, 0.55f, true}, Case{ObjClass::BICYCLE, 100, 50, 0.7f, true},
+                         Case{ObjClass::PERSON, 110, 55, 0.45f, false}, Case{ObjClass::PERSON, 110, 70, 0.7f, false}, Case{ObjClass::PERSON, 60, 32, 0.7f, false},
+                         Case{ObjClass::CAR, 110, 55, 0.7f, false}}) {
+        Run r(c.kmh / 3.6f);
+        Body b = body(c.ahead, 0.3f, -c.kmh / 3.6f);
+        b.cls = c.cls;
+        b.score = c.score;
+        if (c.cls != ObjClass::CAR) { b.width = 0.55f; b.height = 1.75f; b.length = 0.3f; b.round = 0; }
+        r.bodies = {b};
+        r.run(0.3f);
+        std::vector<Track> all = r.tracker.tracks(r.t);
+        CHECK(all.size() == 1 && !all[0].ttc_reliable);         // two or three pictures are never enough
+        r.run(0.3f);
+        all = r.tracker.tracks(r.t);
+        CHECK(all.size() == 1 && all[0].ttc_reliable == c.soon);
+        r.run(0.4f);
+        all = r.tracker.tracks(r.t);
+        CHECK(all.size() == 1 && all[0].ttc_reliable && all[0].in_path);
+    }
+}
+
 void smallAndTall() {
     for (const float height : {1.0f, 1.3f, 1.75f, 1.95f}) {
         Run r(10);
@@ -961,6 +986,7 @@ int main() {
     doubtful();
     hills();
     onFootAndByBike();
+    littleTimeForPeople();
     smallAndTall();
     parts();
     across();

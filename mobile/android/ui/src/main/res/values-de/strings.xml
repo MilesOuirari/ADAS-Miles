@@ -648,7 +648,7 @@
     <string name="warn_closing">Auffahren</string>
     <string name="warn_closing_text">Wenn du dich einem Fahrzeug zu schnell näherst</string>
     <string name="warn_person">Menschen</string>
-    <string name="warn_person_text">Fußgänger und Radfahrer in deinem Weg, bis 110\u00A0km/h</string>
+    <string name="warn_person_text">Fußgänger und Radfahrer in deinem Weg. Über 110\u00A0km/h kommt die Warnung spät</string>
     <string name="warn_close">Abstand</string>
     <string name="warn_close_text">Wenn du längere Zeit zu dicht auffährst</string>
     <string name="warn_speed">Tempolimit</string>

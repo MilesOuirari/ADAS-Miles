@@ -649,7 +649,7 @@
     <string name="warn_closing">Closing in</string>
     <string name="warn_closing_text">When you approach a vehicle too fast</string>
     <string name="warn_person">People</string>
-    <string name="warn_person_text">Pedestrians and cyclists in your way, up to 110\u00A0km/h (68\u00A0mph)</string>
+    <string name="warn_person_text">Pedestrians and cyclists in your way. Above 110\u00A0km/h (68\u00A0mph) the warning comes late</string>
     <string name="warn_close">Safe distance</string>
     <string name="warn_close_text">When you follow too closely for some time</string>
     <string name="warn_speed">Speed limit</string>

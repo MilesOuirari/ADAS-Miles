@@ -498,12 +498,74 @@ void persons() {
         s.actors[0].path = nullptr;
         s.curvature = always(0);
     }
-    // At motorway speed a "person" is a mistake.
+    // On a motorway every tenth of a second counts: a clear person is known after 0.4 s then, and right in front of us one more look is enough.
     s.speed = kmh(130);
-    s.actors[0].gap = 200;
-    s.actors[0].y = always(0);
-    silent("person at 130 km/h", s, 5);
+    s.actors[0].gap = 6 * kmh(130);
+    s.actors[0].appears = 6 - 60 / kmh(130);
+    s.actors[0].y = always(0.3f);
+    const auto early = [](LiveState& q) { for (Track& o : q.tracks) o.reliable = o.age > 0.35f && o.unseen < 0.35f; };
+    s.edit = [=](LiveState& q, float) { early(q); };
+    Times motorway;
+    situation("person on a motorway", s, 9, [&](const Scene& r) { motorway.add(r, PERSON); CHECK(only(r, PERSON, 1, 2)); });
+    motorway.check("person at 130 km/h", 1.2f, 0.7f);
+    // Nobody runs towards us: his speed is only measured wrong.
+    s.edit = [=](LiveState& q, float) { early(q); for (Track& o : q.tracks) o.vx -= 3.5f; };
+    Times wrong;
+    situation("person, speed 13 km/h wrong", s, 9, [&](const Scene& r) { wrong.add(r, PERSON); CHECK(only(r, PERSON, 1, 2)); });
+    wrong.check("speed 13 km/h wrong", 1.2f, 0.7f);
+    // Most mistakes of the network have low scores. Beside the road and in a bend there is no reason either.
+    s.edit = [=](LiveState& q, float) { early(q); for (Track& o : q.tracks) o.score = 0.4f; };
+    silent("doubtful person at 130 km/h", s, 9);
+    s.edit = [=](LiveState& q, float) { early(q); };
+    s.actors[0].y = always(2.4f);
+    silent("person beside a motorway", s, 9);
+    s.curvature = always(1 / 800.0f);
+    s.actors[0].y = always(s.curvature(0) * 0.5f * 40 * 40);
+    s.actors[0].path = [](float, float gap) { return gap > 30 && gap < 50; };
+    silent("person beside a bend of a motorway", s, 9);
+    s.actors[0].path = nullptr;
+    s.curvature = always(0);
+    // The same for a cyclist on a country road.
+    s.speed = kmh(100);
+    s.actors[0].cls = ObjClass::BICYCLE;
+    s.actors[0].speed = kmh(18);
+    s.actors[0].gap = 6 * kmh(82);
+    s.actors[0].appears = 6 - 50 / kmh(82);
+    s.actors[0].y = always(0.3f);
+    Times cyclist;
+    situation("cyclist on a country road", s, 9, [&](const Scene& r) { cyclist.add(r, CLOSING); CHECK(only(r, CLOSING, 1, 2)); });
+    cyclist.check("cyclist seen from 50 m", 1.85f, 1.0f);
+    // Riding ahead of us as fast as we drive there is no reason.
+    s.actors[0].speed = kmh(100);
+    s.actors[0].gap = kmh(100);
+    s.actors[0].appears = 0;
+    silent("cyclist as fast as we are", s, 20);
+    // The short time is only for people and cyclists right in front of us: in our path for 0.35 s, once near, once further away.
+    s.speed = kmh(130);
+    s.actors[0] = car(6 * kmh(130), 0);
+    s.actors[0].appears = 3;
+    s.actors[0].y = always(0.3f);
+    s.actors[0].path = [](float, float gap) { return gap > 30 && gap < 30 + 0.35f * kmh(130); };
+    silent("car in our path for a moment", s, 5.5f);
+    s.actors[0].cls = ObjClass::PERSON;
+    int warned = 0;
+    situation("person in our path for a moment", s, 5.5f, [&](const Scene& r) { warned += r.count(PERSON) > 0; });
+    CHECK(warned > kSeeds / 2);
+    s.actors[0].path = [](float, float gap) { return gap > 62 && gap < 62 + 0.35f * kmh(130); };
+    silent("person further away in our path for a moment", s, 4.6f);
+    s.actors[0].path = nullptr;
+    // A score of 0.5 is enough at every speed, in town a lower one as well.
+    s.actors[0].appears = 6 - 60 / kmh(130);
+    s.edit = [=](LiveState& q, float) { early(q); for (Track& o : q.tracks) o.score = 0.5f; };
+    situation("person with score 0.5 at 130 km/h", s, 9, [](const Scene& r) { CHECK(only(r, PERSON, 1, 2)); });
+    s.actors[0] = car(110, 0);
+    s.actors[0].cls = ObjClass::PERSON;
     s.speed = kmh(50);
+    s.edit = [](LiveState& q, float) { for (Track& o : q.tracks) o.score = 0.4f; };
+    Times faint;
+    situation("doubtful person in town", s, 9, [&](const Scene& r) { faint.add(r, PERSON); CHECK(only(r, PERSON, 1, 2)); });
+    faint.check("doubtful person at 50 km/h", 2.2f, 1.4f);
+    s.edit = [](LiveState&, float) {};
     s.actors[0].gap = 110;
     s.settings.person = false;
     silent("person switched off", s, 9);
