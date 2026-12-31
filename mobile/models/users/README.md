@@ -36,6 +36,8 @@ A2D2 does not tell the colour of a light. Colours were guessed from the pixels a
 
 `compare_core.py` checks that the C++ classes of the app say the same as these scripts.
 
+`branches.pt` holds the added branches of the network in the app, with 16 bits. `../colab/night.ipynb` goes on from there.
+
 ## Results
 
 100 minutes on one shared processor core, after a first training of the same kind. City drive that no training saw (20180810_142822), 113 pictures:

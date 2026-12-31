@@ -20,9 +20,11 @@ The networks, their losses, the choice of the samples, the export and the measur
 | Training | `tasks.py`, `train.py`, `users_loss.py` | the networks as tasks for one loop |
 | Storage | `keep.py` | states in the Drive that survive a stop at any moment; if the Drive is full, `train.py` keeps the state on the disk and goes on |
 | Result | `finish.py`, `plain.py`, `before.txt` | ONNX files compared with the network, numbers on the drives held back, `result.zip` |
-| More pictures | `data.ipynb`, `data.py` | loads pictures of the night, two-wheelers, traffic lights, bumps, holes and Tunisian roads into the owner's Drive, about 10 GB. No training uses them yet. The night set (BDD100K) is not for commercial use |
+| More pictures | `data.ipynb`, `data.py` | loads pictures of the night, two-wheelers, traffic lights, bumps, holes and Tunisian roads into the owner's Drive, about 10 GB. `night.ipynb` trains with them. The night set (BDD100K) is not for commercial use |
+| Training with them | `night.ipynb`, `night_run.py`, `night_data.py`, `night_marks.py`, `night_loss.py`, `night_tasks.py`, `night_measure.py` | see "Night, holes and bumps" |
 | Command line | `key.ipynb` | makes a key for one hour, so that Google's `colab` tool on another computer can start the owner's card |
 | Checks | `test_data.py` | `python test_data.py`, some seconds: stops, a lost source and a full Drive while pictures are loaded |
+| | `test_night.py` | `python test_night.py`, some seconds: loss, views, labels, numbers and course of `night.ipynb` |
 | | `test_colab.py` | `python test_colab.py`, some minutes, no data and no card needed |
 | | `try_card.py` | every part for some seconds on a real card: does it work, how fast is it, how much memory is needed; about four minutes |
 
@@ -42,6 +44,31 @@ folder write them) instead of the weights of COCO, and learns in smaller steps. 
 
 Started again with the same folders, it goes on where it was. `pieces.py` cuts the newest states and finished networks into files of at
 most 90 MB to carry them to another machine; `pieces.py join` puts them together there.
+
+## Night, holes and bumps
+
+**https://colab.research.google.com/github/MilesOuirari/ADAS-Miles/blob/android-app/mobile/models/colab/night.ipynb**
+
+`night_run.py` copies the pictures of `data.py` from the Drive to the disk, rehearses, and trains two networks with the loop of `train.py`.
+The result is `result_night.zip`. The networks are candidates: they come into the app only after the tests of the app on recorded drives.
+
+| | `night` | `holes` |
+|---|---|---|
+| Network | the users network of the app (`../users`, start: YOLOX-s and `../users/branches.pt`), goes on learning as a whole; only its first layers stay | YOLOX-tiny with three kinds: pothole, manhole, speed bump. New, the app cannot use it yet |
+| Pictures | BDD100K by night, at dusk and with two-wheelers (74 %), S2TLD traffic lights (12 %), Tunisian roads (14 %) | bumps set (60 %), RDD2022 without China (40 %) |
+| Drawn more often | people, two-wheelers, cars seen from the side | speed bumps, manholes |
+| Held back | the `val` part of BDD100K, the last tenth of S2TLD | the `test` parts |
+| Loss | that of YOLOX (SimOTA), `night_loss.py` | the same |
+
+- **Unlike before, boxes and scores of road users change.** `night.txt` therefore shows app and new network side by side, by day too, and also at the
+  score where the new one is wrong as seldom as the old one.
+- The sets of lights and of Tunisia have no marks of road users. YOLOX-x marks them (`night_marks.py`): from a score of 0.45 on as truth, between
+  0.15 and 0.45 left open. What is found in an open box counts neither as right nor as wrong.
+- Nobody has labelled directions here. The network has to answer as the one in the app does (loss "as before"), also for arrows of lights.
+- In RDD2022 whole zebra crossings and manholes of the Chinese pictures are marked as potholes, so these are left out. Nobody marked manholes
+  and bumps in that set: finding them there is not punished.
+- The Tunisian pictures have no marks of holes. `tunisia_look.jpg` shows what the new network finds there, to be judged by eye.
+- `night.pt` is made with BDD100K, which is **not for commercial use**: only for a free app. `holes.pt` has no such data.
 
 ## Two weak processor cores and a fast card
 

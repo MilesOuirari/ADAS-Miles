@@ -1,6 +1,6 @@
 """Trains one network on the card and can be stopped at any time: started again, it goes on where it was.
 
-usage: train.py scene|scene_large|facing|facing_panda|users --work FOLDER --drive FOLDER --minutes 90 [--until FILE] [--mini] [--save 180]
+usage: train.py scene|scene_large|facing|facing_panda|users|night|holes --work FOLDER --drive FOLDER --minutes 90 [--until FILE] [--mini] [--save 180]
 
 The learning rate follows the share of the time that is used up, so the training always ends in time and well, on a fast
 card with more steps than on a slow one. Weights that are used later are the running mean of the last steps.
@@ -18,8 +18,10 @@ import torch
 
 from keep import Keeper
 from places import NOT_STORED, WITHOUT, Places
+from night_tasks import TASKS as MORE
 from tasks import TASKS
 
+TASKS = {**TASKS, **MORE}
 MEAN = 0.9995                                                 # of the running mean of the weights
 GIGA = 1 << 30
 
@@ -208,7 +210,7 @@ def main():
         torch.set_num_threads(max(1, int(os.environ.get('OMP_NUM_THREADS', 0)) or os.cpu_count() // 2))
     kind = TASKS[a.task]
     before = finished.load(kind.start) if kind.start else None
-    task = kind(places, card.device, card.pool(kind, a.mini), int(time.time()), () if a.mini else WITHOUT[a.task])
+    task = kind(places, card.device, card.pool(kind, a.mini), int(time.time()), () if a.mini else WITHOUT.get(a.task, ()))
     if before:
         task.net.load_state_dict(before['weights'])
     own = f'{os.environ["MILES_START"]}/{a.task}.pt' if os.environ.get('MILES_START') else ''

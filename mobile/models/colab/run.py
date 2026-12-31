@@ -120,11 +120,15 @@ def version(*what):
 def facts():
     import cv2
     import numpy
-    import onnxruntime
     import torch
+    from importlib import metadata
+    try:
+        onnx = metadata.version('onnxruntime')
+    except metadata.PackageNotFoundError:                     # night_run.py needs none
+        onnx = 'none'
     card = torch.cuda.get_device_properties(0) if torch.cuda.is_available() else None
     return dict(commit=version(), python=platform.python_version(), torch=torch.__version__, numpy=numpy.__version__, opencv=cv2.__version__,
-                onnxruntime=onnxruntime.__version__, card=card.name if card else 'none', card_gb=round(card.total_memory / GIGA, 1) if card else 0,
+                onnxruntime=onnx, card=card.name if card else 'none', card_gb=round(card.total_memory / GIGA, 1) if card else 0,
                 processors=os.cpu_count())
 
 
