@@ -20,8 +20,10 @@ The networks, their losses, the choice of the samples, the export and the measur
 | Training | `tasks.py`, `train.py`, `users_loss.py` | the networks as tasks for one loop |
 | Storage | `keep.py` | states in the Drive that survive a stop at any moment; if the Drive is full, `train.py` keeps the state on the disk and goes on |
 | Result | `finish.py`, `plain.py`, `before.txt` | ONNX files compared with the network, numbers on the drives held back, `result.zip` |
+| More pictures | `data.ipynb`, `data.py` | loads pictures of the night, two-wheelers, traffic lights, bumps, holes and Tunisian roads into the owner's Drive, about 10 GB. No training uses them yet. The night set (BDD100K) is not for commercial use |
 | Command line | `key.ipynb` | makes a key for one hour, so that Google's `colab` tool on another computer can start the owner's card |
-| Checks | `test_colab.py` | `python test_colab.py`, some minutes, no data and no card needed |
+| Checks | `test_data.py` | `python test_data.py`, some seconds: stops, a lost source and a full Drive while pictures are loaded |
+| | `test_colab.py` | `python test_colab.py`, some minutes, no data and no card needed |
 | | `try_card.py` | every part for some seconds on a real card: does it work, how fast is it, how much memory is needed; about four minutes |
 
 ## Without the notebook
