@@ -70,6 +70,17 @@ The result is `result_night.zip`. The networks are candidates: they come into th
 - The Tunisian pictures have no marks of holes. `tunisia_look.jpg` shows what the new network finds there, to be judged by eye.
 - `night.pt` is made with BDD100K, which is **not for commercial use**: only for a free app. `holes.pt` has no such data.
 
+### The same on Kaggle, without a browser
+
+`kaggle/go.py` starts both steps with Kaggle's own tool, and a login for it, from any computer:
+
+    python kaggle/go.py pictures --owner NAME     # without a card: loads the pictures; they stay in the private output of this run
+    python kaggle/go.py train --owner NAME        # with a card: night_run.py with these pictures
+    python kaggle/go.py state --owner NAME
+    python kaggle/go.py fetch --owner NAME --to FOLDER
+
+Both runs are private and have to stay so, because of the licences of the pictures. Not tried on Kaggle itself yet.
+
 ## Two weak processor cores and a fast card
 
 Preparing one picture for `scene` as in `../scene/scene_data.py` takes 30 ms of a processor core, reading it 6 ms (measured on a desktop
