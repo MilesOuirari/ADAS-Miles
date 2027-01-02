@@ -21,23 +21,29 @@ internal object CameraTime {
     private const val MAX_AGE = 2_000_000_000L
 }
 
+/** How one picture was taken: exposure of a row, and from the first row to the last. 0 = not known. Nanoseconds. */
+internal data class Exposure(val nanos: Long, val readout: Long) {
+    /** From the start to the middle of it. */
+    val shift get() = CameraTime.middle(0, nanos, readout)
+}
+
 /** Remembers the exposure of the last pictures: results and pictures arrive in any order. */
 internal class ExposureLog {
     private val stamps = LongArray(SIZE)
-    private val shifts = LongArray(SIZE)
+    private val exposures = Array(SIZE) { NONE }
     private var count = 0
 
     @Synchronized fun add(stamp: Long, exposure: Long, skew: Long) {
         val i = count++ % SIZE
         stamps[i] = stamp
-        shifts[i] = CameraTime.middle(0, exposure.coerceIn(0, MAX), skew.coerceIn(0, MAX))
+        exposures[i] = Exposure(exposure.coerceIn(0, MAX), skew.coerceIn(0, MAX))
     }
 
-    /** From start to middle of the exposure; that of the latest picture if this one is not known yet. */
-    @Synchronized fun shift(stamp: Long): Long {
-        for (i in 0 until minOf(count, SIZE)) if (stamps[i] == stamp) return shifts[i]
-        return if (count == 0) 0 else shifts[(count - 1) % SIZE]
+    /** That of the latest picture if this one is not known yet. */
+    @Synchronized fun of(stamp: Long): Exposure {
+        for (i in 0 until minOf(count, SIZE)) if (stamps[i] == stamp) return exposures[i]
+        return if (count == 0) NONE else exposures[(count - 1) % SIZE]
     }
 
-    private companion object { const val SIZE = 16; const val MAX = 200_000_000L }
+    private companion object { const val SIZE = 16; const val MAX = 200_000_000L; val NONE = Exposure(0, 0) }
 }

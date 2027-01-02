@@ -76,11 +76,12 @@ class Engine : Source(Native.engineCreate()) {
 
     /**
      * Analyses one picture and returns when finished. Buffers must be direct.
-     * fx..cy belong to the upright picture (after turning by `rotation`).
+     * fx..cy belong to the upright picture (after turning by `rotation`). `exposure` and `readout` of the whole
+     * picture in nanoseconds, 0 = not known.
      */
     fun picture(nanos: Long, y: ByteBuffer, u: ByteBuffer, v: ByteBuffer, yStride: Int, uvStride: Int, uvStep: Int,
-                width: Int, height: Int, rotation: Int, fx: Float, fy: Float, cx: Float, cy: Float) =
-        use(false) { Native.enginePicture(it, nanos, y, u, v, yStride, uvStride, uvStep, width, height, rotation, fx, fy, cx, cy) }
+                width: Int, height: Int, rotation: Int, fx: Float, fy: Float, cx: Float, cy: Float, exposure: Long = 0, readout: Long = 0) =
+        use(false) { Native.enginePicture(it, nanos, y, u, v, yStride, uvStride, uvStep, width, height, rotation, fx, fy, cx, cy, exposure, readout) }
 
     /** Pitch, yaw, roll, height, progress, valid (0/1): to keep between trips. */
     fun pose(): FloatArray? = use(null) { Native.enginePose(it) }
@@ -88,6 +89,9 @@ class Engine : Source(Native.engineCreate()) {
     fun recalibrate() = use(Unit) { Native.engineRecalibrate(it) }
     fun startTrip(path: String, info: String) = use(false) { Native.engineStartTrip(it, path, info) }
     fun stopTrip() = use(false) { Native.engineStopTrip(it) }
+
+    /** The off-road mode. Asking and telling it anything while it is off does no harm. */
+    val offRoad: OffRoadCore = OffRoadEngine(this)
 }
 
 class Demo(seed: Int = 1) : Source(Native.demoCreate(seed))

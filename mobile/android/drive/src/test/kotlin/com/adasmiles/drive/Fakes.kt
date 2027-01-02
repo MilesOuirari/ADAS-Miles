@@ -9,6 +9,7 @@ import com.adasmiles.drive.alerts.Cue
 import com.adasmiles.drive.alerts.Speaker
 import com.adasmiles.drive.camera.Frame
 import com.adasmiles.drive.camera.RoadCamera
+import com.adasmiles.drive.offroad.FakeOffRoad
 import com.adasmiles.drive.sensors.MountTurn
 import com.adasmiles.engine.DriveNets
 import com.adasmiles.engine.Source
@@ -58,6 +59,8 @@ internal class Steps(var seconds: Double = 5000.0, val wall: Long = 1_780_000_00
 
 internal class FakeEngine(private val steps: Steps) : LiveEngine {
     val calls = CopyOnWriteArrayList<String>()
+    /** Times of what the engine gets from the sensors, merged. */
+    val samples = CopyOnWriteArrayList<Long>()
     @Volatile var now = Reading(0.0)
     @Volatile var loads: (String) -> Boolean = { true }
     @Volatile var signsLoad = true
@@ -77,8 +80,9 @@ internal class FakeEngine(private val steps: Steps) : LiveEngine {
     }
     override fun configure(car: CarProfile, settings: Settings) { calls += "configure:${settings.sensitivity}" }
     override fun cameraOnly(road: String, threads: Int): Boolean { calls += "cameraOnly:$road"; return roadLoads || road.isEmpty() }
+    override val offRoad = FakeOffRoad(calls)
     override fun tier(tier: Int, street: Int) { this.tier = tier; this.street = street }
-    override fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float) = Unit
+    override fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float) { samples += nanos }
     override fun gps(nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float, heading: Float, accuracy: Float, speedAccuracy: Float) { calls += "gps" }
     override fun pressure(nanos: Long, hpa: Float) = Unit
     override fun picture(frame: Frame): Boolean { calls += "picture"; return true }
@@ -111,6 +115,8 @@ internal class FakeCamera(val turn: MountTurn, val onFrame: (Frame) -> Unit) : R
     override fun close() { check(Looper.myLooper() == Looper.getMainLooper()); isOpen = false }
     override fun second() = Unit
     override fun tier(tier: Int) { this.tier = tier }
+    @Volatile var offRoad = false
+    override fun offRoad(on: Boolean) { offRoad = on }
 }
 
 internal class FakeSpeaker : Speaker {

@@ -10,6 +10,8 @@ data class OffRoad(
     val nose: Float? = null,
     /** The driver has set zero on level ground since the phone sits like this. */
     val zeroed: Boolean = false,
+    /** ... but in an earlier drive, and nobody knows whether the phone was taken out of its holder since. He may say [OffRoadControl.zeroFits]. */
+    val zeroOld: Boolean = false,
     /** The car stands still enough for [OffRoadControl.zeroTilt]. */
     val canZero: Boolean = false,
     val place: PlaceSource = PlaceSource.NONE,
@@ -30,6 +32,8 @@ data class OffRoad(
 
 enum class PlaceSource {
     NONE, GPS,
+    /** GPS, but so far off that it says little about the place here. The way is recorded all the same. */
+    ROUGH,
     /** No GPS, and the own speed is not certain yet. */
     STARTING,
     /** No GPS: from camera and motion sensors. */
@@ -73,6 +77,8 @@ data class RecorderState(val mode: RecorderMode = RecorderMode.OFF, val seconds:
 interface OffRoadControl {
     /** "The car stands level now." False while it moves; then nothing changes. */
     fun zeroTilt(): Boolean
+    /** The zero of an earlier drive still fits. */
+    fun zeroFits()
     /** On: lead back along the recorded way. Off: go on recording. */
     fun goBack(on: Boolean)
     /** Forgets the recorded way and begins a new one here. */
@@ -92,13 +98,13 @@ interface OffRoadControl {
 
 /** The recorded way in its own axes, metres; the start is (0, 0). x and y are turned like "ahead" and "right" on a map without north. */
 class WayPicture(
-    /** Changes when points were added. */
+    /** Changes with the points and with [home]. */
     val version: Int,
     /** Direction of north, degrees clockwise from x; null = not known. */
     val north: Float?,
     val carX: Float, val carY: Float,
-    /** Degrees clockwise from x. */
-    val carHeading: Float,
+    /** Degrees clockwise from x; null = nobody knows where its nose points. */
+    val carHeading: Float?,
     /** From the start to now. */
     val x: FloatArray, val y: FloatArray,
     /** How far the place may be off. */
@@ -107,6 +113,8 @@ class WayPicture(
     val estimated: BooleanArray,
     /** Nothing was recorded between the point before and this one. */
     val gap: BooleanArray,
+    /** Leads back to the start; all false while nobody goes back. Detours do not. */
+    val home: BooleanArray = BooleanArray(x.size),
 )
 
 /** In the order of miles::GroundKind. */

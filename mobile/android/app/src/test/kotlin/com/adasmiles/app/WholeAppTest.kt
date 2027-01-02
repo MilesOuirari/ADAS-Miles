@@ -8,7 +8,10 @@ import android.graphics.Bitmap
 import android.location.Location
 import android.location.LocationManager
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import android.provider.Settings.Global
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
@@ -19,15 +22,21 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.core.content.IntentCompat
 import androidx.test.core.app.ApplicationProvider
 import com.adasmiles.contracts.DrivePhase
+import com.adasmiles.contracts.PlaceSource
 import com.adasmiles.contracts.Problem
+import com.adasmiles.contracts.RecorderMode
 import com.adasmiles.contracts.Sending
 import com.adasmiles.contracts.Settings
+import com.adasmiles.contracts.WayBack
+import com.adasmiles.contracts.WayBackState
 import com.adasmiles.drive.DriveService
 import java.io.File
 import java.time.Duration
 import java.util.UUID
+import java.util.zip.ZipInputStream
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -140,6 +149,7 @@ class WholeAppTest {
         secondPhone()
         accident()
         drive()
+        thereAndBack()
     }
 
     private fun demo() {
@@ -215,13 +225,18 @@ class WholeAppTest {
         until("home") { shown("Fahrt starten") }
     }
 
+    /** In the middle of a drive, as the driver does it. */
+    private fun offRoad(on: Boolean) {
+        runBlocking { services.settings.update { it.copy(offRoad = on) } }
+        until("off-road: $on") { (state.offRoad != null) == on }
+    }
+
     private fun drive() {
         services.settings.settings.value.let { runBlocking { services.settings.update { it.copy(savePlaces = false) } } }
         val gps = phone.getSystemService(LocationManager::class.java)
         shadowOf(gps).setProviderEnabled(LocationManager.GPS_PROVIDER, true)
         tap("Fahren")
-        tap("Fahrt starten")
-        until("start") { state.phase == DrivePhase.STARTING }
+        startDriving()
         // The trial of the chips has its own service.
         assertTrue(generateSequence { shadowOf(phone).nextStartedService }.any { it.component?.className == DriveService::class.java.name })
         val service = Robolectric.buildService(DriveService::class.java, Intent("com.adasmiles.drive.action.START")).create().startCommand(0, 1)
@@ -234,7 +249,14 @@ class WholeAppTest {
                 speed = 20f; speedAccuracyMetersPerSecond = 0.3f; bearing = 0f; bearingAccuracyDegrees = 1f; accuracy = 4f; verticalAccuracyMeters = 5f
                 time = now; elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
             })
+            if (second == 30) offRoad(true)
+            if (second == 60) offRoad(false)
             pass(1000)
+            if (second == 58) {
+                assertEquals("where the car is, off the road too", PlaceSource.GPS, state.offRoad!!.place)
+                assertNotNull("from 50.7 degrees north the sun sets every day", state.offRoad!!.sunset)
+                assertEquals("speed", 20f, state.reading!!.speed!!, 1f)
+            }
         }
         assertEquals("speed", 20f, state.reading!!.speed!!, 1f)
         assertTrue("72 km/h on the screen", shown("72") || shown("71") || shown("73"))
@@ -252,10 +274,127 @@ class WholeAppTest {
         val trip = runBlocking { services.trips.trips.first() }.single { !it.demo }
         assertEquals(state.finishedTrip, trip.id)
         assertEquals(way, trip.totals.distanceM, 60.0)
+        assertEquals("places are not kept", 0, File(phone.noBackupFilesDir, "way").list().orEmpty().size)
         assertTrue("it cost something", trip.totals.cost > 0.05)
         until("the summary") { shown("In 3D ansehen") }
         val replay = runBlocking { phone.deps.views.openReplay(checkNotNull(trip.file) { "no recording" }) }!!
         replay.use { assertEquals(20f, it.reading(it.length / 2)!!.speed!!, 1f) }
         service.destroy()
+    }
+
+    private fun startDriving() {
+        tap("Fahrt starten")
+        until("start") { state.phase == DrivePhase.STARTING }
+    }
+
+    /** Off the road: out on an invented track, home along it, and a recording that is shared and deleted. */
+    private fun thereAndBack() {
+        back()
+        tap("Einstellungen")
+        tap("Gelände-Modus")
+        until("what it cannot do") { shown("nicht zuverlässig", part = true) }
+        tap("Einschalten")
+        // Looking at the screen is what lets its own work go on in a test, so this comes first.
+        until("switched on") { shown("Deine eigene Grenze. Die App weiß nicht, wann dein Auto kippt.") && services.settings.settings.value.offRoad }
+        // Otherwise the way would be gone with the drive.
+        runBlocking { services.settings.update { it.copy(savePlaces = true) } }
+        val car = MadeUpDrive(phone)
+        fun go(seconds: Double, speed: Double, lean: Double = 0.0, turn: () -> Double = { 0.0 }) = repeat((seconds * 20).toInt()) { pass(50); car.step(speed, turn(), lean) }
+        fun rough() = state.offRoad!!
+        tap("Fahren")
+        startDriving()
+        val service = Robolectric.buildService(DriveService::class.java, Intent("com.adasmiles.drive.action.START")).create().startCommand(0, 2)
+        until("driving", 60) { state.phase == DrivePhase.DRIVING && state.offRoad != null }
+
+        // Standing: this is level, and the recording begins.
+        go(4.0, 0.0)
+        until("it can be set to zero") { car.step(0.0, 0.0); rough().canZero }
+        tap("Auf null"); tap("Auf null setzen")
+        go(1.0, 0.0)
+        assertTrue("level", rough().zeroed)
+        assertEquals(0f, rough().side!!, 0.5f); assertEquals(0f, rough().nose!!, 0.5f)
+        tap("Aufnahme")
+        until("whom it concerns") { shown("Gesichter, Kennzeichen", part = true) }
+        tap("Aufnahme starten")
+        go(1.0, 0.0)
+        assertEquals(RecorderMode.RUNNING, rough().recorder.mode)
+
+        // Out: straight on, right, straight on across a slope, left, straight on.
+        go(18.0, 5.0)
+        go(6.0, 5.0) { 15.0 }
+        go(16.0, 5.0, lean = 12.0)
+        assertEquals("leans to the right", 12f, rough().side!!, 2f)
+        assertTrue("so the screen says it", (10..14).any { shown("$it Grad nach rechts geneigt") })
+        go(6.0, 5.0) { -15.0 }
+        go(14.0, 5.0)
+        assertEquals(PlaceSource.GPS, rough().place)
+        assertEquals("metres out", 295f, rough().way.recorded, 20f)
+        assertEquals("nobody goes back yet", WayBackState.FORWARD, rough().way.state)
+
+        // The same track home.
+        val out = car.track()
+        tap("Rückweg")
+        go(2.0, 3.0) { car.homeward(out) }
+        assertTrue(rough().way.goingBack)
+        val seen = mutableListOf<WayBack>()
+        while (car.fromStart > 3 && seen.size < 200) { go(1.0, 4.0) { car.homeward(out) }; seen += rough().way }
+        go(3.0, 0.0)
+        val following = seen.filter { it.state == WayBackState.ON_WAY }
+        assertTrue("most of the time on the way: ${seen.map { it.state }}", following.size > seen.size * 0.8)
+        val left = following.mapNotNull { it.left }
+        assertTrue("less and less to go: $left", left.first() > 230 && left.last() < 30 && left.zipWithNext().all { (a, b) -> b < a + 3 })
+        val bends = following.filter { (it.bendIn ?: 999f) < 30 }.mapNotNull { it.bend }
+        // In the middle of a bend only the rest of it is told.
+        assertTrue("first to the right, then to the left: $bends", bends.first() > 70 && bends.min() < -70 && bends.zipWithNext().count { (a, b) -> a * b < 0 } == 1)
+        assertTrue("the arrow points along the way: ${following.map { it.arrow }}", following.drop(8).mapNotNull { it.arrow }.all { kotlin.math.abs(it) < 60 })
+        assertEquals("$seen", WayBackState.ARRIVED, rough().way.state)
+        until("at the start") { car.step(0.0, 0.0); shown("Am Start", part = true) }
+        assertTrue("the picture of the way", services.offRoad.way()!!.let { w -> w.x.size > 50 && w.home.any { it } })
+
+        // A new way begins here, and the recording ends.
+        tap("Neuer Weg"); until("the question") { shown("Neuen Weg beginnen?") }
+        rule.onAllNodes(hasText("Neuer Weg") and hasClickAction()).let { it[it.fetchSemanticsNodes().size - 1].performSemanticsAction(SemanticsActions.OnClick) }
+        until("nothing recorded") { car.step(0.0, 0.0); rough().way.run { recorded < 5 && !goingBack } }
+        assertEquals("the recording went on all the time", RecorderMode.RUNNING, rough().recorder.mode)
+        tap("Aufnahme")
+        until("the recording has ended") { rough().recorder.mode == RecorderMode.OFF && runBlocking { services.offRoad.recordings.first() }.isNotEmpty() }
+        go(20.0, 5.0)
+        services.controller.stop()
+        until("the end") { state.phase == DrivePhase.IDLE }
+        service.destroy()
+        assertTrue("the way waits for the next drive", File(phone.noBackupFilesDir, "way").list().orEmpty().isNotEmpty())
+        recordings()
+        runBlocking { services.trips.deleteAll() }
+        until("no trace of the way") { File(phone.noBackupFilesDir, "way").list().orEmpty().isEmpty() }
+    }
+
+    private fun recordings() {
+        val made = runBlocking { services.offRoad.recordings.first() }.single()
+        assertTrue("$made", made.seconds in 100..250 && made.bytes > 500_000)
+        until("the summary") { shown("In 3D ansehen") }
+        back()
+        tap("Einstellungen")
+        tap("Aufnahmen")
+        until("one recording") { shown("1 Aufnahme", part = true) }
+        while (shadowOf(phone).nextStartedActivity != null) Unit
+        tap("Teilen")
+        var sheet: Intent? = null
+        until("the share sheet") { sheet = shadowOf(phone).nextStartedActivity; sheet != null }
+        val send = IntentCompat.getParcelableExtra(sheet!!, Intent.EXTRA_INTENT, Intent::class.java)!!
+        assertEquals("application/zip", send.type)
+        val address = IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, Uri::class.java)!!
+        assertEquals("the other app may read this one thing", address to true, send.clipData!!.getItemAt(0).uri to (send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0))
+        val size = phone.contentResolver.query(address, arrayOf(OpenableColumns.SIZE), null, null, null)!!.use { it.moveToFirst(); it.getLong(0) }
+        val zip = phone.contentResolver.openFileDescriptor(address, "r")!!
+        until("all of it was written") { zip.statSize == size }
+        val files = ZipInputStream(ParcelFileDescriptor.AutoCloseInputStream(zip)).use { zip -> generateSequence { zip.nextEntry }.associate { it.name.substringAfterLast('/') to zip.readBytes() } }
+        assertTrue("${files.keys}", files.keys.containsAll(listOf("info.json", "accel.csv", "gyro.csv", "gps.csv")))
+        assertTrue("every sample of more than 100 seconds", files.getValue("gyro.csv").count { it == '\n'.code.toByte() } > 10_000)
+        tap("Löschen")
+        until("the question") { shown("Diese Aufnahme löschen?") }
+        rule.onAllNodes(hasText("Löschen") and hasClickAction()).let { it[it.fetchSemanticsNodes().size - 1].performSemanticsAction(SemanticsActions.OnClick) }
+        until("nothing left") { shown("Keine Aufnahmen") }
+        assertEquals(0, File(phone.noBackupFilesDir, "offroad").list().orEmpty().size)
+        back()
     }
 }

@@ -32,6 +32,30 @@ class HeatGuardTest {
         }
     }
 
+    @Test fun `hot is the phone alone, not a slow one or a wish`() {
+        val r = Run(2)
+        r.hold(cool.copy(latencyMs = 900f), 600)
+        assertEquals(0, r.guard.plan.tier)
+        assertFalse("slow", r.guard.hot)
+        r.hold(cool, 300, saving = true)
+        assertFalse("saving", r.guard.hot)
+        for (saving in listOf(true, false)) for (heat in listOf(cool.copy(status = 2), cool.copy(batteryC = 47f), cool.copy(headroom = 0.96f), cool.copy(status = 3))) {
+            val g = Run(2)
+            g.hold(cool, 5, saving)
+            assertFalse(g.guard.hot)
+            g.hold(heat, 1, saving)
+            assertTrue("$heat, saving $saving", g.guard.hot)
+            g.hold(cool, 30, saving)
+            assertTrue("not at once again", g.guard.hot)
+            g.hold(cool, 32, saving)
+            assertFalse(g.guard.hot)
+        }
+        val edge = Run(2)
+        edge.hold(cool.copy(batteryC = 46.5f), 1)
+        edge.hold(cool.copy(batteryC = 45f), 600)
+        assertTrue("without any reserve it would swing", edge.guard.hot)
+    }
+
     @Test fun `severe heat rests the camera and only real cooling wakes it`() {
         val r = Run(2)
         assertEquals(HeatPlan(0, 0, camera = false), r.hold(cool.copy(status = 3), 1))

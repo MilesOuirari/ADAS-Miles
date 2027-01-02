@@ -26,26 +26,34 @@ import androidx.core.content.IntentCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.adasmiles.contracts.AccidentReport
 import com.adasmiles.contracts.AccidentStep
+import com.adasmiles.contracts.Alert
 import com.adasmiles.contracts.AlertKind
 import com.adasmiles.contracts.AlertLevel
 import com.adasmiles.contracts.CarProfile
 import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.DriveState
 import com.adasmiles.contracts.Look
+import com.adasmiles.contracts.OffRoad
 import com.adasmiles.contracts.OtherParty
+import com.adasmiles.contracts.PlaceSource
 import com.adasmiles.contracts.ProKind
 import com.adasmiles.contracts.ProOffer
 import com.adasmiles.contracts.ProStatus
 import com.adasmiles.contracts.Problem
+import com.adasmiles.contracts.RecorderMode
+import com.adasmiles.contracts.RecorderState
 import com.adasmiles.contracts.Settings
 import com.adasmiles.contracts.Sight
 import com.adasmiles.contracts.SightReason
 import com.adasmiles.contracts.TripPurpose
 import com.adasmiles.ui.accident.TakePhoto
 import com.adasmiles.ui.sample.FakeApp
+import com.adasmiles.ui.sample.FakeOffRoad
+import com.adasmiles.ui.sample.OffRoadSamples
 import com.adasmiles.ui.sample.Samples
 import com.adasmiles.ui.welcome.TERMS_VERSION
 import kotlin.math.abs
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1109,5 +1117,229 @@ class AppTest {
         rule.onNode(hasSetTextAction() and hasText("09")).performTextReplacement("23")
         act.tap("OK")
         assertEquals("not in the future", Samples.NOW, report().timeMillis)
+    }
+
+    // Off-road
+
+    private val limitWords = "Die App weiß nicht, wann dein Auto kippt"
+    private fun rough(fake: FakeOffRoad = FakeOffRoad(), still: Boolean = false, offRoad: OffRoad = OffRoadSamples.forward) = FakeApp(OffRoadSamples.drive(offRoad, still), OffRoadSamples.settings, offRoad = fake)
+
+    @Test fun offRoadIsSwitchedOnOnlyAfterItsLimitsWereSaid() = use(FakeApp(settings = Samples.settings.copy(cameraOnly = true))) {
+        act.tap("Einstellungen")
+        act.tap("Gelände-Modus")
+        shows(limitWords, part = true)
+        back()
+        assertFalse("turning back changes nothing", app.settings.settings.value.offRoad)
+        act.tap("Gelände-Modus")
+        act.tap("Einschalten")
+        assertEquals("the other one goes off with it", true to false, app.settings.settings.value.run { offRoad to cameraOnly })
+        shows("Deine eigene Grenze. Die App weiß nicht, wann dein Auto kippt.")
+        act.tap("20°")
+        act.tap("35°", last = true)
+        assertEquals(20 to 35, app.settings.settings.value.run { tiltSideLimit to tiltNoseLimit })
+        act.tap("Nur Kamera")
+        assertEquals(false to true, app.settings.settings.value.run { offRoad to cameraOnly })
+        hides("20°")
+        act.tap("Gelände-Modus")
+        hides("Einschalten")
+        assertEquals("said once is enough", true to false, app.settings.settings.value.run { offRoad to cameraOnly })
+    }
+
+    @Test fun aPhoneThatCannotDoItDoesNotOfferIt() = use(FakeApp(standing, OffRoadSamples.settings, offRoad = null)) {
+        hides("Gelände")
+        hides("Seitlich")
+        set(DriveState())
+        act.tap("Einstellungen")
+        hides("Gelände-Modus")
+        hides("Aufnahmen")
+    }
+
+    @Test fun whereTheRoadEndsOneTouchLeadsOffIt() = use(FakeApp(Samples.driving)) {
+        hides("Gelände")
+        set(standing)
+        act.tap("Gelände")
+        shows(limitWords, part = true)
+        set(crash)
+        shows("BREMSEN!")
+        hides(limitWords, part = true)
+        set(OffRoadSamples.drive(OffRoadSamples.forward, standing = true))
+        act.tap("Gelände")
+        act.tap("Einschalten")
+        assertTrue(app.settings.settings.value.offRoad)
+        shows("11 Grad nach rechts geneigt")
+        shows("Nase 6 Grad nach oben")
+        act.tap("Straße")
+        assertFalse(app.settings.settings.value.offRoad)
+        hides("11 Grad nach rechts geneigt")
+        act.tap("Gelände")
+        assertTrue("without the notice the second time", app.settings.settings.value.offRoad)
+        shows("11 Grad nach rechts geneigt")
+    }
+
+    @Test fun warningsOfPeopleLieAboveTheTilt() = use(rough()) {
+        for (kind in listOf(AlertKind.LANE_DRIFT, AlertKind.SPEEDING)) {
+            set(OffRoadSamples.drive(OffRoadSamples.forward).run { copy(reading = reading!!.copy(alert = Alert(kind, AlertLevel.CAUTION, 1, 1))) })
+            hides("Spur", part = true)
+            hides("Zu schnell", part = true)
+        }
+        set(OffRoadSamples.drive(OffRoadSamples.forward).run { copy(reading = reading!!.copy(alert = Alert(AlertKind.PERSON_AHEAD, AlertLevel.CRITICAL, 2, 1))) })
+        shows("PERSON!")
+        shows("11 Grad nach rechts geneigt")
+    }
+
+    @Test fun theOwnLimitIsSaidAloud() = use(rough(offRoad = OffRoadSamples.forward.copy(side = -25.2f))) {
+        shows("25 Grad nach links geneigt. Deine Grenze")
+        shows("Seitlich. Deine Grenze")
+        set(OffRoadSamples.drive(OffRoadSamples.forward.copy(side = null)))
+        shows("Seitliche Neigung unbekannt")
+    }
+
+    @Test fun theDemoShowsItsRoad() = use(rough()) {
+        set(Samples.driving.copy(phase = DrivePhase.DEMO, reading = Samples.following.copy(demo = true)))
+        hides("Rückweg")
+        shows("118 km/h")
+    }
+
+    @Test fun theWayBackGoesOnAndOff() = use(rough()) {
+        act.tap("Rückweg")
+        set(OffRoadSamples.drive(OffRoadSamples.back))
+        shows("410\u00A0m Start, geschätzt. 24 Grad nach rechts")
+        act.tap("Rückweg")
+        assertEquals(listOf("back true", "back false"), app.offRoad!!.calls)
+    }
+
+    /** Zero on a slope would make every number wrong, and a new way forgets the old one: both are asked, and only while standing. */
+    @Test fun zeroAndANewWayAreAskedWhileStanding() = use(rough()) {
+        hides("Auf null")
+        hides("Neuer Weg")
+        set(OffRoadSamples.drive(OffRoadSamples.forward, standing = true))
+        act.tap("Auf null")
+        act.tap("Abbrechen")
+        assertEquals(emptyList<String>(), app.offRoad!!.calls)
+        act.tap("Auf null")
+        act.tap("Auf null setzen")
+        act.tap("Neuer Weg")
+        shows("Der aufgezeichnete Weg wird gelöscht", part = true)
+        act.tap("Neuer Weg", last = true)
+        assertEquals(listOf("zero", "new way"), app.offRoad!!.calls)
+        act.tap("Auf null")
+        set(OffRoadSamples.drive(OffRoadSamples.forward))
+        hides("Ist der Boden hier eben?")
+        set(OffRoadSamples.drive(OffRoadSamples.forward, standing = true))
+        hides("Ist der Boden hier eben?")
+        app.offRoad.level = false
+        act.tap("Auf null")
+        act.tap("Auf null setzen")
+        shows("Nur im Stand", part = true)
+    }
+
+    @Test fun aRecordingStartsOnlyAfterTheNotice() = use(rough()) {
+        act.tap("Aufnahme")
+        shows("Nur im Stand", part = true)
+        assertEquals(emptyList<String>(), app.offRoad!!.calls)
+        set(OffRoadSamples.drive(OffRoadSamples.forward, standing = true))
+        act.tap("Aufnahme")
+        shows("Gesichter, Kennzeichen", part = true)
+        act.tap("Zurück")
+        assertEquals(emptyList<String>(), app.offRoad.calls)
+        act.tap("Aufnahme")
+        act.tap("Aufnahme starten")
+        val running = OffRoadSamples.forward.copy(recorder = RecorderState(RecorderMode.RUNNING, 75))
+        set(OffRoadSamples.drive(running))
+        shows("Aufnahme: 1:15")
+        act.tap("Aufnahme")
+        set(OffRoadSamples.drive(OffRoadSamples.forward))
+        act.tap("Aufnahme")
+        assertEquals("once per drive is enough", listOf("record true", "record false", "record true"), app.offRoad.calls)
+        set(OffRoadSamples.drive(running))
+        act.tap("Straße")
+        assertEquals("no recording goes on without its red dot", "record false", app.offRoad.calls.last())
+    }
+
+    /** The app stays open between two drives, and the next one may lead over somebody else's ground. */
+    @Test fun theNoticeComesWithEveryDrive() = use(rough(still = true)) {
+        act.tap("Aufnahme")
+        act.tap("Aufnahme starten")
+        set(DriveState())
+        set(OffRoadSamples.drive(OffRoadSamples.forward, standing = true))
+        act.tap("Aufnahme")
+        shows("Gesichter, Kennzeichen", part = true)
+        assertEquals(listOf("record true"), app.offRoad!!.calls)
+    }
+
+    @Test fun aZeroOfAnEarlierDriveIsAskedFor() = use(rough(still = true, offRoad = OffRoadSamples.forward.copy(zeroOld = true))) {
+        shows("Nullpunkt prüfen")
+        act.tap("Auf null")
+        shows("Passt der Nullpunkt noch?")
+        act.tap("Passt noch")
+        act.tap("Auf null")
+        act.tap("Auf null setzen")
+        assertEquals(listOf("zero fits", "zero"), app.offRoad!!.calls)
+        set(OffRoadSamples.drive(OffRoadSamples.forward, standing = true))
+        hides("Nullpunkt prüfen")
+        act.tap("Auf null")
+        shows("Ist der Boden hier eben?")
+    }
+
+    @Test fun whoDrivesBackIsToldThatNobodyWarnsHim() = use(rough(offRoad = OffRoadSamples.back.copy(place = PlaceSource.LOST))) {
+        hides("Warnt nicht")
+        set(OffRoadSamples.drive(OffRoadSamples.back.copy(place = PlaceSource.LOST)).copy(problems = setOf(Problem.CAMERA_FAILED)))
+        shows("Weg kurz verloren")
+        shows("Warnt nicht")
+    }
+
+    @Test fun theGroundIsShownOnlyWhenTheCameraKnowsIt() = use(rough(FakeOffRoad(ground = OffRoadSamples.ground))) {
+        hides("Boden voraus", part = true)
+        set(OffRoadSamples.drive(OffRoadSamples.forward.copy(sees = true)))
+        act.later(300)
+        shows("Boden voraus, Hindernis, Weich, Steil, Verdeckt", part = true)
+        app.offRoad!!.ground = null
+        act.later(300)
+        shows("Boden voraus")
+    }
+
+    @Test fun theSmallWindowShowsTheTilt() = use(rough(), Device.Pip, pip = true) {
+        shows("11 Grad nach rechts geneigt")
+        hides("Rückweg")
+        hides("Aufnahme", part = true)
+        for (m in listOf(RecorderMode.RUNNING to "1:15", RecorderMode.PAUSED_HOT to "Zu heiß")) {
+            set(OffRoadSamples.drive(OffRoadSamples.forward.copy(recorder = RecorderState(m.first, 75))))
+            shows("Aufnahme: " + m.second)
+        }
+    }
+
+    @Test fun recordingsAreSharedAndDeleted() = use(FakeApp(offRoad = FakeOffRoad(OffRoadSamples.recordings))) {
+        val off = app.offRoad!!
+        val packed = CompletableDeferred<Unit>()
+        off.packed = { packed.await() }
+        act.tap("Einstellungen")
+        act.tap("Aufnahmen")
+        shows("2 Aufnahmen, 2,7", part = true)
+        act.tap("Teilen")
+        shows("Aufnahme wird gepackt")
+        button("Alle Aufnahmen löschen").assertIsNotEnabled()
+        stage.turn(Device.Wide.qualifiers)
+        packed.complete(Unit)
+        rule.waitForIdle()
+        assertEquals(listOf("share content://offroad/b application/zip"), app.system.calls)
+        off.room = false
+        act.tap("Teilen", last = true)
+        shows("Das hat nicht geklappt")
+        act.tap("OK")
+        act.tap("Löschen")
+        act.tap("Löschen", last = true)
+        assertEquals(listOf("a"), off.recordings.value.map { it.id })
+        act.tap("Löschen")
+        act.tap("Löschen", last = true)
+        shows("Keine Aufnahmen")
+    }
+
+    @Test fun deletingEverythingTakesTheRecordingsAndTheWayAlong() = use(FakeApp(offRoad = FakeOffRoad(OffRoadSamples.recordings))) {
+        act.tap("Einstellungen")
+        act.tap("Datenschutz")
+        act.tap("Alle Fahrten löschen")
+        act.tap("Löschen", last = true)
+        assertEquals(listOf("delete all", "new way"), app.offRoad!!.calls)
+        assertEquals(0, app.trips.trips.value.size + app.offRoad.recordings.value.size)
     }
 }

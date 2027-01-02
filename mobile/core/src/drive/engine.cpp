@@ -1,11 +1,13 @@
 #include "miles/engine.hpp"
 #include "miles/detector.hpp"
 #include "miles/log.hpp"
+#include "miles/offroad.hpp"
 #include "miles/picture.hpp"
 #include "miles/road.hpp"
 #include "miles/signs.hpp"
 #include "braking.hpp"
 #include "eye_motion.hpp"
+#include "mount_gravity.hpp"
 #include "recorder.hpp"
 #include "scene_worker.hpp"
 #include "state_math.hpp"
@@ -32,6 +34,7 @@ constexpr double kLookRarely = 1.0;        ///< Between two looks at the street 
 constexpr double kAroundStale = 2.5;       ///< The map of the street is not shown any more [s]
 constexpr double kSensorsLost = 3.0;      ///< Without any sensor for this long the own movement is unknown [s]
 constexpr size_t kMaxWaiting = 12000;     ///< Sensor samples while no picture comes: about a minute
+constexpr double kInHand     = 60;        ///< Somebody who takes the phone out of its holder puts it back within this time [s]
 
 /// How much work is done per tier.
 struct Effort {
@@ -128,16 +131,22 @@ struct Engine::Impl {
     std::optional<CameraPose>   wish_pose;
     bool         wish_recalibrate = false;
     std::optional<std::shared_ptr<EyeMotion>> wish_eye;
+    std::optional<bool> wish_rough;
 
     std::shared_ptr<EyeMotion> eye;       ///< Of the vision thread: own movement from the camera alone, if that is wanted
     float        known_height = 0;        ///< Of the lens, measured with the help of the sensors; 0 = not yet [m]
     const MotionFilter nothing;           ///< What the sensors say then
     std::mutex   eyes;
     std::shared_ptr<EyeMotion> shown_eye; ///< The same for everybody else
-    std::mutex   opening;
+    std::mutex   opening;                 ///< Only one of the modes opens or ends at a time
 
     std::mutex   sensors;
     MotionFilter motion;
+    std::shared_ptr<OffRoad> rough;       ///< The off-road mode; null = off. Copied under the lock, used outside of it
+    uint32_t     turns = 0;               ///< Of the phone in its holder that were looked at
+    Time         held = -1e18;            ///< Somebody had the phone in his hand
+    MountGravity gravity;                 ///< Only while the off-road mode is on
+    std::vector<MountTurn> doubted;       ///< Turns that gravity still has to confirm
     std::vector<Sample> waiting;          ///< For `own`
     Time         last_sample = -1e18;
 
@@ -155,6 +164,7 @@ struct Engine::Impl {
     std::atomic<int>  tier{1};
     std::atomic<int>  street{2};          ///< The scene network works as in the lower one of both tiers
     std::atomic<bool> surroundings{true};
+    std::atomic<bool> turned{false};      ///< The off-road mode still has to forget how the phone sat
     Recorder     recorder;
     SceneWorker  scene;                   ///< The street around, on its own thread
 
@@ -164,9 +174,14 @@ struct Engine::Impl {
     void add(const Sample& s, Time t);
     EgoMotion movement(Time t) const { return eye ? eye->at(t) : own.at(t); }
     void useEye(std::shared_ptr<EyeMotion> e);
+    void wishEye(std::shared_ptr<EyeMotion> e);
+    std::shared_ptr<OffRoad> offRoad() { const std::lock_guard<std::mutex> lock(sensors); return rough; }
+    void endOffRoad(bool keep_way);
+    bool phoneTurned(const Sample& s, Time t);
+    void forgetMounting();
     bool learning(Time t);
     bool detectorRests(Time t);
-    void analyse(const Picture& p, double entered, bool rests);
+    void analyse(const Picture& p, double entered, bool rests, OffRoad* ground);
     void lookAround(SceneWorker::Moment moment);
     void publish(std::shared_ptr<const Seen> s) { const std::lock_guard<std::mutex> lock(result); seen.swap(s); }
     std::shared_ptr<const Seen> latest() { const std::lock_guard<std::mutex> lock(result); return seen; }
@@ -182,16 +197,19 @@ void Engine::Impl::fulfil() {
     std::optional<VehicleShape> car;
     std::optional<CameraPose>   pose;
     std::optional<std::shared_ptr<EyeMotion>> other;
+    std::optional<bool> steep;
     bool again;
     {
         const std::lock_guard<std::mutex> lock(wishes);
         car.swap(wish_car);
         pose.swap(wish_pose);
         other.swap(wish_eye);
+        steep.swap(wish_rough);
         again = wish_recalibrate;
         wish_recalibrate = false;
     }
     if (car) setCar(*car);
+    if (steep) own.setOffRoad(*steep);
     if (other) useEye(std::move(*other));
     if (again) { calibrator.reset(); forgetScene(); known_height = 0; }
     if (pose) { calibrator.restore(*pose); known_height = pose->valid ? pose->height : 0; }
@@ -225,12 +243,15 @@ void Engine::picture(const Picture& p) {
         e.forgetScene();
         e.has_picture = false;
     }
+    // Needs more pictures than the analysis, and gets them before the networks take their time.
+    const std::shared_ptr<OffRoad> rough = e.offRoad();
+    if (rough) rough->offer(p, p.exposure, p.readout);
     // The first condition also drops repeated pictures. 5 ms: camera times are not exact.
     const double interval = e.learning(p.t) ? 0.045 : kEfforts[e.tier].interval;
     if (e.has_picture && (p.t <= e.last_picture || p.t < e.last_picture + interval - 0.005)) return;
     const bool rests = e.detectorRests(p.t);
     if (!convert(p, kLongSide, e.image, !rests)) { logError("picture: description makes no sense"); return; }
-    e.analyse(p, entered, rests);
+    e.analyse(p, entered, rests, rough.get());
     e.keepRecording(p.t);
 }
 
@@ -252,7 +273,7 @@ bool Engine::Impl::detectorRests(Time t) {
     return t < last_look + pause - 0.005 && t > last_look && learning(t);
 }
 
-void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
+void Engine::Impl::analyse(const Picture& p, double entered, bool rests, OffRoad* ground) {
     const double begin = clockNow();
     fulfil();
     std::vector<Sample> samples;
@@ -265,6 +286,8 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     if (cam.width > 0 && (cam.width != image.cam.width || cam.height != image.cam.height || std::fabs(cam.fx / image.cam.fx - 1) > 0.05f)) {
         calibrator.reset();
         forgetScene();
+        turned = true;
+        forgetMounting();
     }
     cam = image.cam;
     if (has_picture && p.t > last_picture + static_cast<double>(kLimitStale)) limit = SpeedLimit();
@@ -341,6 +364,12 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     s->perf.tier = tier;
     publish(std::move(s));
     if (closeup.track && scene.ask(std::move(closeup)) && step_by_step) scene.settle();
+    const CameraPose mounted = calibrator.pose();
+    if (ground) ground->setYaw(mounted.valid ? mounted.yaw : 0);        // else a lean along would show as one to the side
+    // Before the street around takes the picture away. Without the detector it has no colours.
+    if (ground && !rests && ground->wantsImage(p.t)) {
+        ground->look(image, mounted.valid ? RoadView{image.cam, mounted, ego.pitch_offset}.horizon(image.cam.cx) : 0.5f * static_cast<float>(image.height()));
+    }
     if (moment) lookAround(std::move(*moment));
 }
 
@@ -360,20 +389,60 @@ void Engine::Impl::add(const Sample& s, Time t) {
     {
         const std::lock_guard<std::mutex> lock(sensors);
         push(motion, s);
+        if (rough && phoneTurned(s, t)) turned = true;
         last_sample = std::max(last_sample, t);
         // While the camera is off the oldest samples are the least useful.
         if (waiting.size() >= kMaxWaiting) waiting.erase(waiting.begin(), waiting.begin() + kMaxWaiting / 4);
         waiting.push_back(s);
     }
     std::visit([this](const auto& v) { recorder.add(v); }, s);
+    if (turned) forgetMounting();
+}
+
+/// The phone sits differently now, and that is certain: what bad ground alone can look like does not count. The caller holds `sensors`.
+bool Engine::Impl::phoneTurned(const Sample& s, Time t) {
+    if (const auto* felt = std::get_if<InertialSample>(&s)) gravity.add(felt->t, felt->accel);
+    bool found = false;
+    for (MountTurn m; motion.mountTurn(turns, m); turns = m.serial) {
+        const bool in_hand = std::fabs(m.t - held) < kInHand;
+        if (m.kind == MountTurn::Kind::HELD) held = m.t;
+        if (m.kind == MountTurn::Kind::TURNED && !in_hand && MountGravity::canTell(m)) doubted.push_back(m);
+        else found = found || m.kind == MountTurn::Kind::TURNED || (m.kind == MountTurn::Kind::LOST && in_hand);
+    }
+    for (size_t i = 0; i < doubted.size();) {
+        if (t < MountGravity::ready(doubted[i])) { ++i; continue; }
+        found = found || gravity.confirms(doubted[i]);
+        doubted.erase(doubted.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    return found;
+}
+
+/// The zero of the tilt meter is worth nothing any more. Never waits: while a mode opens or ends, the next sample tries again.
+void Engine::Impl::forgetMounting() {
+    const std::unique_lock<std::mutex> one(opening, std::try_to_lock);
+    if (!one || !turned.exchange(false)) return;
+    const std::shared_ptr<OffRoad> mode = offRoad();
+    if (!mode) return;
+    SlamSetup setup = mode->setup();
+    setup.lens_height = 0;
+    setup.lens_height_sigma = kInf;
+    mode->reset(setup);
 }
 
 void Engine::imu(Time t, const Vec3& accel, const Vec3& gyro) {
     impl_->add(InertialSample{t, accel, gyro}, t);
     impl_->keepRecording(t);
 }
-void Engine::gps(const GpsFix& fix) { impl_->add(fix, fix.t); }
-void Engine::pressure(Time t, float hpa) { impl_->add(PressureSample{t, hpa}, t); }
+void Engine::gps(const GpsFix& fix) {
+    impl_->add(fix, fix.t);
+    if (const std::shared_ptr<OffRoad> o = impl_->offRoad()) o->gps(fix);
+}
+void Engine::pressure(Time t, float hpa) {
+    impl_->add(PressureSample{t, hpa}, t);
+    if (const std::shared_ptr<OffRoad> o = impl_->offRoad()) o->pressure(t, hpa);
+}
+void Engine::accel(Time t, const Vec3& force) { if (const std::shared_ptr<OffRoad> o = impl_->offRoad()) o->accel(t, force); }
+void Engine::gyro(Time t, const Vec3& rate) { if (const std::shared_ptr<OffRoad> o = impl_->offRoad()) o->gyro(t, rate); }
 
 // ---- display
 
@@ -487,6 +556,7 @@ Engine::~Engine() = default;
 
 bool Engine::start(const EngineConfig& config) {
     Impl& e = *impl_;
+    { const std::lock_guard<std::mutex> one(e.opening); e.endOffRoad(true); }
     const std::lock_guard<std::mutex> hold(e.vision);
     const int threads = std::clamp(config.threads, 1, 8);
     if (!e.detector_ok || config.detector_model != e.detector_path) {
@@ -554,6 +624,7 @@ void Engine::configure(const VehicleShape& car, const WarningSettings& warnings)
 void Engine::setTier(int tier, int street) {
     impl_->tier = std::clamp(tier, 0, 2);
     impl_->street = std::clamp(street, 0, 2);
+    if (const std::shared_ptr<OffRoad> o = impl_->offRoad()) o->setTier(impl_->tier);
 }
 
 void Engine::setSurroundings(bool on) {
@@ -572,16 +643,56 @@ bool Engine::setCameraOnly(const std::string& road_model, int threads) {
         eye = std::make_shared<EyeMotion>();
         if (!eye->open(road_model, std::clamp(threads, 1, 8))) { logError("engine: no road network, the sensors stay"); return false; }
     }
-    { const std::lock_guard<std::mutex> lock(e.wishes); e.wish_eye = eye; }
-    const std::lock_guard<std::mutex> lock(e.eyes);
-    e.shown_eye = std::move(eye);
+    if (eye) e.endOffRoad(true);
+    e.wishEye(std::move(eye));
     return true;
 }
 
-bool Engine::setOffRoad(const OffRoadConfig* config, bool keep_way) { return false; }
-std::shared_ptr<OffRoad> Engine::offRoad() const { return nullptr; }
-void Engine::accel(Time t, const Vec3& force) {}
-void Engine::gyro(Time t, const Vec3& rate) {}
+void Engine::Impl::wishEye(std::shared_ptr<EyeMotion> e) {
+    { const std::lock_guard<std::mutex> lock(wishes); wish_eye = e; }
+    const std::lock_guard<std::mutex> lock(eyes);
+    shown_eye = std::move(e);
+}
+
+bool Engine::setOffRoad(const OffRoadConfig* config, bool keep_way) {
+    Impl& e = *impl_;
+    const std::lock_guard<std::mutex> one(e.opening);
+    e.endOffRoad(keep_way);
+    if (!config) return true;
+    e.turned = false;                                      // from here on, also while it opens
+    const auto mode = std::make_shared<OffRoad>();
+    if (!mode->start(*config)) { logError("engine: no off-road mode"); return false; }
+    bool eye;
+    { const std::lock_guard<std::mutex> lock(e.eyes); eye = e.shown_eye != nullptr; }
+    if (eye) e.wishEye(nullptr);                           // it needs the sensors that the other mode does without
+    { const std::lock_guard<std::mutex> lock(e.wishes); e.wish_rough = true; }
+    {
+        const std::lock_guard<std::mutex> lock(e.sensors);
+        e.motion.setOffRoad(true);
+        e.turns = e.motion.mountTurns();
+        e.held = -1e18;
+        e.gravity = {};
+        e.doubted.clear();
+        e.rough = mode;
+    }
+    for (int tier = -1; tier != e.tier;) { tier = e.tier; mode->setTier(tier); }       // may change in this moment
+    return true;
+}
+
+/// The caller holds `opening`.
+void Engine::Impl::endOffRoad(bool keep_way) {
+    std::shared_ptr<OffRoad> mode;
+    {
+        const std::lock_guard<std::mutex> lock(sensors);
+        if (!rough) return;
+        mode.swap(rough);
+        motion.setOffRoad(false);
+    }
+    { const std::lock_guard<std::mutex> lock(wishes); wish_rough = false; }
+    mode->stop(keep_way);
+}
+
+std::shared_ptr<OffRoad> Engine::offRoad() const { return impl_->offRoad(); }
 
 CameraPose Engine::pose() const {
     {
@@ -599,9 +710,13 @@ void Engine::restorePose(const CameraPose& p) {
 }
 
 void Engine::recalibrate() {
-    const std::lock_guard<std::mutex> lock(impl_->wishes);
-    impl_->wish_recalibrate = true;
-    impl_->wish_pose.reset();
+    {
+        const std::lock_guard<std::mutex> lock(impl_->wishes);
+        impl_->wish_recalibrate = true;
+        impl_->wish_pose.reset();
+    }
+    impl_->turned = true;
+    impl_->forgetMounting();
 }
 
 bool Engine::startTrip(const std::string& path, const std::string& info_json) { return impl_->recorder.start(path, info_json); }

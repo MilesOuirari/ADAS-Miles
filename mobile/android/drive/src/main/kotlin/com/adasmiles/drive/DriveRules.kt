@@ -25,6 +25,10 @@ internal class ParkedWatch {
         private set
     private var lostSince = -1.0
     private var waiting = false
+    /** Last time the speed was more than that of a walk. */
+    private var lastFast = 0.0
+    /** Seconds since then that shook like steps. */
+    private var steps = 0
     private val holder = HolderWatch()
     /** Seconds somebody walked with the phone since the car stands. Back in its holder it soon counts as never taken. */
     private var walked = 0
@@ -35,8 +39,11 @@ internal class ParkedWatch {
      * shakes it. `carGone` = the chosen car's Bluetooth disconnected during this drive. In a jam that only means that somebody
      * switched off the engine or the radio: as long as the phone sits in its holder the drive goes on. Whoever leaves the
      * car takes it along. `gravity` in the axes of the phone tells whether it still sits as it did while driving.
+     * `offRoad`: bad ground shakes like steps, and who creeps over stones drives. But the same is measured by who walks around with
+     * the phone upright in his hand. So shaking is no driving any more when the radio of the car is gone, and without a charger
+     * when nothing was faster than a walk for [ON_FOOT_S].
      */
-    fun update(seconds: Double, speed: Float?, shaking: Float?, charging: Boolean, carGone: Boolean, gravity: FloatArray? = null): Course {
+    fun update(seconds: Double, speed: Float?, shaking: Float?, charging: Boolean, carGone: Boolean, gravity: FloatArray? = null, offRoad: Boolean = false): Course {
         val walking = shaking != null && shaking >= WALKING
         val out = gravity != null && holder.isOut(gravity)
         walked = (walked + if (out && walking) 1 else if (!out && !walking) -BACK else 0).coerceIn(0, 2 * WALKED_S)
@@ -44,9 +51,13 @@ internal class ParkedWatch {
         // next may be a train: then only the phone back in its holder counts.
         val taken = waiting && out
         val away = taken && walked >= WALKED_S
+        if (lastMoved < 0 || (speed != null && speed >= DRIVING)) { lastFast = seconds; steps = 0 } else if (walking) steps++
+        val onFoot = carGone || (!charging && seconds - lastFast >= ON_FOOT_S && steps >= WALKED_S)
         if (away && speed != null && speed >= RIDING) return Course.OVER
         val moving = when {
             away -> false
+            offRoad && !out -> if (onFoot) (speed ?: 0f) >= DRIVING || ((speed ?: 0f) >= CREEPING && shaking != null && !walking)
+                else (speed ?: 0f) >= CREEPING || (shaking ?: 0f) >= SHAKING
             // Steps and hands shake it too. In a pocket a day at work would never end.
             speed == null -> (shaking ?: 0f) >= SHAKING && !taken && !(out && walking)
             else -> speed >= DRIVING || (speed >= ROLLING && shaking != null && !walking && !taken)
@@ -73,8 +84,11 @@ internal class ParkedWatch {
         const val WAITED_S = 2700.0
         const val CHARGING_S = 3600.0
         const val LOST_S = 20.0
+        /** Nobody climbs over rocks for so long without a few metres of better ground. */
+        const val ON_FOOT_S = 1200.0
         private const val DRIVING = 2.5f
         private const val ROLLING = 1f
+        private const val CREEPING = 0.5f
         private const val SHAKING = 0.3f
         private const val WALKING = 1f
         /** Faster than anybody runs. */

@@ -21,12 +21,27 @@ internal object Native {
     external fun enginePressure(h: Long, nanos: Long, hpa: Float)
     external fun enginePicture(h: Long, nanos: Long, y: ByteBuffer, u: ByteBuffer, v: ByteBuffer,
                                yStride: Int, uvStride: Int, uvStep: Int, width: Int, height: Int, rotation: Int,
-                               fx: Float, fy: Float, cx: Float, cy: Float): Boolean
+                               fx: Float, fy: Float, cx: Float, cy: Float, exposure: Long, readout: Long): Boolean
     external fun enginePose(h: Long): FloatArray
     external fun engineRestorePose(h: Long, pose: FloatArray)
     external fun engineRecalibrate(h: Long)
     external fun engineStartTrip(h: Long, path: String, info: String): Boolean
     external fun engineStopTrip(h: Long): Boolean
+
+    // Off-road mode of the live drive. While it is off everything answers null or false.
+    /** keepWay: when it ends, the file of the way stays; when it begins, the way in the file belongs to this drive. */
+    external fun engineOffRoad(h: Long, on: Boolean, keepWay: Boolean, wayFile: String, groundModel: String, kept: FloatArray?, threads: Int): Boolean
+    /** kind: 0 accelerometer, 1 gyroscope. */
+    external fun engineRawSensor(h: Long, nanos: Long, kind: Int, x: Float, y: Float, z: Float)
+    external fun engineOffRoadAt(h: Long, nanos: Long): DoubleArray?
+    external fun engineSlamRow(h: Long, nanos: Long): DoubleArray?
+    /** known: version of the line that is already here, -1 = none. */
+    external fun engineWayLine(h: Long, known: Int): FloatArray?
+    external fun engineTerrain(h: Long, nanos: Long): ByteArray?
+    external fun engineTiltZero(h: Long, nanos: Long): Boolean
+    external fun engineWayBack(h: Long, on: Boolean)
+    external fun engineNewWay(h: Long)
+    external fun engineOffRoadKept(h: Long): FloatArray?
 
     // Chips for the neural networks, see Networks.kt
     external fun netHost(libraries: String, state: String, build: String)

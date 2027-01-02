@@ -2,6 +2,7 @@ package com.adasmiles.trip
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -26,6 +27,19 @@ class SkyTest {
         changes(berlin, "2024-06-21T19:33:00Z", false)
         changes(berlin, "2024-12-21T07:15:00Z", true)
         changes(berlin, "2024-12-21T14:54:00Z", false)
+    }
+
+    @Test fun `the next sunset`() {
+        fun next(from: String, place: Pair<Double, Double>) = Sky.sunset(at(from), place.first, place.second)
+        fun near(expected: String, from: String, place: Pair<Double, Double>) = assertEquals("from $from", at(expected).toDouble(), next(from, place)!!.toDouble(), 120_000.0)
+        near("2024-06-21T19:33:00Z", "2024-06-21T00:30:00Z", berlin)
+        near("2024-06-21T19:33:00Z", "2024-06-21T12:00:00Z", berlin)
+        near("2024-06-21T19:33:00Z", "2024-06-21T19:25:00Z", berlin)
+        near("2024-06-22T19:33:00Z", "2024-06-21T19:45:00Z", berlin)
+        near("2024-12-21T14:54:00Z", "2024-12-20T16:00:00Z", berlin)
+        near("2024-12-21T09:05:00Z", "2024-12-20T20:00:00Z", sydney)
+        assertNull("midnight sun", next("2024-06-21T12:00:00Z", tromso))
+        assertNull("polar night", next("2024-12-21T12:00:00Z", tromso))
     }
 
     @Test fun `southern half of the earth`() {

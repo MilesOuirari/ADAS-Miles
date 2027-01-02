@@ -117,6 +117,8 @@ data class Settings(
     val offRoad: Boolean = false,
     /** The driver's own limits of the tilt meter in degrees, 5 to 45. */
     val tiltSideLimit: Int = 25, val tiltNoseLimit: Int = 30,
+    /** The driver has read what the off-road mode can do and what it cannot. */
+    val offRoadNoticeSeen: Boolean = false,
 )
 
 interface SettingsRepository {

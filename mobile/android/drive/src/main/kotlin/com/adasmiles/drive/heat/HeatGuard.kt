@@ -38,11 +38,20 @@ internal class HeatGuard(startTier: Int = 1) {
     private var lastStep = -1e9
     private var pause = FIRST_PAUSE_S
 
+    /**
+     * The heat alone, for work that has nothing to do with the warnings: a cool phone that is only slow, or that is to save power because
+     * the driver wants it, is not hot. And a hot one is, also while it saves power.
+     */
+    var hot = false
+        private set
+    private var hotUntil = -1.0
+
     val plan get() = HeatPlan(level.coerceAtLeast(0), street.coerceIn(0, level.coerceAtLeast(0)), level >= 0)
 
     /** Call about once per second. `saving` = the driver asked for low power use. */
     fun update(seconds: Double, heat: Heat, saving: Boolean): HeatPlan {
         watchSpeed(seconds, heat.latencyMs)
+        watchHeat(seconds, heat)
         val cap = if (saving) 0 else speedCap
         val now = minOf(allowed(heat, 0f), cap)
         // With reserve: what would be allowed if the phone were slightly warmer.
@@ -83,6 +92,13 @@ internal class HeatGuard(startTier: Int = 1) {
             a = minOf(a, if (b >= 50f) -1 else if (b >= 46f) 0 else if (b >= 42f) 1 else 2)
         }
         return a
+    }
+
+    private fun watchHeat(seconds: Double, heat: Heat) {
+        if (allowed(heat, 0f) <= 0) hot = true
+        if (!hot || allowed(heat, 1f) <= 0) hotUntil = -1.0
+        else if (hotUntil < 0) hotUntil = seconds + UP_S
+        else if (seconds >= hotUntil) hot = false
     }
 
     private fun watchSpeed(seconds: Double, latency: Float?) {

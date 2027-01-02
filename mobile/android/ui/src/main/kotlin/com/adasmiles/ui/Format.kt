@@ -66,6 +66,14 @@ class Format(locale: Locale, val miles: Boolean = false, currency: String = "EUR
     fun gap(metres: Double) = Measure(number(if (metres < 20) metres.roundToInt().toDouble() else (metres / 5).roundToInt() * 5.0), "m")
     fun seconds(s: Double) = Measure(number(s, 1), "s")
     fun height(metres: Double) = Measure(number(metres), "m")
+    /** A way that is still to go, or how far something lies aside: fine steps below a kilometre, because one looks for that place. */
+    fun shortDistance(metres: Double): Measure {
+        val near = metres.coerceAtLeast(0.0) / if (miles) YARD else 1.0
+        if (near >= 995) return distance(metres)
+        val step = if (near < 100) 5 else 10
+        return Measure(number((near / step).roundToInt() * step.toDouble()), if (miles) "yd" else "m")
+    }
+    fun degrees(x: Double) = number(x) + "°"
 
     fun duration(seconds: Double): String {
         val minutes = (seconds / 60).roundToLong().coerceAtLeast(0)
@@ -73,6 +81,12 @@ class Format(locale: Locale, val miles: Boolean = false, currency: String = "EUR
     }
     /** Position in a recording. */
     fun position(seconds: Double): String = seconds.toLong().coerceAtLeast(0).let { "%d:%02d".format(Locale.ROOT, it / 60, it % 60) }
+
+    /** Room that files take, counted in thousands as Android does. */
+    fun size(bytes: Long): Measure {
+        val mega = bytes.coerceAtLeast(0) / 1e6
+        return if (mega < 999.5) Measure(number(if (mega > 0) mega.coerceAtLeast(1.0) else 0.0), "MB") else Measure(number(mega / 1000, if (mega < 99_950) 1 else 0), "GB")
+    }
 
     // Energy and money
 
@@ -129,6 +143,7 @@ class Format(locale: Locale, val miles: Boolean = false, currency: String = "EUR
 
     companion object {
         const val MILE = 1609.344
+        private const val YARD = 0.9144
 
         fun zone(id: String?): ZoneId = try { if (id.isNullOrEmpty()) ZoneId.systemDefault() else ZoneId.of(id) } catch (_: DateTimeException) { ZoneId.systemDefault() }
         /** Date pickers count in UTC. */

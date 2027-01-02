@@ -5,7 +5,6 @@
 /// @brief Gives the relative depth of the network its size and bends it to the points of SLAM. Used by TerrainMap. Work package 3.
 
 #include "miles/terrain.hpp"
-#include <array>
 #include <vector>
 
 namespace miles::offroad {
@@ -18,8 +17,12 @@ struct FittedDepth {
     int   points = 0;                               ///< Known points that were used
 };
 
-/// `last`: a and b of the look before or zeros; the new ones are smoothed with them. False: fewer than 15 usable points, or rest > 0.25.
-bool fitDepth(const GroundLook& look, const SlamView& view, const std::array<float, 2>& last, FittedDepth& out);
+struct V3 { double x = 0, y = 0, z = 0; };
+
+/// `down`: unit vector from the lens square to the plane on which the car stands, level axes; null = the down axis of the phone.
+/// False: fewer than 15 sure points, or rest > 0.25. Every look stands for itself: keeping 80 % of the scale of the look before, as
+/// first planned, made the heights worse (the error of one look was handed on to the next ones).
+bool fitDepth(const GroundLook& look, const SlamView& view, FittedDepth& out, const V3* down = nullptr);
 
 } // namespace miles::offroad
 

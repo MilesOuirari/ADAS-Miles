@@ -9,12 +9,14 @@ import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.DriveState
 import com.adasmiles.contracts.Problem
 import com.adasmiles.contracts.Reading
+import com.adasmiles.contracts.RecorderMode
 import com.adasmiles.contracts.Sight
 import com.adasmiles.contracts.TripRecord
 import com.adasmiles.contracts.TripTotals
 import com.adasmiles.drive.alerts.Alerts
 import com.adasmiles.drive.camera.CameraPicture
 import com.adasmiles.drive.comeback.Comeback
+import com.adasmiles.drive.offroad.OffRoadSession
 import com.adasmiles.drive.storage.CarStore
 import com.adasmiles.engine.Source
 import com.adasmiles.trip.TripMeter
@@ -115,7 +117,9 @@ internal class DriveControl(
         }
         scope.launch {
             steps.withLock {
-                val drive = DriveSession(parts, stores, cars.forTrip(), scope, s, picture, ::moment, ::parked, onCritical)
+                // Also if the driver was faster than Android and began again by himself.
+                val goesOn = cutOff || comeback.due()
+                val drive = DriveSession(parts, stores, cars.forTrip(), scope, s, picture, ::moment, ::parked, onCritical, goesOn)
                 session = drive
                 comeback.begin(cutOff)
                 blind = 0                                  // what the last drive did not see says nothing about this one
@@ -143,7 +147,7 @@ internal class DriveControl(
     private fun moment(m: Moment) {
         stateFlow.update {
             if (it.phase != DrivePhase.DRIVING && it.phase != DrivePhase.STARTING) it
-            else it.copy(reading = m.reading, trip = m.totals, energyNow = m.energyNow, problems = m.problems, restAfterS = m.restAfterS, waiting = m.waiting, cameraOnly = m.cameraOnly, gpsSpeed = m.gpsSpeed)
+            else it.copy(reading = m.reading, trip = m.totals, energyNow = m.energyNow, problems = m.problems, restAfterS = m.restAfterS, waiting = m.waiting, cameraOnly = m.cameraOnly, gpsSpeed = m.gpsSpeed, offRoad = m.offRoad)
         }
         comeback.alive()
         blind = if (m.reading?.sight == Sight.BLIND && !m.waiting) blind + 1 else 0
@@ -153,6 +157,7 @@ internal class DriveControl(
             !permissions.granted(Permission.CAMERA) -> Notifications.Drive.NO_CAMERA
             m.problems.any { it in NO_WARNINGS } -> Notifications.Drive.NO_WARNINGS
             blind > BLIND_MOMENTS -> Notifications.Drive.BLIND
+            m.offRoad?.recorder?.mode == RecorderMode.RUNNING -> Notifications.Drive.RECORDING
             else -> Notifications.Drive.RUNNING
         }
         // The last step of a drive may still be on its way when it is already being saved.
@@ -266,6 +271,8 @@ internal class DriveControl(
     )
 
     override fun recalibrate() { session?.recalibrate() }
+    /** Of the drive that runs. */
+    val offRoad: OffRoadSession? get() = session?.offRoad
     override fun saveIncident() { session?.saveIncident() }
     override fun finishedTripSeen() { stateFlow.update { it.copy(finishedTrip = null) } }
 

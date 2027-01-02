@@ -18,6 +18,8 @@ internal enum class Tone {
     SPEED,
     /** Deep rattle like a rumble strip: leaving the lane. */
     LANE,
+    /** Low, high, low, like something that rocks: the car leans as far as the driver has allowed. */
+    TILT,
     /** Firm double beep: too close, closing in. */
     CAUTION,
     /** Six hard, fast, high beeps: brake now. */
@@ -38,6 +40,7 @@ internal object ToneMaker {
         Tone.GO -> listOf(Note(0, 180, 523.0, 0.45, false), Note(110, 180, 659.0, 0.45, false), Note(220, 380, 784.0, 0.5, false))
         Tone.SPEED -> listOf(Note(0, 200, 988.0, 0.55, false), Note(190, 360, 988.0, 0.55, false))
         Tone.LANE -> List(8) { Note(it * 55, 38, 185.0, 0.9, true) }
+        Tone.TILT -> listOf(Note(0, 190, 392.0, 0.5, false), Note(160, 190, 523.0, 0.5, false), Note(320, 340, 392.0, 0.5, false))
         Tone.CAUTION -> listOf(Note(0, 130, 1319.0, 0.8, true), Note(180, 170, 1319.0, 0.8, true))
         Tone.BRAKE -> List(6) { Note(it * 125, 85, 2093.0, 1.0, true) }
         Tone.PERSON -> List(6) { Note(it * 125, 105, if (it % 2 == 0) 2349.0 else 1760.0, 1.0, true) }

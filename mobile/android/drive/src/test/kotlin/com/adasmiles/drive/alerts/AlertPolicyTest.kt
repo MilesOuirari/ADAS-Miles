@@ -102,4 +102,16 @@ class AlertPolicyTest {
         policy.hint(s, 40.0) { false }
         assertNotNull(policy.next(Alert(AlertKind.CLOSING_IN, AlertLevel.CRITICAL, 2, 1), s, 40.01) { false })
     }
+
+    @Test fun `the tone of the tilt limit`() {
+        val policy = AlertPolicy()
+        val s = Settings(volume = 0.5f)
+        val shake = longArrayOf(0, 120, 80, 120)
+        assertEquals(Cue(Tone.TILT, shake, AlertLevel.INFO, 0.25f), policy.tilt(s, 1.0) { false })
+        assertTrue(policy.busy(1.1))
+        assertNotNull("a warning does not wait for it", policy.next(Alert(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 1, 1), s, 1.1) { false })
+        assertEquals("a phone call is not disturbed, but the hand feels it", Cue(null, shake, AlertLevel.INFO, 0.25f), policy.tilt(s, 10.0) { true })
+        assertEquals(Cue(null, shake, AlertLevel.INFO, 0.25f), policy.tilt(s.copy(sound = false), 20.0) { false })
+        assertNull(policy.tilt(s.copy(sound = false, vibration = false), 30.0) { false })
+    }
 }

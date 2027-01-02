@@ -13,6 +13,7 @@ import com.adasmiles.contracts.CarRepository
 import com.adasmiles.contracts.DriveController
 import com.adasmiles.contracts.DrivePhase
 import com.adasmiles.contracts.Navigation
+import com.adasmiles.contracts.OffRoadControl
 import com.adasmiles.contracts.PhoneChips
 import com.adasmiles.contracts.ProAccess
 import com.adasmiles.contracts.Reading
@@ -35,6 +36,11 @@ import com.adasmiles.drive.link.LinkFormat
 import com.adasmiles.drive.link.Message
 import com.adasmiles.drive.link.SecondPhoneLink
 import com.adasmiles.drive.models.ModelStore
+import com.adasmiles.drive.offroad.OffRoadDesk
+import com.adasmiles.drive.offroad.Recordings
+import com.adasmiles.drive.offroad.SegmentRecorder
+import com.adasmiles.drive.offroad.WayFile
+import com.adasmiles.drive.offroad.WayTidy
 import com.adasmiles.drive.route.MapNavigation
 import com.adasmiles.drive.storage.CarStore
 import com.adasmiles.drive.storage.MilesDatabase
@@ -76,6 +82,8 @@ class DriveServices private constructor(app: Application) {
     private val settingsStore = SettingsStore(preferences(app, "settings", scope))
     private val tripFiles = TripFiles(File(app.noBackupFilesDir, "trips"), "miles")
     private val places = SystemPlaces(app)
+    private val way = WayFile(File(app.noBackupFilesDir, "way"))
+    private val recordings = Recordings(app)
     private val tripStore = TripStore(app, db, tripFiles, places, replayExport = { from, to, places -> RecordedTrip.export(from, to, places) })
     private val carStore = CarStore(db.cars(), db.trips(), scope, app.getString(R.string.default_car))
     private val proStore = ProStore(preferences(app, "pro", scope), createStore(app), scope)
@@ -89,9 +97,11 @@ class DriveServices private constructor(app: Application) {
     private val modelStore = ModelStore(app)
     private val models = { ChipHost.set(app); modelStore.prepare() }
     internal val control = DriveControl(
-        DriveParts(app, models = models, networksMissing = { modelStore.lacksRoom }), DriveStores(tripStore, tripFiles, incidents, PhoneMemory(preferences(app, "phone", scope)), effective, notifications),
+        DriveParts(app, recorder = { SegmentRecorder(recordings.folders) }, models = models, networksMissing = { modelStore.lacksRoom }),
+        DriveStores(tripStore, tripFiles, incidents, PhoneMemory(preferences(app, "phone", scope)), effective, notifications, way),
         carStore, scope, camera, onCritical = ::warnSecondPhone,
     )
+    private val wayTidy = WayTidy(way, { settingsStore.settings.value.savePlaces }, { control.state.value.phase != DrivePhase.IDLE }, control::wasCutOff)
     private val radio = BluetoothRadio(app, Permissions(app))
     private val link: SecondPhoneLink = SecondPhoneLink(
         radio, settingsStore.settings, proStore.status, control.state, scope,
@@ -113,6 +123,7 @@ class DriveServices private constructor(app: Application) {
     val accidents: AccidentRepository get() = accidentStore
     val settings: SettingsRepository get() = settingsStore
     val pro: ProAccess get() = proStore
+    val offRoad: OffRoadControl = OffRoadDesk(recordings, way) { control.offRoad }.also { tripStore.alsoDelete = it::newWay }
     val navigation: Navigation = MapNavigation(app)
     val permissions = Permissions(app)
     val bluetooth = CarBluetooth(app)
@@ -129,7 +140,7 @@ class DriveServices private constructor(app: Application) {
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             private var visible = 0
             override fun onActivityStarted(a: Activity) {
-                if (visible++ == 0) { scope.launch { proStore.refresh() }; lab.shown(true) }
+                if (visible++ == 0) { scope.launch { proStore.refresh() }; scope.launch(Dispatchers.IO) { wayTidy.now() }; lab.shown(true) }
             }
             override fun onActivityStopped(a: Activity) {
                 visible = (visible - 1).coerceAtLeast(0)
@@ -151,6 +162,7 @@ class DriveServices private constructor(app: Application) {
             tripStore.tidy(s.keepReplayDays, s.savePlaces)
             incidents.tidy()
         }
+        scope.launch(Dispatchers.IO) { wayTidy.watch(settingsStore.settings.map { it.savePlaces }) }
     }
 
     private fun warnSecondPhone(r: Reading) { link.critical(r) }

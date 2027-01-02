@@ -29,6 +29,22 @@ object Sky {
         return Math.toDegrees(asin(sin(lat) * sin(declination) + cos(lat) * cos(declination) * cos(sidereal - ascension)))
     }
 
+    /** The next time the sun goes down, to a few seconds. Null if it does not within a day: midnight sun or polar night. */
+    fun sunset(millis: Long, latitude: Double, longitude: Double): Long? {
+        fun up(t: Long) = !isNight(t, latitude, longitude)
+        var before = millis
+        while (!(up(before) && !up(before + STEP_MS))) {
+            before += STEP_MS
+            if (before >= millis + 86_400_000) return null
+        }
+        var low = before
+        var high = before + STEP_MS
+        while (high - low > 1000) { val middle = (low + high) / 2; if (up(middle)) low = middle else high = middle }
+        return high
+    }
+
+    private const val STEP_MS = 600_000L
+
     /**
      * Usual air temperature for the season, the hour and the latitude in °C. The phone cannot measure the air
      * outside; the season explains most of the extra use in winter. Anchored to the German mean of 1991-2020

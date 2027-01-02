@@ -30,6 +30,8 @@ import com.adasmiles.ui.design.Palette
 import com.adasmiles.ui.drive.DriveViewModel
 import com.adasmiles.ui.home.HomeHint
 import com.adasmiles.ui.home.homeHints
+import com.adasmiles.ui.offroad.withCameraOnly
+import com.adasmiles.ui.offroad.withOffRoad
 import com.adasmiles.ui.sample.Samples
 import com.adasmiles.ui.settings.Licences
 import com.adasmiles.ui.trips.Days
@@ -123,6 +125,19 @@ class RulesTest {
             assertTrue(contrast(p.onCaution, p.caution) >= 7f)
             assertTrue(contrast(p.onAlarm, p.alarm) >= 7f)
         }
+    }
+
+    // Off-road
+
+    /** Without motion sensors there is no tilt and no way back: the two never run together. */
+    @Test fun offRoadAndCameraOnlySwitchEachOtherOff() {
+        val s = Samples.settings
+        fun Settings.both() = offRoad to cameraOnly
+        assertEquals(true to false, s.withCameraOnly(true).withOffRoad(true).both())
+        assertEquals(false to true, s.withOffRoad(true).withCameraOnly(true).both())
+        assertEquals("switching off changes nothing else", false to true, s.withCameraOnly(true).withOffRoad(false).both())
+        assertEquals(true to false, s.withOffRoad(true).withCameraOnly(false).both())
+        assertEquals(false to false, s.both())
     }
 
     // Home
@@ -297,5 +312,6 @@ class RulesTest {
             assertEquals(f.name, places.findAll(a).map { it.value }.sorted().toList(), places.findAll(b).map { it.value }.sorted().toList())
             for (x in listOf(a, b)) assertFalse("${f.name}: $x", Regex("\\d\\s?€|€\\s?\\d").containsMatchIn(x))
         }
+        for (r in listOf(en, de)) assertEquals(8, r.getStringArray(R.array.compass_points).toSet().size)
     }
 }

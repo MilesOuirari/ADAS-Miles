@@ -5,6 +5,8 @@
     <string name="drive_channel_about">Wird während der Fahrt angezeigt, mit einer Taste zum Beenden. Immer lautlos.</string>
     <string name="drive_running">Fahrt läuft</string>
     <string name="drive_running_text">Die Warnungen sind an, auch wenn eine andere App im Vordergrund ist.</string>
+    <string name="drive_recording">Gelände-Aufnahme läuft</string>
+    <string name="drive_recording_text">Kamerabilder, Bewegung und Ort werden gespeichert. Die Warnungen sind an.</string>
     <string name="drive_no_camera_text">Geschwindigkeit und Fahrt werden aufgezeichnet. Die Kamera ist aus, es gibt keine Warnungen zum Verkehr.</string>
     <string name="drive_no_warnings_text">Die Kamera geht gerade nicht, es gibt keine Warnungen zum Verkehr. Geschwindigkeit und Aufzeichnung laufen weiter.</string>
     <string name="drive_blind_text">Die Kamera sieht nichts, es gibt keine Warnungen zum Verkehr. Geschwindigkeit und Aufzeichnung laufen weiter.</string>
@@ -31,7 +33,7 @@
 
     <!-- Shown before Android asks -->
     <string name="permission_camera">Kamera</string>
-    <string name="permission_camera_reason">Die Kamera sieht auf die Straße: Fahrzeuge vor dir, Fahrspuren und Tempolimit-Schilder. Die Bilder werden nur auf deinem Handy ausgewertet. Sie werden nicht gespeichert, außer du schaltest Videos von Vorfällen selbst ein.</string>
+    <string name="permission_camera_reason">Die Kamera sieht auf die Straße: Fahrzeuge vor dir, Fahrspuren und Tempolimit-Schilder. Die Bilder werden nur auf deinem Handy ausgewertet. Sie werden nicht gespeichert, außer du schaltest Videos von Vorfällen selbst ein oder startest selbst eine Gelände-Aufnahme.</string>
     <string name="permission_location">Genauer Standort</string>
     <string name="permission_location_reason">GPS liefert deine genaue Geschwindigkeit und den Verlauf deiner Fahrten. Es läuft nur während einer Fahrt, auch wenn eine andere App im Vordergrund oder der Bildschirm aus ist. Deine Fahrten bleiben auf deinem Handy. Nur um die Adressen von Start und Ziel zu finden, schickt Android diese beiden Punkte an seinen Adressdienst. Das kannst du abschalten.</string>
     <string name="permission_notifications">Benachrichtigungen</string>

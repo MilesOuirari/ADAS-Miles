@@ -73,8 +73,8 @@ struct TerrainCell {
         DRIVEN = 4                                  ///< Our own wheels were here: the best height there is
     };
     float   up    = 0;                              ///< Height above the origin of the level axes, positive UP [m]
-    float   sigma = kInf;                           ///< Of it [m]
-    float   slope = 0;                              ///< Of the plane over 1.25 m, steepest direction [m/m]
+    float   sigma = kInf;                           ///< Of it [m]. Believe TerrainSheet::off more: on ground it was not tuned on, this was 2.3 times too small
+    float   slope = 0;                              ///< Of the plane over 1.25 m, steepest direction [m/m]. NaN = not known, as for the next two
     float   step  = 0;                              ///< Largest difference to a neighbour beyond that slope [m]
     float   rough = 0;                              ///< What is left over from that plane; where we drove: felt by the sensors [m]
     uint8_t kind  = static_cast<uint8_t>(GroundKind::UNKNOWN);
@@ -91,7 +91,8 @@ struct TerrainSheet {
     int      columns = 0, rows = 0;                 ///< Columns along x, rows along y of the level axes
     double   x = 0, y = 0;                          ///< Level axes: corner of cell (0, 0) with the smallest x and y [m]
     std::vector<TerrainCell> cells;                 ///< Row by row
-    /// How far the map was off where the wheels came later, for cells first seen 4-8, 8-15, 15-25 m ahead: 68 % [m]. Infinite = not tested yet.
+    /// How far the map was off where the wheels came later: the height a cell had when it was first seen 4-8, 8-15, 15-25 m ahead. 68 % [m].
+    /// Infinite = not tested yet.
     std::array<float, 3> off{{kInf, kInf, kInf}};
     uint32_t version = 0;
 
@@ -129,7 +130,7 @@ struct TerrainView {
     float cell = 0.5f;                              ///< [m]
     int   columns = 0, rows = 0;                    ///< Left to right; near to far, the first row at the lens
     std::vector<uint8_t> kind;                      ///< GroundKind, UNKNOWN = never seen
-    std::vector<uint8_t> steep;                     ///< Slope in degrees, 255 = not known
+    std::vector<uint8_t> steep;                     ///< Slope over 2.5 m in degrees, 255 = not known, always so beyond 15 m
     std::vector<uint8_t> hidden;                    ///< 1 = behind an edge
 };
 TerrainView terrainAhead(const TerrainSheet& sheet, const SlamPose& pose, float ahead = 25, float wide = 20);

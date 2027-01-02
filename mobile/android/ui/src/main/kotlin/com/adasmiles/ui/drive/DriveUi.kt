@@ -38,6 +38,9 @@ sealed interface Message {
 /** What only explains why warnings may be missing stays calm; what wants something from the driver is yellow. */
 val Message.calm get() = this is Message.Info || this is Message.Learning || this is Message.Waiting || (this is Message.PoorSight && sight != Sight.BLIND)
 
+/** Says by itself that no warning can come. */
+internal val Message.saysSilent get() = (this is Message.Trouble && problem in DriveUiMaker.SILENCE) || (this is Message.PoorSight && sight == Sight.BLIND)
+
 /** Limit as on the road sign. */
 @Immutable
 data class SignUi(/** null = end of a limit: the general rules apply. */ val kmh: Int?, val wetOnly: Boolean, val warn: Boolean)
@@ -61,6 +64,8 @@ data class DriveUi(
     val sign: SignUi? = null,
     /** The camera sees nothing now, also while [message] says something else. */
     val blind: Boolean = false,
+    /** No warning can come: the camera does not see, its network does not run, or nobody would hear it. */
+    val silent: Boolean = false,
     val gap: GapUi? = null,
     val message: Message? = null,
     val cost: String? = null,
@@ -77,10 +82,11 @@ data class DriveUi(
 class DriveUiMaker {
     private var fast = false
 
-    fun make(state: DriveState, settings: Settings, pro: ProStatus, car: CarProfile, format: Format): DriveUi {
+    /** [offRoad]: there are neither lanes nor signs, so nothing is said about them. */
+    fun make(state: DriveState, settings: Settings, pro: ProStatus, car: CarProfile, format: Format, offRoad: Boolean = false): DriveUi {
         val r = state.reading
         val speed = r?.speed?.takeIf { it.isFinite() && it >= 0 }?.toDouble()
-        val sign = if (pro.has(ProFeature.SPEED_LIMITS)) r?.let { signOf(it, speed, settings) } else null
+        val sign = if (pro.has(ProFeature.SPEED_LIMITS) && !offRoad) r?.let { signOf(it, speed, settings) } else null
         val costs = pro.has(ProFeature.TRIP_COST)
         val standing = speed != null && speed < STANDING
         return DriveUi(
@@ -92,8 +98,9 @@ class DriveUiMaker {
             standing = standing,
             sign = sign,
             blind = r?.sight == Sight.BLIND,
+            silent = state.phase != DrivePhase.DEMO && SILENCE.any { it in state.problems } || r?.sight == Sight.BLIND && !state.waiting,
             gap = r?.let { gapOf(it, format) },
-            message = messageOf(state, tooFastShown = sign?.warn == true),
+            message = messageOf(state, tooFastShown = sign?.warn == true, offRoad),
             cost = if (costs) format.money(state.trip.cost) else null,
             use = state.energyNow?.takeIf { costs && it.isFinite() }?.let { if (standing) format.useStanding(it, car.energy) else format.use(it, car.energy) },
             distance = format.distance(state.trip.distanceM),
@@ -129,9 +136,10 @@ class DriveUiMaker {
             return GapUi(format.gap(metres.toDouble()), time?.let { format.seconds(it.toDouble()) }, close = time != null && time < CLOSE)
         }
 
+        internal val SILENCE = listOf(Problem.NO_CAMERA_PERMISSION, Problem.CAMERA_FAILED, Problem.CAMERA_BUSY, Problem.MODEL_FAILED, Problem.TOO_HOT, Problem.SOUND_OFF)
+
         /** Without these the camera sees nothing, nobody hears its warnings, or nothing is recorded. The rest can wait until after the drive. */
-        private val TROUBLE = listOf(
-            Problem.NO_CAMERA_PERMISSION, Problem.CAMERA_FAILED, Problem.CAMERA_BUSY, Problem.MODEL_FAILED, Problem.TOO_HOT, Problem.SOUND_OFF,
+        private val TROUBLE = SILENCE + listOf(
             Problem.NO_LOCATION_PERMISSION, Problem.LOCATION_OFF, Problem.NO_GYROSCOPE, Problem.NETWORKS_MISSING, Problem.STORAGE_FULL,
         )
 
@@ -139,9 +147,9 @@ class DriveUiMaker {
          * One message at a time. Warnings about traffic always win; then what is missing, because silence would look
          * like "all clear"; then hints. A break is suggested in between, but only for half a minute. [tooFastShown]: sign and speed already say it, words would only cover more.
          */
-        fun messageOf(state: DriveState, tooFastShown: Boolean = false): Message? {
+        fun messageOf(state: DriveState, tooFastShown: Boolean = false, offRoad: Boolean = false): Message? {
             val r = state.reading
-            val alert = r?.alert
+            val alert = r?.alert?.takeUnless { offRoad && (it.kind == AlertKind.LANE_DRIFT || it.kind == AlertKind.SPEEDING) }
             if (alert != null && alert.kind != AlertKind.NONE) {
                 if (alert.level == AlertLevel.CRITICAL) return Message.Critical(alert.kind)
                 val said = alert.kind == AlertKind.LIMITED_VIEW || (alert.kind == AlertKind.SPEEDING && tooFastShown)

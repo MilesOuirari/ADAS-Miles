@@ -33,7 +33,7 @@
     <string name="limits_cameras">It does not show speed cameras. In Germany that is not allowed while driving.</string>
     <string name="private_title">What you drive is your business</string>
     <string name="private_phone">Everything stays on your phone. No account, no advertising, no analytics.</string>
-    <string name="private_pictures">Camera pictures are analysed and thrown away at once.</string>
+    <string name="private_pictures">Camera pictures are analysed and thrown away at once, unless you record yourself.</string>
     <string name="private_free">Collision warning, speed and 3D view are free for ever. You can try the rest for 14 days, then you decide.</string>
     <string name="safety_title">Before you drive</string>
     <string name="safety_assist">The app only assists. It can miss something or warn without a reason.</string>
@@ -47,7 +47,7 @@
     <string name="ask_settings">Open phone settings</string>
     <string name="ask_without">Without it</string>
     <string name="ask_camera">Camera</string>
-    <string name="ask_camera_why">It sees the road: vehicles, people, lanes, signs and the street around. The pictures are analysed on the phone and not stored.</string>
+    <string name="ask_camera_why">It sees the road: vehicles, people, lanes, signs and the street around. The pictures are analysed on the phone and not stored, unless you record yourself.</string>
     <string name="ask_camera_without">Without the camera there are no warnings and no road users in 3D. Speed and trips still work.</string>
     <string name="ask_location">Exact location</string>
     <string name="ask_location_why">It gives speed, distance and route. Please choose “Precise”: an approximate location has no speed.</string>
@@ -577,6 +577,118 @@
     <string name="accident_tell">Tell your insurer about the accident, usually within a week. Also if it was not your fault.</string>
     <string name="accident_by_hand">What stays empty is a line in the PDF. You can print it and fill it in by hand.</string>
     <string name="accident_export">Create and share PDF</string>
+
+    <!-- Off-road -->
+    <string name="offroad">Off-road</string>
+    <string name="offroad_leave">Road</string>
+    <string name="offroad_course">Heading</string>
+    <string name="offroad_height">Height</string>
+    <string name="offroad_climbed">from start</string>
+    <string name="offroad_sunset">Sunset</string>
+    <string name="offroad_light">Light: %1$s</string>
+    <string name="offroad_silent">Not warning</string>
+    <string name="offroad_switch_on">Switch on</string>
+    <string name="offroad_about_tilt">Shows how far the car leans, with a mark at your own limit. The app cannot know when your car tips over.</string>
+    <string name="offroad_about_way">Remembers the way and leads you back to its start. Without GPS the place is only estimated and can be wrong. Look out for your own tracks as well.</string>
+    <string name="offroad_about_ground">Does not reliably see ditches, holes, water or soft ground. If you are not sure, get out and look.</string>
+    <string name="offroad_about_warnings">Warnings about people and collisions stay on. They were made for roads and can fail here. Nothing is said about lanes and speed limits.</string>
+
+    <string name="tilt_side">Sideways</string>
+    <string name="tilt_nose">Lengthways</string>
+    <string name="tilt_limit">Your limit</string>
+    <string name="tilt_zero">Set zero</string>
+    <string name="tilt_zero_ask">Is the ground level here?</string>
+    <string name="tilt_zero_text">The way the car stands now then counts as 0°. On a slope every number would be wrong afterwards.</string>
+    <string name="tilt_zero_do">Set to zero</string>
+    <string name="tilt_not_zero">Zero not set</string>
+    <string name="tilt_zero_old">Check zero</string>
+    <string name="tilt_zero_old_ask">Does zero still fit?</string>
+    <string name="tilt_zero_old_text">It comes from an earlier drive. If the phone has always sat the same way in its holder since then, it still fits. If not, set it anew, but only on level ground.</string>
+    <string name="tilt_zero_fits">Still fits</string>
+    <string name="tilt_right">Leans %1$d degrees to the right</string>
+    <string name="tilt_left">Leans %1$d degrees to the left</string>
+    <string name="tilt_up">Nose up %1$d degrees</string>
+    <string name="tilt_down">Nose down %1$d degrees</string>
+    <string name="tilt_side_unknown">Sideways tilt unknown</string>
+    <string name="tilt_nose_unknown">Lengthways tilt unknown</string>
+
+    <string name="way_back">Way back</string>
+    <string name="way_new">New way</string>
+    <string name="way_new_ask">Begin a new way?</string>
+    <string name="way_new_text">The recorded way is deleted. The new one starts here.</string>
+    <string name="way_recorded">Way so far</string>
+    <string name="way_recorded_about">Way, estimated</string>
+    <string name="way_left">to the start</string>
+    <string name="way_left_about">start, estimated</string>
+    <string name="way_arrived">At the start</string>
+    <string name="way_ahead">Straight on</string>
+    <string name="way_turn_right">%1$d degrees to the right</string>
+    <string name="way_turn_left">%1$d degrees to the left</string>
+    <string name="way_estimated">Place estimated</string>
+    <string name="way_none">No way yet</string>
+    <string name="way_starting">No direction yet</string>
+    <string name="way_starting_text">Drive a few metres.</string>
+    <string name="way_coasting">Camera sees too little</string>
+    <string name="way_lost">Way lost for a moment</string>
+    <string name="way_lost_text">Direction uncertain.</string>
+    <string name="way_unsure">Direction uncertain</string>
+    <string name="way_unsure_text">Follow your tracks.</string>
+    <string name="way_beside">Beside the way</string>
+    <string name="way_aside_right">It is %1$s to the right.</string>
+    <string name="way_aside_left">It is %1$s to the left.</string>
+    <string name="way_no_place">The way is not recorded.</string>
+
+    <string name="ground_spoken">Ground ahead</string>
+    <string name="ground_soft">Soft</string>
+    <string name="ground_steep">Steep</string>
+    <string name="ground_hard">Obstacle</string>
+    <string name="ground_hidden">Hidden</string>
+    <string name="ground_plants">Plants</string>
+
+    <string name="recorder">Record</string>
+    <string name="recorder_spoken">Recording: %1$s</string>
+    <string name="recorder_hot">Too hot</string>
+    <string name="recorder_full">Full</string>
+    <string name="recorder_failed">Failed</string>
+    <string name="recording_title">Record the ground?</string>
+    <string name="recording_start">Start recording</string>
+    <string name="recording_about_what">Keeps camera pictures without sound, and with them motion, place and height. A red dot and the time show that it runs.</string>
+    <string name="recording_about_people">Faces, number plates and private ground can be in the picture. Record only where you may, and share it only if nobody is shown against their will. You are responsible for that.</string>
+    <string name="recording_about_stays">It stays on this phone until you delete it. Nothing is ever sent by itself.</string>
+    <string name="recordings">Recordings</string>
+    <string name="recordings_text">They stay until you delete them. Packing one for sharing can take minutes.</string>
+    <string name="recordings_packing">Packing the recording</string>
+    <string name="recordings_packing_text">This can take minutes. Keep this page open.</string>
+    <string name="recordings_none">No recordings</string>
+    <string name="recordings_none_text">You start one with “Record” in the off-road display.</string>
+    <string name="recording_about">%1$s min, %2$s</string>
+    <string name="recording_delete">Delete this recording?</string>
+    <string name="recordings_delete_all">Delete all recordings</string>
+    <string name="recordings_delete_ask">Delete all recordings?</string>
+    <string name="recordings_delete_text">They cannot be brought back.</string>
+
+    <string name="set_offroad">Off-road mode</string>
+    <string name="set_offroad_text">Shows tilt and the way back instead of the road.</string>
+    <string name="set_offroad_camera">Switches “Camera only” off.</string>
+    <string name="set_tilt_side">Limit sideways</string>
+    <string name="set_tilt_nose">Limit lengthways</string>
+    <string name="set_tilt_text">Your own limit. The app cannot know when your car tips over.</string>
+    <plurals name="recordings_sum">
+        <item quantity="one">%1$d recording, %2$s</item>
+        <item quantity="other">%1$d recordings, %2$s</item>
+    </plurals>
+    <!-- Eight directions, clockwise from north -->
+    <string-array name="compass_points">
+        <item>North</item>
+        <item>Northeast</item>
+        <item>East</item>
+        <item>Southeast</item>
+        <item>South</item>
+        <item>Southwest</item>
+        <item>West</item>
+        <item>Northwest</item>
+    </string-array>
+
     <!-- Settings -->
     <string name="settings">Settings</string>
     <string name="warnings">Warnings</string>
@@ -684,7 +796,7 @@
     <string name="privacy_phone">Everything stays here</string>
     <string name="privacy_phone_text">The app has no permission to use the internet. There is no account and no analytics, and nobody else gets your trips.</string>
     <string name="privacy_camera">Camera</string>
-    <string name="privacy_camera_text">Every picture is analysed in memory and overwritten at once. Faces and number plates are not recognised.</string>
+    <string name="privacy_camera_text">Every picture is analysed in memory and overwritten at once, except in an incident video or an off-road recording. Faces and number plates are not recognised.</string>
     <string name="privacy_trips">Trips</string>
     <string name="privacy_trips_text">Speed, route and what was seen as simple shapes, no pictures. Only on this phone, not in its backup. When you set up a new phone, Android can move trips and logbook there directly. If you delete a single trip, its line in the logbook stays, with start and destination.</string>
     <string name="privacy_places">Places</string>
@@ -696,9 +808,10 @@
     <string name="privacy_accident_text">Reports, photos and details of others involved are only on this phone, and not in its backup either. If places are allowed, Android asks its address service about the place of the accident. You delete them in the accident help; “Delete all trips” leaves them alone.</string>
     <string name="privacy_video">Incident video</string>
     <string name="privacy_video_text">Off until you switch it on. Then only the last seconds are kept after an incident, for 14 days.</string>
+    <string name="privacy_offroad_text">The way for driving back stays on this phone. After a day it is deleted as soon as the app runs again. A recording runs only when you start it: pictures without sound, motion, place and height. It stays here until you delete it and is never sent by itself.</string>
     <string name="privacy_link_text">Only if you switch it on: during a drive, speed, limit and warnings go directly to your second phone by Bluetooth, never your location. Nothing is stored there.</string>
     <string name="privacy_delete">Delete</string>
-    <string name="privacy_delete_text">Removes all trips, recordings, incident videos and logbook entries from this phone. Cars and settings stay.</string>
+    <string name="privacy_delete_text">Removes all trips, recordings, incident videos, off-road recordings with the way back, and logbook entries from this phone. Cars and settings stay.</string>
     <string name="privacy_delete_button">Delete all trips</string>
     <string name="privacy_delete_ask">Delete all trips?</string>
     <string name="privacy_delete_ask_text">There is no copy anywhere. Export the logbook first if you still need it.</string>

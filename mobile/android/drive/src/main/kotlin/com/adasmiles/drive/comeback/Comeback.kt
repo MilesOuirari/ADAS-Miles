@@ -67,10 +67,10 @@ internal class Comeback(private val context: Context, private val scope: Corouti
 
     private fun tell(to: Messenger, what: Message) { try { to.send(what) } catch (_: RemoteException) { } }
 
-    private companion object {
-        const val SIGN_MS = 5_000L
+    companion object {
+        private const val SIGN_MS = 5_000L
         /** Later nobody knows whether this is still the same drive. */
         const val FRESH_MS = 3 * 60_000L
-        const val MOST_RETURNS = 3
+        private const val MOST_RETURNS = 3
     }
 }

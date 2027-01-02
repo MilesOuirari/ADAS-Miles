@@ -2,10 +2,15 @@ package com.adasmiles.drive.storage
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.adasmiles.contracts.Look
+import com.adasmiles.contracts.OffRoadPacket
 import com.adasmiles.contracts.Settings
 import com.adasmiles.contracts.ViewMode
 import com.adasmiles.drive.LastDrive
@@ -16,7 +21,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -43,9 +51,12 @@ class SettingsStoreTest {
         val all = Settings().let { d ->
             // Turn each switch away from its default.
             on.copy(sound = !d.sound, vibration = !d.vibration, warnClosingIn = !d.warnClosingIn, warnTooClose = !d.warnTooClose, warnPerson = !d.warnPerson,
-                warnSpeeding = !d.warnSpeeding, warnLeadMoved = !d.warnLeadMoved, recordTrips = !d.recordTrips, savePlaces = !d.savePlaces, headUpFlipped = !d.headUpFlipped, remindBreak = !d.remindBreak, surroundings = !d.surroundings, cameraOnly = !d.cameraOnly)
+                warnSpeeding = !d.warnSpeeding, warnLeadMoved = !d.warnLeadMoved, recordTrips = !d.recordTrips, savePlaces = !d.savePlaces, headUpFlipped = !d.headUpFlipped, remindBreak = !d.remindBreak, surroundings = !d.surroundings, cameraOnly = !d.cameraOnly, offRoad = d.offRoad, offRoadNoticeSeen = !d.offRoadNoticeSeen)
         }
-        assertEquals("every setting differs from its default in this test", emptyList<String>(), same(all, Settings()))
+        // One of the two modes is always off.
+        assertEquals("every setting differs from its default in this test", listOf("offRoad"), same(all, Settings()))
+        appStart { s, _ -> s.update { it.copy(offRoad = true) }; assertEquals(Settings(offRoad = true), s.settings.value) }
+        assertEquals(Settings(offRoad = true), appStart { s, _ -> s.settings.value })
         appStart { s, _ -> s.update { all }; assertEquals("at once", all, s.settings.value) }
         assertEquals(all, appStart { s, _ -> s.settings.value })
     }
@@ -53,10 +64,62 @@ class SettingsStoreTest {
     @Test fun `no two switches are mixed up`() {
         // Every switch is on in another combination of these rounds.
         for (bit in 0 until 5) {
-            val s = filled<Settings>(Look::class.java to Look.DAY, ViewMode::class.java to ViewMode.TOP) { it shr bit and 1 == 1 }
+            val s = filled<Settings>(Look::class.java to Look.DAY, ViewMode::class.java to ViewMode.TOP) { it shr bit and 1 == 1 }.run { copy(offRoad = offRoad && !cameraOnly) }
             assertEquals(s, appStart { store, _ -> store.update { s }; store.settings.value })
             assertEquals(s, appStart { store, _ -> store.settings.value })
         }
+    }
+
+    @Test fun `camera only and off-road exclude each other, and the last wish counts`() = appStart { s, _ ->
+        s.update { it.copy(cameraOnly = true) }
+        s.update { it.copy(offRoad = true) }
+        assertEquals(Settings(offRoad = true), s.settings.value)
+        s.update { it.copy(tiltSideLimit = 30) }
+        assertEquals(Settings(offRoad = true, tiltSideLimit = 30), s.settings.value)
+        s.update { it.copy(cameraOnly = true) }
+        assertEquals(Settings(cameraOnly = true, tiltSideLimit = 30), s.settings.value)
+        s.update { it.copy(cameraOnly = false, offRoad = false) }
+        assertEquals(Settings(tiltSideLimit = 30), s.settings.value)
+        s.update { it.copy(tiltSideLimit = 3, tiltNoseLimit = 90) }
+        assertEquals(Settings(tiltSideLimit = 5, tiltNoseLimit = 45), s.settings.value)
+    }
+
+    /** What version 1.0.5 has written. */
+    @Test fun `a file without the values of the off-road mode loses nothing`() {
+        val old = setOf("offRoad", "tiltSideLimit", "tiltNoseLimit", "offRoadNoticeSeen")
+        runBlocking {
+            val job = Job()
+            preferences(context, "settings", CoroutineScope(Dispatchers.IO + job)).edit { p ->
+                p[floatPreferencesKey("volume")] = 0.4f
+                p[booleanPreferencesKey("cameraOnly")] = true
+                p[intPreferencesKey("speedMarginKmh")] = 7
+            }
+            job.cancelAndJoin()
+        }
+        assertEquals(Settings(volume = 0.4f, cameraOnly = true, speedMarginKmh = 7), appStart { s, _ -> s.update { it }; s.settings.value })
+        assertTrue(old.all { it in same(appStart { s, _ -> s.settings.value }, Settings()) })
+    }
+
+    @Test fun `what the off-road mode learned is kept per car and position`() {
+        fun values(v: Float) = FloatArray(OffRoadPacket.KEPT) { v + it }
+        appStart { _, m ->
+            assertNull(m.offRoad(1, 90))
+            m.keepOffRoad(1, 90, values(1f)); m.keepOffRoad(1, 0, values(2f)); m.keepOffRoad(2, 90, values(3f))
+            m.keepOffRoad(1, 90, FloatArray(3)); m.keepOffRoad(1, 90, values(Float.NaN))
+        }
+        appStart { _, m ->
+            assertArrayEquals(values(1f), m.offRoad(1, 90), 0f)
+            m.forgetOffRoad(1)
+            assertNull(m.offRoad(1, 90)); assertNull(m.offRoad(1, 0))
+            assertArrayEquals(values(3f), m.offRoad(2, 90), 0f)
+        }
+    }
+
+    /** The height of the lens begins with an infinite error, and the zero of the tilt meter must survive all the same. */
+    @Test fun `what the off-road mode does not know yet is no reason to forget the rest`() {
+        val values = FloatArray(OffRoadPacket.KEPT) { if (it == 10) Float.POSITIVE_INFINITY else it.toFloat() }
+        appStart { _, m -> m.keepOffRoad(1, 90, values) }
+        assertArrayEquals(values, appStart { _, m -> m.offRoad(1, 90) }, 0f)
     }
 
     @Test fun `values out of range are corrected`() {

@@ -71,7 +71,7 @@ class FakeApp(
     state: DriveState = DriveState(), settings: Settings = Samples.settings, pro: ProStatus = ProStatus(ProKind.TRIAL, 11),
     trips: List<TripRecord> = Samples.trips, cars: List<CarProfile> = listOf(Samples.golf), grants: Map<AppPermission, Grant> = AppPermission.entries.associateWith { Grant.GRANTED },
     val views: ViewSlots = FakeViews(), clips: List<IncidentClip> = emptyList(), phones: List<PairedDevice> = emptyList(),
-    accidents: List<AccidentReport> = emptyList(),
+    accidents: List<AccidentReport> = emptyList(), /** Null: this phone cannot do it. */ val offRoad: FakeOffRoad? = FakeOffRoad(),
 ) {
     val disk = FakeDisk()
     val drive = FakeDrive(state)
@@ -85,7 +85,9 @@ class FakeApp(
     val incidents = FakeIncidents(clips, disk)
     val accidents = FakeAccidents(accidents, this.cars)
     val chips = FakeChips()
-    val deps = UiDeps(drive, this.trips, this.cars, this.settings, this.pro, navigation, views, system, this.accidents, incidents, version = "1.0", now = { Samples.NOW }, secondPhone = link, chips = chips)
+    /** The wall clock. */
+    var now = Samples.NOW
+    val deps = UiDeps(drive, this.trips, this.cars, this.settings, this.pro, navigation, views, system, this.accidents, incidents, version = "1.0", now = { now }, secondPhone = link, chips = chips, offRoad = offRoad)
 }
 
 class FakeDrive(start: DriveState) : DriveController {

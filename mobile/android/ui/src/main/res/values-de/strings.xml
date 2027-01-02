@@ -32,7 +32,7 @@
     <string name="limits_cameras">Blitzer zeigt sie nicht an. Das ist während der Fahrt nicht erlaubt.</string>
     <string name="private_title">Deine Fahrten gehen nur dich etwas an</string>
     <string name="private_phone">Alles bleibt auf deinem Handy. Kein Konto, keine Werbung, keine Auswertung.</string>
-    <string name="private_pictures">Kamerabilder werden ausgewertet und sofort verworfen.</string>
+    <string name="private_pictures">Kamerabilder werden ausgewertet und sofort verworfen, außer du nimmst selbst auf.</string>
     <string name="private_free">Kollisionswarnung, Tempo und 3D-Ansicht bleiben immer kostenlos. Den Rest kannst du 14 Tage testen, dann entscheidest du.</string>
     <string name="safety_title">Bevor du fährst</string>
     <string name="safety_assist">Die App hilft nur. Sie kann etwas übersehen oder grundlos warnen.</string>
@@ -46,7 +46,7 @@
     <string name="ask_settings">Handy-Einstellungen öffnen</string>
     <string name="ask_without">Ohne diese Erlaubnis</string>
     <string name="ask_camera">Kamera</string>
-    <string name="ask_camera_why">Sie sieht die Straße: Fahrzeuge, Menschen, Spuren, Schilder und die Umgebung. Die Bilder werden auf dem Handy ausgewertet und nicht gespeichert.</string>
+    <string name="ask_camera_why">Sie sieht die Straße: Fahrzeuge, Menschen, Spuren, Schilder und die Umgebung. Die Bilder werden auf dem Handy ausgewertet und nicht gespeichert, außer du nimmst selbst auf.</string>
     <string name="ask_camera_without">Ohne Kamera gibt es keine Warnungen und keine anderen Fahrzeuge in 3D. Tempo und Fahrten funktionieren trotzdem.</string>
     <string name="ask_location">Genauer Standort</string>
     <string name="ask_location_why">Daraus kommen Tempo, Strecke und Route. Wähl bitte „Genau“: Ein ungefährer Standort hat kein Tempo.</string>
@@ -576,6 +576,118 @@
     <string name="accident_tell">Melde den Unfall deiner Versicherung, meist innerhalb einer Woche. Auch wenn du nicht schuld bist.</string>
     <string name="accident_by_hand">Was leer bleibt, steht als Linie im PDF. Du kannst es ausdrucken und von Hand ergänzen.</string>
     <string name="accident_export">PDF erstellen und teilen</string>
+
+    <!-- Off-road -->
+    <string name="offroad">Gelände</string>
+    <string name="offroad_leave">Straße</string>
+    <string name="offroad_course">Richtung</string>
+    <string name="offroad_height">Höhe</string>
+    <string name="offroad_climbed">ab Start</string>
+    <string name="offroad_sunset">Sonne bis</string>
+    <string name="offroad_light">Hell: %1$s</string>
+    <string name="offroad_silent">Warnt nicht</string>
+    <string name="offroad_switch_on">Einschalten</string>
+    <string name="offroad_about_tilt">Zeigt, wie schräg das Auto steht, mit einer Marke an deiner eigenen Grenze. Die App weiß nicht, wann dein Auto kippt.</string>
+    <string name="offroad_about_way">Merkt sich den Weg und führt dich zum Anfang zurück. Ohne GPS ist der Ort nur geschätzt und kann falsch sein. Achte auch auf deine eigenen Spuren.</string>
+    <string name="offroad_about_ground">Erkennt Gräben, Löcher, Wasser und weichen Boden nicht zuverlässig. Wenn du unsicher bist, steig aus und sieh nach.</string>
+    <string name="offroad_about_warnings">Warnungen vor Menschen und Zusammenstößen bleiben an. Sie sind für Straßen gemacht und können hier versagen. Zu Spuren und Tempolimits sagt die App nichts.</string>
+
+    <string name="tilt_side">Seitlich</string>
+    <string name="tilt_nose">Längs</string>
+    <string name="tilt_limit">Deine Grenze</string>
+    <string name="tilt_zero">Auf null</string>
+    <string name="tilt_zero_ask">Ist der Boden hier eben?</string>
+    <string name="tilt_zero_text">So wie das Auto jetzt steht, gilt es dann als 0°. Am Hang wären danach alle Werte falsch.</string>
+    <string name="tilt_zero_do">Auf null setzen</string>
+    <string name="tilt_not_zero">Nullpunkt fehlt</string>
+    <string name="tilt_zero_old">Nullpunkt prüfen</string>
+    <string name="tilt_zero_old_ask">Passt der Nullpunkt noch?</string>
+    <string name="tilt_zero_old_text">Er ist von einer früheren Fahrt. Saß das Handy seitdem immer gleich in der Halterung, passt er noch. Sonst setz ihn neu, aber nur auf ebenem Boden.</string>
+    <string name="tilt_zero_fits">Passt noch</string>
+    <string name="tilt_right">%1$d Grad nach rechts geneigt</string>
+    <string name="tilt_left">%1$d Grad nach links geneigt</string>
+    <string name="tilt_up">Nase %1$d Grad nach oben</string>
+    <string name="tilt_down">Nase %1$d Grad nach unten</string>
+    <string name="tilt_side_unknown">Seitliche Neigung unbekannt</string>
+    <string name="tilt_nose_unknown">Neigung längs unbekannt</string>
+
+    <string name="way_back">Rückweg</string>
+    <string name="way_new">Neuer Weg</string>
+    <string name="way_new_ask">Neuen Weg beginnen?</string>
+    <string name="way_new_text">Der aufgezeichnete Weg wird gelöscht. Der neue beginnt hier.</string>
+    <string name="way_recorded">Weg bisher</string>
+    <string name="way_recorded_about">Weg, geschätzt</string>
+    <string name="way_left">zum Start</string>
+    <string name="way_left_about">Start, geschätzt</string>
+    <string name="way_arrived">Am Start</string>
+    <string name="way_ahead">Geradeaus</string>
+    <string name="way_turn_right">%1$d Grad nach rechts</string>
+    <string name="way_turn_left">%1$d Grad nach links</string>
+    <string name="way_estimated">Standort geschätzt</string>
+    <string name="way_none">Noch kein Weg</string>
+    <string name="way_starting">Noch keine Richtung</string>
+    <string name="way_starting_text">Fahr ein paar Meter.</string>
+    <string name="way_coasting">Kamera sieht zu wenig</string>
+    <string name="way_lost">Weg kurz verloren</string>
+    <string name="way_lost_text">Richtung unsicher.</string>
+    <string name="way_unsure">Richtung unsicher</string>
+    <string name="way_unsure_text">Folge deinen Spuren.</string>
+    <string name="way_beside">Neben dem Weg</string>
+    <string name="way_aside_right">Er liegt %1$s rechts.</string>
+    <string name="way_aside_left">Er liegt %1$s links.</string>
+    <string name="way_no_place">Weg wird nicht gemerkt.</string>
+
+    <string name="ground_spoken">Boden voraus</string>
+    <string name="ground_soft">Weich</string>
+    <string name="ground_steep">Steil</string>
+    <string name="ground_hard">Hindernis</string>
+    <string name="ground_hidden">Verdeckt</string>
+    <string name="ground_plants">Bewuchs</string>
+
+    <string name="recorder">Aufnahme</string>
+    <string name="recorder_spoken">Aufnahme: %1$s</string>
+    <string name="recorder_hot">Zu heiß</string>
+    <string name="recorder_full">Voll</string>
+    <string name="recorder_failed">Fehler</string>
+    <string name="recording_title">Gelände aufnehmen?</string>
+    <string name="recording_start">Aufnahme starten</string>
+    <string name="recording_about_what">Speichert Kamerabilder ohne Ton, dazu Bewegung, Ort und Höhe. Ein roter Punkt und die Zeit zeigen, dass sie läuft.</string>
+    <string name="recording_about_people">Gesichter, Kennzeichen und private Grundstücke können im Bild sein. Nimm nur auf, wo du es darfst, und teile es nur, wenn niemand gegen seinen Willen zu sehen ist. Dafür bist du verantwortlich.</string>
+    <string name="recording_about_stays">Sie bleibt auf diesem Handy, bis du sie löschst. Von selbst wird nie etwas verschickt.</string>
+    <string name="recordings">Aufnahmen</string>
+    <string name="recordings_text">Sie bleiben, bis du sie löschst. Eine zum Teilen zu packen kann Minuten dauern.</string>
+    <string name="recordings_packing">Aufnahme wird gepackt</string>
+    <string name="recordings_packing_text">Das kann Minuten dauern. Lass diese Seite offen.</string>
+    <string name="recordings_none">Keine Aufnahmen</string>
+    <string name="recordings_none_text">Du startest eine mit „Aufnahme“ in der Gelände-Anzeige.</string>
+    <string name="recording_about">%1$s min, %2$s</string>
+    <string name="recording_delete">Diese Aufnahme löschen?</string>
+    <string name="recordings_delete_all">Alle Aufnahmen löschen</string>
+    <string name="recordings_delete_ask">Alle Aufnahmen löschen?</string>
+    <string name="recordings_delete_text">Sie lassen sich nicht wiederherstellen.</string>
+
+    <string name="set_offroad">Gelände-Modus</string>
+    <string name="set_offroad_text">Zeigt Neigung und Rückweg statt der Straße.</string>
+    <string name="set_offroad_camera">Schaltet „Nur Kamera“ aus.</string>
+    <string name="set_tilt_side">Grenze seitlich</string>
+    <string name="set_tilt_nose">Grenze längs</string>
+    <string name="set_tilt_text">Deine eigene Grenze. Die App weiß nicht, wann dein Auto kippt.</string>
+    <plurals name="recordings_sum">
+        <item quantity="one">%1$d Aufnahme, %2$s</item>
+        <item quantity="other">%1$d Aufnahmen, %2$s</item>
+    </plurals>
+    <!-- Eight directions, clockwise from north -->
+    <string-array name="compass_points">
+        <item>Nord</item>
+        <item>Nordost</item>
+        <item>Ost</item>
+        <item>Südost</item>
+        <item>Süd</item>
+        <item>Südwest</item>
+        <item>West</item>
+        <item>Nordwest</item>
+    </string-array>
+
     <!-- Settings -->
     <string name="settings">Einstellungen</string>
     <string name="warnings">Warnungen</string>
@@ -683,7 +795,7 @@
     <string name="privacy_phone">Alles bleibt hier</string>
     <string name="privacy_phone_text">Die App hat keine Berechtigung fürs Internet. Es gibt kein Konto und keine Auswertung, und niemand sonst bekommt deine Fahrten.</string>
     <string name="privacy_camera">Kamera</string>
-    <string name="privacy_camera_text">Jedes Bild wird im Speicher ausgewertet und sofort überschrieben. Gesichter und Kennzeichen werden nicht erkannt.</string>
+    <string name="privacy_camera_text">Jedes Bild wird im Speicher ausgewertet und sofort überschrieben, außer bei Unfallvideo und Gelände-Aufnahme. Gesichter und Kennzeichen werden nicht erkannt.</string>
     <string name="privacy_trips">Fahrten</string>
     <string name="privacy_trips_text">Tempo, Route und das Gesehene als einfache Formen, keine Bilder. Nur auf diesem Handy, nicht in dessen Sicherung. Richtest du ein neues Handy ein, kann Android Fahrten und Fahrtenbuch direkt dorthin übertragen. Löschst du eine einzelne Fahrt, bleibt ihre Zeile im Fahrtenbuch, mit Start und Ziel.</string>
     <string name="privacy_places">Orte</string>
@@ -695,9 +807,10 @@
     <string name="privacy_accident_text">Berichte, Fotos und Angaben über andere Beteiligte liegen nur auf diesem Handy, auch nicht in dessen Sicherung. Sind Orte erlaubt, fragt Android seinen Adressdienst nach der Unfallstelle. Löschen kannst du sie in der Unfallhilfe, „Alle Fahrten löschen“ lässt sie stehen.</string>
     <string name="privacy_video">Unfallvideo</string>
     <string name="privacy_video_text">Aus, bis du es einschaltest. Dann werden nur nach einem Vorfall die letzten Sekunden gesichert, für 14 Tage.</string>
+    <string name="privacy_offroad_text">Der Weg für die Rückfahrt bleibt auf diesem Handy. Nach einem Tag wird er gelöscht, sobald die App wieder läuft. Eine Aufnahme läuft nur, wenn du sie startest: Bilder ohne Ton, Bewegung, Ort und Höhe. Sie bleibt hier, bis du sie löschst, und wird nie von selbst verschickt.</string>
     <string name="privacy_link_text">Nur wenn du es einschaltest: Während der Fahrt gehen Tempo, Limit und Warnungen per Bluetooth direkt an dein zweites Handy, nie dein Standort. Gespeichert wird dort nichts.</string>
     <string name="privacy_delete">Löschen</string>
-    <string name="privacy_delete_text">Entfernt alle Fahrten, Aufzeichnungen, Vorfall-Videos und Fahrtenbucheinträge von diesem Handy. Autos und Einstellungen bleiben.</string>
+    <string name="privacy_delete_text">Entfernt alle Fahrten, Aufzeichnungen, Vorfall-Videos, Gelände-Aufnahmen samt Rückweg und Fahrtenbucheinträge von diesem Handy. Autos und Einstellungen bleiben.</string>
     <string name="privacy_delete_button">Alle Fahrten löschen</string>
     <string name="privacy_delete_ask">Alle Fahrten löschen?</string>
     <string name="privacy_delete_ask_text">Es gibt nirgends eine Kopie. Exportier vorher das Fahrtenbuch, falls du es noch brauchst.</string>

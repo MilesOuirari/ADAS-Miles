@@ -92,6 +92,14 @@ class DriveUiTest {
     @Test fun theDemoNeedsNoCamera() = assertNull(message(good, setOf(Problem.NO_CAMERA_PERMISSION), DrivePhase.DEMO))
     @Test fun whatCanWaitIsNotSaidWhileDriving() = assertNull(message(good, setOf(Problem.NOTIFICATIONS_OFF)))
 
+    /** A track has neither lanes nor signs. People and cars are there as well as on a road. */
+    @Test fun offRoadNothingIsSaidAboutLanesAndLimits() {
+        fun rough(kind: AlertKind, level: AlertLevel = AlertLevel.CAUTION) = DriveUiMaker().make(state(good.copy(speed = 40f, limit = Limit.Kmh(50, false), alert = alert(kind, level))), Samples.settings, pro, Samples.golf, format, offRoad = true)
+        for (kind in listOf(AlertKind.LANE_DRIFT, AlertKind.SPEEDING)) assertEquals(listOf(null, null, false), rough(kind).run { listOf(message, sign, tooFast) })
+        assertEquals(Message.Caution(AlertKind.TOO_CLOSE), rough(AlertKind.TOO_CLOSE).message)
+        for (kind in listOf(AlertKind.CLOSING_IN, AlertKind.PERSON_AHEAD)) assertEquals(Message.Critical(kind), rough(kind, AlertLevel.CRITICAL).message)
+    }
+
     @Test fun tooFastIsSaidBySignAndSpeedNotByWords() {
         val r = good.copy(speed = 140 / 3.6f, limit = Limit.Kmh(120, false), alert = alert(AlertKind.SPEEDING, AlertLevel.CAUTION))
         val x = ui(r)

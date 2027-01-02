@@ -8,6 +8,7 @@ import com.adasmiles.engine.Demo
 import com.adasmiles.engine.DriveNets
 import com.adasmiles.engine.Engine
 import com.adasmiles.engine.Networks
+import com.adasmiles.engine.OffRoadCore
 import com.adasmiles.engine.Source
 import java.io.Closeable
 
@@ -27,6 +28,8 @@ internal interface LiveEngine : LiveSource {
     fun cool(yes: Boolean) = Unit
     /** See [Engine.cameraOnly]. */
     fun cameraOnly(road: String, threads: Int): Boolean
+    /** See [Engine.offRoad]. */
+    val offRoad: OffRoadCore
     fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float)
     fun gps(nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float, heading: Float, accuracy: Float, speedAccuracy: Float)
     fun pressure(nanos: Long, hpa: Float)
@@ -45,13 +48,14 @@ internal class NativeEngine(private val engine: Engine = Engine()) : LiveEngine 
     override fun configure(car: CarProfile, settings: Settings) = engine.configure(car, settings)
     override fun tier(tier: Int, street: Int) = engine.tier(tier, street)
     override fun cameraOnly(road: String, threads: Int) = engine.cameraOnly(road, threads)
+    override val offRoad get() = engine.offRoad
     override fun cool(yes: Boolean) = Networks.phoneCool(yes)
     override fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float) = engine.imu(nanos, ax, ay, az, gx, gy, gz)
     override fun gps(nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float, heading: Float, accuracy: Float, speedAccuracy: Float) =
         engine.gps(nanos, lat, lon, altitude, speed, heading, accuracy, speedAccuracy)
     override fun pressure(nanos: Long, hpa: Float) = engine.pressure(nanos, hpa)
     override fun picture(frame: Frame) = with(frame) {
-        engine.picture(nanos, y, u, v, yStride, uvStride, uvStep, width, height, rotation, lens.fx, lens.fy, lens.cx, lens.cy)
+        engine.picture(nanos, y, u, v, yStride, uvStride, uvStep, width, height, rotation, lens.fx, lens.fy, lens.cx, lens.cy, exposureNanos, readoutNanos)
     }
     override fun pose() = engine.pose()
     override fun restorePose(pose: FloatArray) = engine.restorePose(pose)

@@ -1,6 +1,5 @@
 package com.adasmiles.ui.drive
 
-import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -35,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,7 +45,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -55,7 +52,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.core.content.getSystemService
 import com.adasmiles.contracts.ViewMode
 import com.adasmiles.ui.Covered
 import com.adasmiles.ui.R
@@ -71,6 +67,7 @@ import kotlinx.coroutines.delay
 @Immutable
 class DriveActions(
     val end: () -> Unit = {}, val nextView: () -> Unit = {}, val headUp: (() -> Unit)? = null, val destination: () -> Unit = {}, val incident: (() -> Unit)? = null,
+    val offRoad: (() -> Unit)? = null,
 )
 
 /**
@@ -85,13 +82,7 @@ fun DriveScreen(
 ) = CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
     val p = Miles.colors
     var touches by remember { mutableIntStateOf(0) }
-    var controls by remember { mutableStateOf(true) }
-    val exploring = LocalContext.current.getSystemService<AccessibilityManager>()?.isTouchExplorationEnabled == true
-    LaunchedEffect(touches, ui.standing) {
-        controls = true
-        // In front of a red light there is time to press something; with a screen reader there always has to be.
-        if (!ui.standing && !exploring) { delay(CONTROLS_MS); controls = false }
-    }
+    val controls = controlsShown(ui.standing, touches)
     LaunchedEffect(notice) { if (notice != null) { delay(NOTICE_MS); onNoticeSeen() } }
 
     BoxWithConstraints(
@@ -137,6 +128,7 @@ fun DriveScreen(
                     Messages(ui, notice, s, Modifier.align(Alignment.TopCenter).padding(horizontal = s.dp(14)))
                     if (extra != null) Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = s.dp(14))) { extra(s) }
                     if (actions.incident != null) DriveButton(Icons.record, stringResource(R.string.drive_incident), actions.incident, s, secondary.align(Alignment.BottomStart).padding(start = s.dp(14)))
+                    if (actions.offRoad != null) DriveButton(Icons.mountains, stringResource(R.string.offroad), actions.offRoad, s, secondary.align(Alignment.BottomEnd).padding(end = s.dp(14)))
                 }
                 AnimatedVisibility(controls, secondary, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.calm())) { ButtonColumn(actions, s) }
             }
@@ -157,9 +149,12 @@ fun DriveScreen(
                     Messages(ui, notice, s, Modifier.padding(horizontal = s.dp(16)).padding(top = s.dp(20)))
                 }
                 Spacer(Modifier.weight(1f))
-                if (actions.incident != null) DriveButton(
-                    Icons.record, stringResource(R.string.drive_incident), actions.incident, s, secondary.align(Alignment.End).padding(horizontal = s.dp(16)).padding(bottom = s.dp(12)),
-                )
+                // Left and right of the own car.
+                if (actions.incident != null || actions.offRoad != null) Row(secondary.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = s.dp(12))) {
+                    if (actions.offRoad != null) DriveButton(Icons.mountains, stringResource(R.string.offroad), actions.offRoad, s)
+                    Spacer(Modifier.weight(1f))
+                    if (actions.incident != null) DriveButton(Icons.record, stringResource(R.string.drive_incident), actions.incident, s)
+                }
                 if (extra != null) Box(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp).padding(bottom = s.dp(16))) { extra(s) }
                 Column(secondary.fillMaxWidth().onGloballyPositioned { bottom = 1 - it.boundsInRoot().top / height }.padding(horizontal = 16.dp).padding(bottom = s.dp(14))) {
                     TripValues(ui, s, Modifier.padding(horizontal = s.dp(4)))
@@ -264,5 +259,4 @@ private const val COLUMN = 344
 private const val BUTTONS = 112
 /** Share of the height in landscape where messages appear: cars far ahead stay below it. */
 private const val BAND = 0.24f
-private const val CONTROLS_MS = 8000L
 private const val NOTICE_MS = 4000L

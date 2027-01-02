@@ -27,6 +27,7 @@ import com.adasmiles.drive.Steps
 import com.adasmiles.drive.camera.CameraPicture
 import com.adasmiles.drive.incident.Incidents
 import com.adasmiles.drive.models.ModelPaths
+import com.adasmiles.drive.offroad.FakeRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,7 +77,7 @@ class FullPhoneTest {
 
     private fun control() = DriveControl(
         DriveParts(
-            app, engine = { FakeEngine(steps) }, demo = { FakeDemo().also { demos += it } }, camera = { _, turn, onFrame -> FakeCamera(turn, onFrame) }, speaker = { FakeSpeaker() },
+            app, recorder = { FakeRecorder() }, engine = { FakeEngine(steps) }, demo = { FakeDemo().also { demos += it } }, camera = { _, turn, onFrame -> FakeCamera(turn, onFrame) }, speaker = { FakeSpeaker() },
             encoder = { _, _ -> error("no video chip") }, models = { ModelPaths(listOf("small"), "signs") }, measured = { null }, nanos = steps.nanos, millis = steps.millis, pause = steps.pause,
         ),
         DriveStores(trips, files, Incidents(app, db.incidents(), TripFiles(File(app.noBackupFilesDir, "incidents"), "mp4")), PhoneMemory(preferences(app, "phone", scope)), MutableStateFlow(Settings()), Notifications(app)),

@@ -82,6 +82,8 @@ import com.adasmiles.ui.drive.DriveHost
 import com.adasmiles.ui.home.HomeScreen
 import com.adasmiles.ui.link.ReceiverScreen
 import com.adasmiles.ui.link.SecondPhoneScreen
+import com.adasmiles.ui.offroad.OffRoadNoticeScreen
+import com.adasmiles.ui.offroad.RecordingsScreen
 import com.adasmiles.ui.pro.ProScreen
 import com.adasmiles.ui.settings.AboutScreen
 import com.adasmiles.ui.settings.ChipsScreen
@@ -186,6 +188,9 @@ internal object Routes {
     const val ABOUT = "about"
     const val CHIPS = "chips"
     const val INCIDENTS = "incidents"
+    /** What to know before the mode is switched on. */
+    const val OFF_ROAD = "offroad"
+    const val RECORDINGS = "recordings"
     const val SECOND_PHONE = "secondphone"
     const val HEAD_UP = "headup"
     const val ACCIDENTS = "accidents"
@@ -307,6 +312,8 @@ private fun Graph(deps: UiDeps, nav: NavHostController, night: Boolean, onDestin
         composable(Routes.ABOUT) { AboutScreen(deps, go, back) }
         composable(Routes.CHIPS) { ChipsScreen(deps, back) }
         composable(Routes.INCIDENTS) { IncidentsScreen(deps, back) }
+        composable(Routes.OFF_ROAD) { OffRoadNoticeScreen(deps, back) }
+        composable(Routes.RECORDINGS) { RecordingsScreen(deps, back) }
         composable(Routes.SECOND_PHONE) { SecondPhoneScreen(deps, go, back) }
         composable(Routes.HEAD_UP) { ReceiverScreen(deps, back) }
         composable(Routes.ACCIDENTS) { AccidentsScreen(deps, go, back) }

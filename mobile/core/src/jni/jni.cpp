@@ -1,37 +1,18 @@
 /// Link between Native.kt and the core. Checks every argument that comes from
 /// Kotlin; no C++ exception may leave this file.
 
-#include "miles/demo.hpp"
-#include "miles/engine.hpp"
+#include "bridge.hpp"
 #include "miles/live_view.hpp"
-#include "miles/log.hpp"
 #include "miles/packet.hpp"
-#include "miles/trip.hpp"
-
-#include <atomic>
 #include <cmath>
-#include <exception>
-#include <jni.h>
 #ifdef __ANDROID__
 #include <android/asset_manager_jni.h>
 #endif
 
 using namespace miles;
+using namespace miles::jni;
 
 namespace {
-
-/// Common owner of all sources, so one handle type is enough.
-struct Holder {
-    std::unique_ptr<Engine>     engine;
-    std::unique_ptr<DemoDrive>  demo;
-    std::unique_ptr<TripReader> trip;
-    std::atomic<int> picture_w{1}, picture_h{1};
-    StateSource* source() const {
-        if (engine) return engine.get();
-        if (demo) return demo.get();
-        return trip.get();
-    }
-};
 
 struct View {
     jobject   assets = nullptr;        // keeps the AssetManager alive
@@ -39,31 +20,7 @@ struct View {
     LiveState state;                   // reused, GL thread only
 };
 
-Holder* holder(jlong h) { return reinterpret_cast<Holder*>(h); }
-Engine* engine(jlong h) { return h ? holder(h)->engine.get() : nullptr; }
-double  seconds(jlong nanos) { return static_cast<double>(nanos) * 1e-9; }
-
-/// Java stores text as UTF-16. The functions of JNI for UTF-8 use a variant that differs for emoji.
-std::string text(JNIEnv* env, jstring s) {
-    if (!s) return {};
-    std::vector<jchar> in(static_cast<size_t>(env->GetStringLength(s)));
-    env->GetStringRegion(s, 0, static_cast<jsize>(in.size()), in.data());
-    std::string out;
-    for (size_t i = 0; i < in.size(); ++i) {
-        uint32_t c = in[i];
-        if (c >= 0xD800 && c < 0xDC00 && i + 1 < in.size() && in[i + 1] >= 0xDC00 && in[i + 1] < 0xE000)
-            c = 0x10000 + ((c - 0xD800) << 10) + (in[++i] - 0xDC00u);
-        else if (c >= 0xD800 && c < 0xE000) c = '?';
-        const auto more = [&](int shift) { out += static_cast<char>(0x80 | ((c >> shift) & 0x3F)); };
-        if (c < 0x80) out += static_cast<char>(c);
-        else if (c < 0x800) { out += static_cast<char>(0xC0 | (c >> 6)); more(0); }
-        else if (c < 0x10000) { out += static_cast<char>(0xE0 | (c >> 12)); more(6); more(0); }
-        else { out += static_cast<char>(0xF0 | (c >> 18)); more(12); more(6); more(0); }
-    }
-    return out;
-}
-
-/// The other way. Whatever is not valid UTF-8, for example from a damaged file, becomes '?'.
+/// From UTF-8 to the text of Java. Whatever is not valid UTF-8, for example from a damaged file, becomes '?'.
 jstring javaText(JNIEnv* env, const std::string& s) {
     std::vector<jchar> out;
     for (size_t i = 0; i < s.size();) {
@@ -81,20 +38,6 @@ jstring javaText(JNIEnv* env, const std::string& s) {
         out.push_back(static_cast<jchar>(0xDC00 + ((c - 0x10000) & 0x3FF)));
     }
     return env->NewString(out.data(), static_cast<jsize>(out.size()));
-}
-
-template <class F, class R>
-R guard(const char* what, R failed, F&& f) {
-    try { return f(); }
-    catch (const std::exception& e) { logError("%s: %s", what, e.what()); }
-    catch (...) { logError("%s: unknown error", what); }
-    return failed;
-}
-
-jfloatArray floats(JNIEnv* env, const std::vector<float>& v) {
-    jfloatArray a = env->NewFloatArray(static_cast<jsize>(v.size()));
-    if (a && !v.empty()) env->SetFloatArrayRegion(a, 0, static_cast<jsize>(v.size()), v.data());
-    return a;
 }
 
 /// Reads the files of the 3D view from the app package. Empty = there is none.
@@ -124,8 +67,6 @@ const uint8_t* plane(JNIEnv* env, jobject buffer, int64_t need) {
 }
 
 } // namespace
-
-#define JNI(ret, name) extern "C" JNIEXPORT ret JNICALL Java_com_adasmiles_engine_Native_##name
 
 JNI(jlong, engineCreate)(JNIEnv*, jobject) {
     return guard("engineCreate", jlong{0}, [] {
@@ -212,7 +153,7 @@ JNI(void, enginePressure)(JNIEnv*, jobject, jlong h, jlong t, jfloat hpa) {
 
 JNI(jboolean, enginePicture)(JNIEnv* env, jobject, jlong h, jlong t, jobject y, jobject u, jobject v, jint y_stride,
                              jint uv_stride, jint uv_step, jint width, jint height, jint rotation,
-                             jfloat fx, jfloat fy, jfloat cx, jfloat cy) {
+                             jfloat fx, jfloat fy, jfloat cx, jfloat cy, jlong exposure, jlong readout) {
     return guard("enginePicture", jboolean{false}, [&]() -> jboolean {
         if (!engine(h) || width < 16 || height < 16 || width > 8192 || height > 8192 || y_stride < width ||
             uv_step < 1 || uv_step > 4 || uv_stride < 1 || !(fx > 0) || !(fy > 0)) return false;
@@ -228,6 +169,8 @@ JNI(jboolean, enginePicture)(JNIEnv* env, jobject, jlong h, jlong t, jobject y, 
         p.u = plane(env, u, need_uv);
         p.v = plane(env, v, need_uv);
         p.y_stride = y_stride; p.uv_stride = uv_stride; p.uv_step = uv_step;
+        p.exposure = static_cast<float>(seconds(exposure > 0 ? exposure : 0));
+        p.readout = static_cast<float>(seconds(readout > 0 ? readout : 0));
         if (!p.y || !p.u || !p.v) return false;
         holder(h)->picture_w = p.cam.width;
         holder(h)->picture_h = p.cam.height;

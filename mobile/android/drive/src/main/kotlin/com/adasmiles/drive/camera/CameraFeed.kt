@@ -48,6 +48,8 @@ internal interface RoadCamera {
     /** Call about once per second while open. */
     @MainThread fun second()
     fun tier(tier: Int)
+    /** 15 to 20 pictures per second, however much the phone could do. */
+    fun offRoad(on: Boolean) = Unit
 }
 
 /**
@@ -84,6 +86,7 @@ internal class CameraFeed(
 
     override val problem get() = watch.problem
     override fun tier(tier: Int) { pace.tier = tier }
+    override fun offRoad(on: Boolean) { pace.offRoad = on }
 
     override fun open() {
         if (wanted) return
@@ -212,14 +215,15 @@ internal class CameraFeed(
     private fun pass(image: ImageProxy) {
         val f = facts ?: return
         val stamp = image.imageInfo.timestamp
-        val nanos = CameraTime.toElapsed(stamp, f.realtime, SystemClock.elapsedRealtimeNanos(), System.nanoTime()) + exposures.shift(stamp)
+        val exposure = exposures.of(stamp)
+        val nanos = CameraTime.toElapsed(stamp, f.realtime, SystemClock.elapsedRealtimeNanos(), System.nanoTime()) + exposure.shift
         pictureAt = seconds()
         if (image.planes.size < 3 || !pace.take(nanos)) return
         val (y, u, v) = image.planes
         val rotation = MountAxes.bufferRotation(f.orientation, turn.degrees)
         val lens = f.lens?.forBuffer(image.width, image.height, crop) ?: CameraChoice.typicalLens(image.width, image.height)
         onFrame(Frame(nanos, y.buffer, u.buffer, v.buffer, y.rowStride, u.rowStride, u.pixelStride,
-            image.width, image.height, rotation, lens.turned(rotation)))
+            image.width, image.height, rotation, lens.turned(rotation), exposure.nanos, exposure.readout))
     }
 
     private fun stateChanged(s: CameraState) {

@@ -3,6 +3,7 @@ package com.adasmiles.drive.alerts
 import com.adasmiles.contracts.Alert
 import com.adasmiles.contracts.AlertKind
 import com.adasmiles.contracts.AlertLevel
+import com.adasmiles.contracts.Reading
 import com.adasmiles.contracts.Settings
 
 /** What to play and how to vibrate for one alert. */
@@ -16,6 +17,10 @@ internal data class Cue(
     override fun equals(other: Any?) = other is Cue && tone == other.tone && level == other.level && volume == other.volume && buzz.contentEquals(other.buzz)
     override fun hashCode() = 31 * tone.hashCode() + volume.hashCode()
 }
+
+/** Off the road there are neither lanes nor signs. The screen says nothing about them then, so nothing is heard either. */
+internal fun Reading.alertFor(s: Settings) =
+    if (s.offRoad && !demo && (alert.kind == AlertKind.LANE_DRIFT || alert.kind == AlertKind.SPEEDING)) Alert.None else alert
 
 /** Every alert sounds once, more urgent ones interrupt, less urgent ones never do. */
 internal class AlertPolicy {
@@ -50,6 +55,18 @@ internal class AlertPolicy {
         busyLevel = AlertLevel.INFO
         busyUntil = seconds + ToneMaker.millis(Tone.NOTE) / 1000.0
         return Cue(Tone.NOTE, if (s.vibration) buzz(AlertLevel.INFO) else null, AlertLevel.INFO, s.volume * s.volume)
+    }
+
+    fun busy(seconds: Double) = seconds < busyUntil
+
+    /** The driver's own limit of the tilt meter. It waits for every other sound, see [busy]; into a phone call it only vibrates. */
+    fun tilt(s: Settings, seconds: Double, inCall: () -> Boolean): Cue? {
+        val tone = if (!s.sound || s.volume <= 0f || inCall()) null else Tone.TILT
+        val buzz = if (s.vibration) buzz(AlertLevel.CAUTION) else null
+        if (tone == null && buzz == null) return null
+        busyLevel = AlertLevel.INFO
+        busyUntil = seconds + (tone?.let(ToneMaker::millis) ?: 0) / 1000.0
+        return Cue(tone, buzz, AlertLevel.INFO, s.volume * s.volume)
     }
 
     fun reset() { serial = 0; level = AlertLevel.NONE; busyUntil = 0.0; busyLevel = AlertLevel.NONE }

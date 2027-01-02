@@ -21,7 +21,7 @@ display; the two talk by Bluetooth.
 | `core/` | C++17: detection, direction and size of road users, tracking, lanes, the street around, self-calibration, traffic signs, warnings, trip file, 3D view. Runs on the phone and on the desktop |
 | `android/` | The app (Kotlin, Jetpack Compose) |
 | `models/` | Neural networks and their licences |
-| `docs/` | Methods, file formats, [the 3D view](docs/view.md), [networks on NPU and GPU](docs/acceleration.md), [the position of the camera](docs/calibration.md), [urgent warnings](docs/warnings.md), [test on the phone](docs/phone-test.md), [steps to the store](docs/launch.md) |
+| `docs/` | Methods, file formats, [the 3D view](docs/view.md), [networks on NPU and GPU](docs/acceleration.md), [the position of the camera](docs/calibration.md), [urgent warnings](docs/warnings.md), [test on the phone](docs/phone-test.md), [the off-road mode](docs/offroad.md), [steps to the store](docs/launch.md) |
 
 ## What it sees today
 
@@ -41,6 +41,7 @@ Measured on recorded drives and pictures, not yet on a phone.
 | Edges of the road | Up to 20 m ahead 0.1 to 0.2 m off if the edge is near our lane, 0.3 to 0.5 m if it is farther aside (median, one drive in a German city). In narrow streets of San Francisco up to 1 m, measured with the street network of version 1.0.2 |
 | Direction of people | Shown for a third to a half of them; for the others it is not certain |
 | Houses, side roads, junctions, street lamps | Mostly missing. A side road that is not drawn can still be there |
+| [Off-road mode](docs/offroad.md) | Lean of the car: 0.5 to 0.7 degrees off in half of the moments, 1.2 to 1.3 at most in 19 of 20 (one recorded hill). Way back with GPS in a recorded quarry, the driver made up: he stays within 2.5 to 4 m of the way in 9 of 10 moments. Without GPS the arrow goes after 10 to 13 seconds |
 
 Distances, warnings, houses, road edges and junctions need the position of the camera. The app finds it in about 5 seconds of driving, by day and at
 night, and in 1 to 2 seconds if the phone sits as in the last drive (see [calibration.md](docs/calibration.md)). How a warning comes about and how often it is

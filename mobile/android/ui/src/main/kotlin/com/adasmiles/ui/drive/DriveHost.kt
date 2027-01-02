@@ -31,6 +31,11 @@ import com.adasmiles.ui.UiDeps
 import com.adasmiles.ui.format
 import com.adasmiles.ui.link.SendScreen
 import com.adasmiles.ui.milesModel
+import com.adasmiles.ui.offroad.OffRoadDrive
+import com.adasmiles.ui.offroad.OffRoadNotice
+import com.adasmiles.ui.offroad.OffRoadSmallScreen
+import com.adasmiles.ui.offroad.RecordingNotice
+import com.adasmiles.ui.offroad.rememberOffRoadUi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -43,7 +48,9 @@ fun DriveHost(deps: UiDeps, night: Boolean, small: Boolean, destination: String?
     val car by deps.cars.active.collectAsStateWithLifecycle()
     val format = format
     val maker = remember { DriveUiMaker() }
-    val ui = remember(state, settings, pro, car, format) { maker.make(state, settings, pro, car, format) }
+    // The demo shows a road, and without the other side there is nothing to show.
+    val rough = deps.offRoad.takeIf { settings.offRoad && state.phase != DrivePhase.DEMO }
+    val ui = remember(state, settings, pro, car, format, rough) { maker.make(state, settings, pro, car, format, offRoad = rough != null) }
 
     DisposableEffect(Unit) {
         deps.system.keepScreenOn(true)
@@ -58,7 +65,8 @@ fun DriveHost(deps: UiDeps, night: Boolean, small: Boolean, destination: String?
             SceneLook(if (settings.view == ViewMode.CAMERA) ViewMode.CHASE else settings.view, night, car.paint, simple = small || settings.powerSaving || state.waiting, surroundings = settings.surroundings, covered = covered), modifier,
         )
     }
-    if (small) { SmallScreen(ui, picture); return }
+    val offRoad = if (rough != null) rememberOffRoadUi(state, ui, settings, deps.now) else null
+    if (small) { if (offRoad != null) OffRoadSmallScreen(offRoad, ui) else SmallScreen(ui, picture = picture); return }
 
     val model = milesModel { DriveViewModel(deps) }
     val panel by model.panel.collectAsStateWithLifecycle()
@@ -67,6 +75,8 @@ fun DriveHost(deps: UiDeps, night: Boolean, small: Boolean, destination: String?
         // Android lets the drive use camera and GPS in the background only if it began while the app was on the screen.
         if (destination != null && state.phase == DrivePhase.DRIVING) { onDestinationTaken(); model.navigateTo(destination) }
     }
+    // Pages to read do not stay in front of a moving car.
+    LaunchedEffect(ui.standing, panel) { if (!ui.standing && (panel == DrivePanel.OFF_ROAD || panel == DrivePanel.RECORDING)) model.close() }
     // Back does not end a drive by mistake; the button does it on purpose.
     BackHandler { if (panel != DrivePanel.NONE) model.close() }
 
@@ -82,18 +92,24 @@ fun DriveHost(deps: UiDeps, night: Boolean, small: Boolean, destination: String?
             }
             DrivePanel.SECOND_PHONE -> UnderAlert(ui) { SendScreen(deps, model::close) }
             DrivePanel.HEAD_UP -> HeadUpScreen(ui, settings.headUpFlipped, model::close)
+            DrivePanel.OFF_ROAD -> UnderAlert(ui) { OffRoadNotice(model::acceptOffRoad, model::close) }
+            DrivePanel.RECORDING -> UnderAlert(ui) { RecordingNotice(model::recordAfterNotice, model::close) }
             DrivePanel.NONE -> {
                 val clock by produceState(format.clock(deps.now()), format) {
                     while (true) { value = format.clock(deps.now()); delay(1000) }
                 }
-                DriveScreen(
+                val notice = if (refused == DriveViewModel.Refusal.NOT_WHILE_DRIVING) stringResource(R.string.drive_not_moving) else null
+                if (rough != null && offRoad != null) UnderAlert(ui) { OffRoadDrive(offRoad, ui, rough, model, clock, notice) }
+                else DriveScreen(
                     ui, if (ui.demo && settings.view == ViewMode.CAMERA) ViewMode.CHASE else settings.view, clock,
                     DriveActions(
                         end = model::end, nextView = model::nextView, destination = { model.open(DrivePanel.DESTINATION, ui.standing) },
                         headUp = if (pro.has(ProFeature.HEAD_UP)) ({ model.open(DrivePanel.HEAD_UP_HELP, ui.standing) }) else null,
                         incident = if (settings.incidentVideo && !ui.demo) model::saveIncident else null,
+                        // Where the road ends one stops anyway, to lock the differential or to look. The camera view has its own tools in that place.
+                        offRoad = if (deps.offRoad != null && ui.standing && !ui.demo && settings.view != ViewMode.CAMERA) ({ if (settings.offRoadNoticeSeen) model.switchOffRoad(true) else model.open(DrivePanel.OFF_ROAD, ui.standing) }) else null,
                     ),
-                    notice = if (refused == DriveViewModel.Refusal.NOT_WHILE_DRIVING) stringResource(R.string.drive_not_moving) else null,
+                    notice = notice,
                     onNoticeSeen = model::refusalSeen,
                     extra = if (settings.view == ViewMode.CAMERA && !ui.demo) ({ s -> CameraTools(state.reading, settings.showDiagnostics, model::recalibrate, s, deps.chips, settings.cameraOnly, model::switchCameraOnly) }) else null,
                     picture = picture,

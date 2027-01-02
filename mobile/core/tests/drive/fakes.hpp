@@ -33,6 +33,8 @@ inline std::atomic<int>   sight{0};
 inline std::atomic<int>   scene_ms{0};               ///< How long one look at the street takes
 inline std::atomic<bool>  scene_works{true}, knows_lights{false};
 inline std::atomic<int>   close_shows{-1};           ///< Surface that fills a closeup of a vehicle, -1 = nothing can be told
+inline std::atomic<int>   mount_turns{0}, mount_kind{0};   ///< How often the phone was turned in its holder, and MountTurn::Kind of it
+inline std::atomic<float> mount_pitch{0};            ///< By how much [rad]
 
 // Questions.
 inline std::atomic<int>   looks{0}, crops{0}, sign_looks{0}, lane_looks{0}, resets{0}, restored{0};
@@ -43,12 +45,15 @@ inline std::atomic<int>   closeups{0}, close_width{0}; ///< Looks at a part of t
 inline std::atomic<int>   scene_looks{0}, map_updates{0}, map_looks{0}, map_lights{0}, map_resets{0}, map_disorder{0};
 inline std::atomic<float> map_line{0}, map_y{0};     ///< Left lane border and first road user the map was given
 inline std::atomic<int>   closer{-1};                ///< Closer looks per picture that were asked for
+inline std::atomic<int>   steep{0};                  ///< Filters for the own movement that expect steep ground
 
 inline void clear() {
     detector_ms = 0; gap = 40; closing = 0; car = true; reliable = true; sees = true; learning = false; limit = 0; sight = 0; drift = 0;
     scene_ms = 0; scene_works = true; knows_lights = false; close_shows = -1; closeups = 0;
     scene_looks = map_updates = map_looks = map_lights = map_resets = map_disorder = 0; closer = -1;
     looks = crops = sign_looks = lane_looks = resets = restored = 0;
+    mount_turns = mount_kind = steep = 0;
+    mount_pitch = 0;
 }
 
 } // namespace fake
@@ -218,10 +223,21 @@ void advance(Surroundings& s, float speed, float, float dt) {
 }
 
 /// Speed straight from GPS; not safe for several threads, like the real one.
-struct MotionFilter::Impl { EgoMotion e; long samples = 0; };
+struct MotionFilter::Impl { EgoMotion e; long samples = 0; bool steep = false; };
 MotionFilter::MotionFilter() : impl_(std::make_unique<Impl>()) {}
 MotionFilter::~MotionFilter() = default;
-void MotionFilter::reset() { *impl_ = Impl(); }
+void MotionFilter::reset() { const bool steep = impl_->steep; *impl_ = Impl(); impl_->steep = steep; }
+void MotionFilter::setOffRoad(bool on) { fake::steep += static_cast<int>(on) - static_cast<int>(impl_->steep); impl_->steep = on; }
+uint32_t MotionFilter::mountTurns() const { return static_cast<uint32_t>(fake::mount_turns.load()); }
+bool MotionFilter::mountTurn(uint32_t after, MountTurn& out) const {
+    if (after >= mountTurns()) return false;
+    out = MountTurn();
+    out.serial = after + 1;
+    out.t = impl_->e.t;
+    out.kind = static_cast<MountTurn::Kind>(fake::mount_kind.load());
+    out.pitch = fake::mount_pitch;
+    return true;
+}
 void MotionFilter::pushImu(Time t, const Vec3& a, const Vec3& g) { impl_->e.t = t; impl_->e.accel = a.x; impl_->e.yaw_rate = g.z; ++impl_->samples; }
 void MotionFilter::pushGps(const GpsFix& f) { impl_->e.speed = f.speed; impl_->e.speed_sigma = 0.2f; impl_->e.gps_ok = true; impl_->e.lat = f.lat; impl_->e.lon = f.lon; }
 void MotionFilter::pushPressure(Time, float) {}

@@ -14,6 +14,7 @@ import com.adasmiles.contracts.Settings
 import com.adasmiles.contracts.SharedMoment
 import com.adasmiles.contracts.Sight
 import com.adasmiles.contracts.SightReason
+import com.adasmiles.drive.alerts.alertFor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -97,8 +98,8 @@ internal fun DriveState.shared(s: Settings): SharedMoment {
     val r = reading
     return SharedMoment(
         demo = phase == DrivePhase.DEMO || r?.demo == true,
-        speed = r?.speed, limit = r?.limit ?: Limit.Unknown, speedMarginKmh = s.speedMarginKmh, miles = s.miles,
-        alert = r?.alert?.copy(track = 0) ?: Alert.None,
+        speed = r?.speed, limit = r?.limit?.takeIf { !s.offRoad || r.demo } ?: Limit.Unknown, speedMarginKmh = s.speedMarginKmh, miles = s.miles,
+        alert = r?.alertFor(s)?.copy(track = 0) ?: Alert.None,
         headway = r?.headway, leadReliable = r?.leadReliable == true,
         sight = r?.sight ?: Sight.GOOD, sightReason = r?.sightReason ?: SightReason.NONE,
         calibrated = r?.calibrated == true, problems = problems, rest = restAfterS != null, waiting = waiting,

@@ -41,6 +41,13 @@ internal class Alerts(private val speaker: Speaker) {
 
     @Synchronized fun hint(settings: Settings, seconds: Double) { policy.hint(settings, seconds, speaker::inCall)?.let(speaker::play) }
 
+    /** False: another sound is playing. */
+    @Synchronized fun tilt(settings: Settings, seconds: Double): Boolean {
+        if (policy.busy(seconds)) return false
+        policy.tilt(settings, seconds, speaker::inCall)?.let(speaker::play)
+        return true
+    }
+
     @Synchronized fun open() { policy.reset(); speaker.open() }
     @Synchronized fun close() = speaker.close()
 

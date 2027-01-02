@@ -1,5 +1,6 @@
 package com.adasmiles.ui.drive
 
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -57,6 +60,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.getSystemService
 import com.adasmiles.contracts.AlertKind
 import com.adasmiles.ui.R
 import com.adasmiles.ui.design.Icons
@@ -80,6 +84,8 @@ class DriveScale(val u: Float) {
     fun dp(v: Int): Dp = (v * u).dp
     fun text(v: Int): TextUnit = maxOf(READABLE, v * u).sp
     fun digits(v: Int): TextUnit = maxOf(72f, v * u).sp
+    /** A large number that stands beside others. */
+    fun figure(v: Int): TextUnit = maxOf(38f, v * u).sp
 
     companion object {
         const val READABLE = 21f
@@ -127,23 +133,32 @@ fun GapLine(gap: GapUi, s: DriveScale, modifier: Modifier = Modifier) {
 
 /** The message that is due, except the critical one. */
 @Composable
-fun MessageBand(message: Message, s: DriveScale, modifier: Modifier = Modifier) {
-    val p = Miles.colors
+fun MessageBand(message: Message, s: DriveScale, modifier: Modifier = Modifier, slim: Boolean = false) {
     val w = message.words
-    val loud = message is Message.Caution
-    val worry = message is Message.Trouble || message is Message.PoorSight
+    Band(
+        w.icon, stringResource(w.title), w.detail?.let { stringResource(it) }, s, modifier, loud = message is Message.Caution, worry = message is Message.Trouble || message is Message.PoorSight,
+        progress = (message as? Message.Learning)?.progress, slim = slim,
+    )
+}
+
+/** One thing to say, with its sign. [loud]: wants something from the driver now. [worry]: something is missing. [slim]: for a narrow place, where the lines need the room below the sign. */
+@Composable
+internal fun Band(icon: ImageVector, title: String, detail: String?, s: DriveScale, modifier: Modifier = Modifier, loud: Boolean = false, worry: Boolean = false, progress: Float? = null, slim: Boolean = false) {
+    val p = Miles.colors
     val ink = if (loud) p.onCaution else p.ink
+    val sign = @Composable { Icon(icon, null, Modifier.size(s.dp(if (slim) { if (loud) 40 else 28 } else if (loud) 48 else 34)), tint = if (loud) p.onCaution else if (worry) p.cautionInk else p.accentInk) }
+    val name = @Composable { Text(title, style = Type.drive(s.text(if (loud) 28 else 22)), color = ink) }
     Row(
         modifier.clip(RoundedCornerShape(s.dp(18))).background(if (loud) p.caution else p.panel.copy(alpha = 0.94f))
             .semantics(mergeDescendants = true) { liveRegion = if (loud) LiveRegionMode.Assertive else LiveRegionMode.Polite }
-            .padding(horizontal = s.dp(18), vertical = s.dp(if (loud) 16 else 12)),
+            .padding(horizontal = s.dp(if (slim) 14 else 18), vertical = s.dp(if (loud) 16 else 12)),
         Arrangement.spacedBy(s.dp(14)), Alignment.CenterVertically,
     ) {
-        Icon(w.icon, null, Modifier.size(s.dp(if (loud) 48 else 34)), tint = if (loud) p.onCaution else if (worry) p.cautionInk else p.accentInk)
+        if (!slim) sign()
         Column(Modifier.weight(1f, fill = false), Arrangement.spacedBy(s.dp(2))) {
-            Text(stringResource(w.title), style = Type.drive(s.text(if (loud) 28 else 22)), color = ink)
-            if (message is Message.Learning) Meter(message.progress, Modifier.widthIn(max = s.dp(220)).padding(vertical = s.dp(6)), height = s.dp(6))
-            if (w.detail != null) Text(stringResource(w.detail), style = Type.drive(s.text(20), strong = false), color = if (loud) ink else p.quiet)
+            if (slim) Row(horizontalArrangement = Arrangement.spacedBy(s.dp(10)), verticalAlignment = Alignment.CenterVertically) { sign(); name() } else name()
+            if (progress != null) Meter(progress, Modifier.widthIn(max = s.dp(220)).padding(vertical = s.dp(6)), height = s.dp(6))
+            if (detail != null) Text(detail, style = Type.drive(s.text(20), strong = false), color = if (loud) ink else p.quiet)
         }
     }
 }
@@ -200,19 +215,42 @@ fun TripValue(value: String, name: String, s: DriveScale, modifier: Modifier = M
     Text(name, style = Type.drive((16 * s.u).coerceAtLeast(15f).sp, strong = false), color = Miles.colors.quiet, maxLines = 1, softWrap = false)
 }
 
+/** [on]: for something that stays on until the next touch; null = a button that only does something. [edge]: room beside the word, less of it where five have to fit. */
 @Composable
-fun DriveButton(icon: ImageVector, label: String, onClick: () -> Unit, s: DriveScale, modifier: Modifier = Modifier) = Column(
-    modifier.sizeIn(minWidth = Space.driveTouch, minHeight = Space.driveTouch).clip(RoundedCornerShape(s.dp(18))).background(Miles.colors.panel.copy(alpha = 0.94f)).border(Space.hair, Miles.colors.line, RoundedCornerShape(s.dp(18)))
-        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = s.dp(6), vertical = s.dp(8)),
-    Arrangement.spacedBy(s.dp(3), Alignment.CenterVertically), Alignment.CenterHorizontally,
-) {
-    Icon(icon, null, Modifier.size(s.dp(32)), tint = Miles.colors.ink)
-    Text(label, style = Type.drive((15 * s.u).coerceAtLeast(14f).sp), color = Miles.colors.ink, maxLines = 1, softWrap = false)
+fun DriveButton(icon: ImageVector, label: String, onClick: () -> Unit, s: DriveScale, modifier: Modifier = Modifier, on: Boolean? = null, edge: Int = EDGE) {
+    val p = Miles.colors
+    val ink = if (on == true) p.onAccent else p.ink
+    Column(
+        modifier.sizeIn(minWidth = Space.driveTouch, minHeight = Space.driveTouch).clip(RoundedCornerShape(s.dp(18)))
+            .background(if (on == true) p.accent else p.panel.copy(alpha = 0.94f)).border(Space.hair, p.line, RoundedCornerShape(s.dp(18)))
+            .then(if (on == null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.toggleable(on, role = Role.Switch) { onClick() })
+            .padding(horizontal = s.dp(edge), vertical = s.dp(8)),
+        Arrangement.spacedBy(s.dp(3), Alignment.CenterVertically), Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, Modifier.size(s.dp(32)), tint = ink)
+        Text(label, style = Type.drive((15 * s.u).coerceAtLeast(14f).sp), color = ink, maxLines = 1, softWrap = false)
+    }
+}
+
+/**
+ * True while the buttons are there: always while standing, otherwise for some seconds after the last of the [touches].
+ * With a screen reader they always stay.
+ */
+@Composable
+internal fun controlsShown(standing: Boolean, touches: Int): Boolean {
+    var shown by remember { mutableStateOf(true) }
+    val exploring = LocalContext.current.getSystemService<AccessibilityManager>()?.isTouchExplorationEnabled == true
+    LaunchedEffect(touches, standing) {
+        shown = true
+        // In front of a red light there is time to press something; with a screen reader there always has to be.
+        if (!standing && !exploring) { delay(CONTROLS_MS); shown = false }
+    }
+    return shown
 }
 
 /** Ends the drive after a long press, or after a second tap within a few seconds. One touch by mistake does nothing. */
 @Composable
-fun EndButton(onEnd: () -> Unit, s: DriveScale, modifier: Modifier = Modifier) {
+fun EndButton(onEnd: () -> Unit, s: DriveScale, modifier: Modifier = Modifier, edge: Int = EDGE) {
     val p = Miles.colors
     var armed by remember { mutableStateOf(false) }
     val filled = remember { Animatable(0f) }
@@ -241,7 +279,7 @@ fun EndButton(onEnd: () -> Unit, s: DriveScale, modifier: Modifier = Modifier) {
                     scope.launch { filled.snapTo(0f) }
                     when (released) { null -> { armed = false; end() }; true -> tapped(); false -> Unit }
                 })
-            }.padding(horizontal = s.dp(6), vertical = s.dp(8)),
+            }.padding(horizontal = s.dp(edge), vertical = s.dp(8)),
         Arrangement.spacedBy(s.dp(3), Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
         val ink = if (armed) p.onAlarm else p.ink
@@ -250,5 +288,7 @@ fun EndButton(onEnd: () -> Unit, s: DriveScale, modifier: Modifier = Modifier) {
     }
 }
 
+private const val CONTROLS_MS = 8000L
+private const val EDGE = 6
 private const val HOLD_MS = 900L
 private const val ARMED_MS = 4000L

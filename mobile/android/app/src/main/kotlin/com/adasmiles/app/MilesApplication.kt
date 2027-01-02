@@ -21,6 +21,7 @@ class MilesApplication : Application() {
         deps = UiDeps(
             s.controller, s.trips, s.cars, s.settings, s.pro, s.navigation, AppViews(s), system, s.accidents,
             IncidentVideos(s.incidents), BuildConfig.VERSION_NAME, getString(R.string.provider).trim(), secondPhone = s.secondPhone, chips = s.chips,
+            offRoad = s.offRoad,
         )
     }
     private fun processName(): String =

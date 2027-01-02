@@ -3,7 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Asked at runtime -->
-    <!-- Sees the road. Pictures are analysed on the phone and never stored or sent. -->
+    <!-- Sees the road. Pictures are analysed on the phone and never sent. They are stored only as video if the driver
+         switches on "incident video" or starts the off-road recorder. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Speed, route and logbook. Android 12 and later want both to be requested together;
          the app needs the exact one because approximate positions carry no speed. -->
@@ -89,6 +90,13 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/shared_files" />
         </provider>
+
+        <!-- Hands one off-road recording to the app the driver has chosen in the share sheet, as a zip file that is made while it is read. -->
+        <provider
+            android:name=".offroad.RecordingProvider"
+            android:authorities="${applicationId}.recordings"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <service
             android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"

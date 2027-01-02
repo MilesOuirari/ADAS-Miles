@@ -28,6 +28,7 @@ import com.adasmiles.drive.car.CarBluetooth
 import com.adasmiles.drive.car.CarEvent
 import com.adasmiles.drive.incident.Incidents
 import com.adasmiles.drive.models.ModelPaths
+import com.adasmiles.drive.offroad.FakeRecorder
 import com.adasmiles.drive.storage.CarStore
 import com.adasmiles.drive.storage.MilesDatabase
 import com.adasmiles.drive.storage.TripFiles
@@ -96,7 +97,7 @@ class DriveControlTest {
         shadowOf(app.getSystemService(LocationManager::class.java)).setProviderEnabled(LocationManager.GPS_PROVIDER, true)
         trips = TripStore(app, db, files, { _, _ -> slowAddress?.await(); places++; "Dorf" }, { from, to, _ -> File(to).writeText(File(from).readText() + " without places"); true }, steps.millis)
         val parts = DriveParts(
-            app, engine = { FakeEngine(steps).apply(prepare).also { engines += it } }, demo = { FakeDemo().also { demos += it } },
+            app, recorder = { FakeRecorder() }, engine = { FakeEngine(steps).apply(prepare).also { engines += it } }, demo = { FakeDemo().also { demos += it } },
             camera = { _, turn, onFrame -> FakeCamera(turn, onFrame).also { cameras += it } },
             speaker = { FakeSpeaker().also { speakers += it } }, encoder = { _, _ -> error("no video chip") },
             models = { models() }, measured = { measured(it) }, nanos = steps.nanos, millis = steps.millis, pause = steps.pause,

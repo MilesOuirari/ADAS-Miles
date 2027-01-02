@@ -39,6 +39,8 @@ internal class TripStore(
     private val replayExport: ReplayExport,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : TripRepository {
+    /** What else tells where the driver was. */
+    @Volatile var alsoDelete: () -> Unit = {}
     private val dao = db.trips()
     private val book = db.logbook()
     /** One export at a time: two with the same name would write into one file. */
@@ -180,6 +182,7 @@ internal class TripStore(
         }
         withContext(Dispatchers.IO) {
             files.deleteAll()
+            alsoDelete()
             SharedFiles.clear(context)
         }
     }

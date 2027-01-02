@@ -26,10 +26,15 @@ import com.adasmiles.contracts.EdgeSpot
 import com.adasmiles.contracts.LightColour
 import com.adasmiles.contracts.Limit
 import com.adasmiles.contracts.Look
+import com.adasmiles.contracts.OffRoad
+import com.adasmiles.contracts.PlaceSource
 import com.adasmiles.contracts.ProKind
 import com.adasmiles.contracts.ProStatus
 import com.adasmiles.contracts.Problem
+import com.adasmiles.contracts.Reading
 import com.adasmiles.contracts.Receiving
+import com.adasmiles.contracts.RecorderMode
+import com.adasmiles.contracts.RecorderState
 import com.adasmiles.contracts.RoadUser
 import com.adasmiles.contracts.SeenLight
 import com.adasmiles.contracts.SeenRoadUser
@@ -41,13 +46,18 @@ import com.adasmiles.contracts.SightReason
 import com.adasmiles.contracts.SolidBox
 import com.adasmiles.contracts.Spot
 import com.adasmiles.contracts.ViewMode
+import com.adasmiles.contracts.WayBack
+import com.adasmiles.contracts.WayBackState
 import com.adasmiles.ui.sample.FakeApp
+import com.adasmiles.ui.sample.FakeOffRoad
+import com.adasmiles.ui.sample.OffRoadSamples
 import com.adasmiles.ui.sample.Samples
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
+import kotlinx.coroutines.awaitCancellation
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -65,6 +75,8 @@ class Shot(val name: String, val device: Device, val app: () -> FakeApp, val dri
 class Steps(private val rule: ComposeTestRule, val app: FakeApp) {
     private fun find(what: String) = rule.onAllNodes((hasText(what) or hasContentDescription(what)) and hasClickAction())
     fun tap(what: String, last: Boolean = false) { (if (last) find(what).onLast() else find(what).onFirst()).let { n -> runCatching { n.performScrollTo() }; n.performClick() }; rule.waitForIdle() }
+    /** Scrolls to it without touching it. */
+    fun show(what: String) { find(what).onFirst().performScrollTo(); rule.waitForIdle() }
     fun down(times: Int = 1) { repeat(times) { rule.onAllNodes(hasScrollAction()).onLast().performTouchInput { swipeUp(startY = height * 0.9f, endY = height * 0.12f, durationMillis = 900) } }; rule.waitForIdle() }
     fun type(text: String) { rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput(text); rule.waitForIdle() }
     /** Trips are read from the disk in the background: the slider may come a moment later. */
@@ -271,7 +283,89 @@ class ScreensTest(private val shot: Shot) {
             add(Shot("accidenttrouble", Device.Tall, { FakeApp(views = StillViews, grants = AppPermission.entries.associateWith { Grant.ASKABLE }).apply { system.phone = false; accidents.here = null; accidents.unsaved.value = true } }) { tap("Unfallhilfe"); tap("Unfallhilfe starten"); tap("Überspringen"); tap("112 anrufen") })
         }
 
+        /** The display for rough ground in every state it knows. */
+        private fun offRoad() = buildList {
+            val all = listOf(Device.Tall, Device.Wide, Device.DayEnglish, Device.DayWide, Device.Small, Device.SmallWide, Device.Tablet, Device.TabletTall, Device.Arabic)
+            val few = listOf(Device.Tall, Device.Wide, Device.DayEnglish, Device.DayWide)
+            val narrow = few + Device.SmallWide + Device.Small
+            val out = OffRoadSamples.forward
+            val back = OffRoadSamples.back
+            fun shot(name: String, l: Device, o: OffRoad?, left: Float? = o?.way?.left, aside: Float = 0f, standing: Boolean = false, ground: Boolean = false, pip: Boolean = false, page: Boolean = false, fake: FakeOffRoad = FakeOffRoad(way = OffRoadSamples.way(left, aside), ground = OffRoadSamples.ground), settings: Settings = OffRoadSamples.settings, reading: (Reading) -> Reading = { it }, steps: Steps.() -> Unit = {}) =
+                add(Shot("off-$name", l, { FakeApp(OffRoadSamples.drive(if (ground) o?.copy(sees = true) else o, standing).let { it.copy(reading = reading(it.reading!!)) }, settings, views = StillViews, offRoad = fake) }, driving = !pip && !page, pip = pip, steps = steps))
+            for (l in all) {
+                shot("out", l, out)
+                shot("back", l, back)
+                shot("unknown", l, OffRoad(), fake = FakeOffRoad(way = null), reading = { it.copy(speed = null) })
+                shot("background", l, back, ground = true)
+            }
+            for (l in listOf(Device.Tall, Device.Wide, Device.Tablet, Device.TabletTall, Device.DayEnglish, Device.DayWide, Device.Small, Device.SmallWide)) {
+                shot("outground", l, out, ground = true)
+                shot("limit", l, back.copy(side = -26.4f, nose = -33.1f))
+                shot("standing", l, out.copy(zeroed = false), standing = true)
+            }
+            for (l in narrow) {
+                shot("limitside", l, out.copy(side = 26.4f))
+                shot("notzero", l, out.copy(zeroed = false))
+                shot("unsure", l, back.copy(way = back.way.copy(state = WayBackState.UNSURE, arrow = null, bend = null, bendIn = null, sigma = 41f), placeSigma = 41f))
+                shot("starting", l, out.copy(place = PlaceSource.STARTING, placeSigma = null, heading = null, altitude = null, climbed = null, way = WayBack()), fake = FakeOffRoad(way = null))
+                shot("lost", l, back.copy(place = PlaceSource.LOST, placeSigma = null, way = back.way.copy(state = WayBackState.UNSURE, arrow = null, bend = null, bendIn = null)))
+                shot("beside", l, back.copy(way = back.way.copy(state = WayBackState.BESIDE, aside = 34f, arrow = 71f, bend = null, bendIn = null)), aside = -34f)
+                shot("arrived", l, back.copy(side = 1.2f, nose = -2.4f, way = back.way.copy(state = WayBackState.ARRIVED, arrow = null, left = 4f, bend = null, bendIn = null)), standing = true)
+                shot("critical", l, back.copy(side = -26f), reading = { it.copy(alert = Alert(AlertKind.PERSON_AHEAD, AlertLevel.CRITICAL, 1, 1)) })
+                shot("caution", l, back, reading = { it.copy(alert = Alert(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 1, 1)) })
+                shot("high", l, out.copy(altitude = 1874f, climbed = -612f))
+                shot("record", l, back.copy(recorder = RecorderState(RecorderMode.RUNNING, 1523, 1_690_000_000)))
+                shot("hidden", l, back.copy(recorder = RecorderState(RecorderMode.RUNNING, 4523, 1_690_000_000))) { later(9000) }
+            }
+            for (l in narrow) {
+                shot("silent", l, back.copy(place = PlaceSource.LOST, placeSigma = null, zeroed = false, way = back.way.copy(state = WayBackState.UNSURE, arrow = null, bend = null, bendIn = null)), reading = { it.copy(sight = Sight.BLIND, sightReason = SightReason.COVERED) })
+                shot("rough", l, back.copy(place = PlaceSource.ROUGH, placeSigma = 40f))
+                shot("zeroold", l, out.copy(zeroOld = true), standing = true)
+                shot("unsurestanding", l, back.copy(way = back.way.copy(state = WayBackState.UNSURE, arrow = null, bend = null, bendIn = null, sigma = 41f), placeSigma = 41f), standing = true)
+                shot("nodirection", l, out.copy(place = PlaceSource.ROUGH, heading = null), fake = FakeOffRoad(way = OffRoadSamples.withoutDirection()))
+            }
+            for (l in few) {
+                shot("zerooldask", l, out.copy(zeroOld = true), standing = true, page = true) { tap(l.t("Auf null", "Set zero")) }
+                shot("detour", l, back, fake = FakeOffRoad(way = OffRoadSamples.detour()))
+                shot("coasting", l, back.copy(place = PlaceSource.COASTING))
+                shot("pale", l, back.copy(place = PlaceSource.COASTING)) { app.now += 3000; app.drive.state.value = OffRoadSamples.drive(back.copy(place = PlaceSource.COASTING, side = -7.2f)) }
+                shot("hot", l, out.copy(recorder = RecorderState(RecorderMode.PAUSED_HOT, 1523)))
+                shot("full", l, out.copy(recorder = RecorderState(RecorderMode.FULL, 1523)))
+                shot("failed", l, out.copy(recorder = RecorderState(RecorderMode.FAILED, 2)))
+                shot("learning", l, out, reading = { it.copy(calibration = 0.4f, calibrated = false) })
+                shot("blind", l, out, reading = { it.copy(sight = Sight.BLIND, sightReason = SightReason.COVERED) })
+                shot("fast", l, out.copy(speed = 117 / 3.6f, side = 0f, nose = -0.3f, altitude = 1874f, climbed = -612f, way = out.way.copy(recorded = 23_400f)), settings = OffRoadSamples.settings.copy(miles = l.qualifiers.startsWith("en")))
+                shot("far", l, back.copy(way = back.way.copy(left = 23_400f, bendIn = 1_240f), placeSigma = 90f))
+                shot("zero", l, out.copy(zeroed = false), standing = true, page = true) { tap(l.t("Auf null", "Set zero")) }
+                shot("new", l, out, standing = true, page = true) { tap(l.t("Neuer Weg", "New way")) }
+            }
+            for (l in listOf(Device.Pip, Device.Pip.copy(name = "pipday", qualifiers = "en-rGB-w240dp-h135dp-land-notnight-xhdpi"), Device.Pip.copy(name = "pip43", qualifiers = "de-rDE-w200dp-h150dp-land-night-xhdpi"))) {
+                shot("out", l, out, pip = true)
+                shot("limit", l, out.copy(side = 27f), pip = true)
+                shot("record", l, out.copy(recorder = RecorderState(RecorderMode.RUNNING, 4523)), pip = true)
+                shot("recordcaution", l, out.copy(recorder = RecorderState(RecorderMode.RUNNING, 1523)), pip = true, reading = { it.copy(alert = Alert(AlertKind.TOO_CLOSE, AlertLevel.CAUTION, 1, 1)) })
+                shot("recordhot", l, out.copy(recorder = RecorderState(RecorderMode.PAUSED_HOT, 1523)), pip = true)
+                shot("unknown", l, null, pip = true, reading = { it.copy(speed = null) })
+                shot("critical", l, out, pip = true, reading = { it.copy(alert = Alert(AlertKind.PERSON_AHEAD, AlertLevel.CRITICAL, 1, 1)) })
+            }
+            for (l in pages + Device.SmallWide) {
+                val settings = l.t("Einstellungen", "Settings")
+                val off = { FakeApp(views = StillViews, offRoad = FakeOffRoad(OffRoadSamples.recordings)) }
+                val recordings = l.t("Aufnahmen", "Recordings")
+                add(Shot("off-notice", l, off) { tap(settings); tap(l.t("Gelände-Modus", "Off-road mode")) })
+                add(Shot("off-notice-1", l, off) { tap(settings); tap(l.t("Gelände-Modus", "Off-road mode")); down() })
+                shot("recordnotice", l, out, standing = true, page = true) { tap(l.t("Aufnahme", "Record")) }
+                add(Shot("off-settings", l, { FakeApp(settings = OffRoadSamples.settings, views = StillViews) }) { tap(settings); show(recordings) })
+                add(Shot("off-recordings", l, off) { tap(settings); tap(recordings) })
+                add(Shot("off-packing", l, { off().apply { this.offRoad!!.packed = { awaitCancellation() } } }) { tap(settings); tap(recordings); tap(l.t("Teilen", "Share")) })
+                add(Shot("off-privacy", l, off) { tap(settings); tap(l.t("Datenschutz", "Privacy")); down(); show(l.t("Alle Fahrten löschen", "Delete all trips")) })
+            }
+            add(Shot("off-recordingsnone", Device.Tall, { FakeApp(views = StillViews) }) { tap("Einstellungen"); tap("Aufnahmen") })
+            add(Shot("off-recordingsall", Device.Tall, { FakeApp(views = StillViews, offRoad = FakeOffRoad(OffRoadSamples.recordings)) }) { tap("Einstellungen"); tap("Aufnahmen"); tap("Alle Aufnahmen löschen") })
+            for (l in listOf(Device.Tall, Device.Wide, Device.DayEnglish, Device.SmallWide)) add(Shot("off-entry", l, { app(standing) }, driving = true))
+        }
+
         @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun shots(): List<Shot> = (drives() + first() + rest() + accidents()).let { all -> System.getProperty("miles.only")?.let { o -> all.filter { Regex(o).containsMatchIn(it.toString()) } } ?: all }
+        fun shots(): List<Shot> = (drives() + offRoad() + first() + rest() + accidents()).let { all -> System.getProperty("miles.only")?.let { o -> all.filter { Regex(o).containsMatchIn(it.toString()) } } ?: all }
     }
 }

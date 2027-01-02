@@ -48,7 +48,8 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
     override suspend fun update(change: (Settings) -> Settings) = turn.withLock {
         try {
             store.edit { p ->
-                val new = tidy(change(if (unsaved) state.value else read(p)))
+                val old = if (unsaved) state.value else read(p)
+                val new = tidy(oneMode(old, change(old)))
                 write(p, new)
                 state.value = new
                 unsaved = true
@@ -89,6 +90,10 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
         val secondPhone = booleanPreferencesKey("secondPhone")
         val holderPhone = stringPreferencesKey("holderPhone")
         val cameraOnly = booleanPreferencesKey("cameraOnly")
+        val offRoad = booleanPreferencesKey("offRoad")
+        val tiltSideLimit = intPreferencesKey("tiltSideLimit")
+        val tiltNoseLimit = intPreferencesKey("tiltNoseLimit")
+        val offRoadNoticeSeen = booleanPreferencesKey("offRoadNoticeSeen")
 
         fun read(p: Preferences): Settings {
             val d = Settings()
@@ -106,6 +111,8 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
                 p[powerSaving] ?: d.powerSaving, p[surroundings] ?: d.surroundings, p[showDiagnostics] ?: d.showDiagnostics,
                 p[remindBreak] ?: d.remindBreak,
                 p[secondPhone] ?: d.secondPhone, p[holderPhone] ?: d.holderPhone, p[cameraOnly] ?: d.cameraOnly,
+                p[offRoad] ?: d.offRoad, p[tiltSideLimit] ?: d.tiltSideLimit, p[tiltNoseLimit] ?: d.tiltNoseLimit,
+                p[offRoadNoticeSeen] ?: d.offRoadNoticeSeen,
             ))
         }
 
@@ -123,13 +130,19 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : Settin
             p[powerSaving] = s.powerSaving; p[surroundings] = s.surroundings; p[showDiagnostics] = s.showDiagnostics
             p[remindBreak] = s.remindBreak
             p[secondPhone] = s.secondPhone; p[holderPhone] = s.holderPhone; p[cameraOnly] = s.cameraOnly
+            p[offRoad] = s.offRoad; p[tiltSideLimit] = s.tiltSideLimit; p[tiltNoseLimit] = s.tiltNoseLimit
+            p[offRoadNoticeSeen] = s.offRoadNoticeSeen
         }
+
+        /** One mode takes the motion sensors away that the other one needs: what was switched on last wins. */
+        fun oneMode(old: Settings, new: Settings) = if (new.offRoad && new.cameraOnly && old.cameraOnly && !old.offRoad) new.copy(cameraOnly = false) else new
 
         /** Warnings depend on these: never pass on a value outside the documented range. */
         fun tidy(s: Settings) = s.copy(
             volume = s.volume.within(0f, 1f, 1f), sensitivity = s.sensitivity.within(0.7f, 1.3f, 1f),
             headUpBrightness = s.headUpBrightness.within(0f, 1f, 1f),
             speedMarginKmh = s.speedMarginKmh.coerceIn(0, 30), keepReplayDays = s.keepReplayDays.coerceAtLeast(0),
+            tiltSideLimit = s.tiltSideLimit.coerceIn(5, 45), tiltNoseLimit = s.tiltNoseLimit.coerceIn(5, 45), offRoad = s.offRoad && !s.cameraOnly,
         )
 
         fun Float.within(low: Float, high: Float, fallback: Float) = if (isNaN()) fallback else coerceIn(low, high)

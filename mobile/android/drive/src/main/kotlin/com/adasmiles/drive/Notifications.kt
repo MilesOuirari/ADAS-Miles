@@ -11,7 +11,7 @@ import androidx.core.app.NotificationManagerCompat
 
 /** Every notification of the app. */
 internal class Notifications(private val context: Context) {
-    enum class Drive { RUNNING, NO_CAMERA, NO_WARNINGS, BLIND, TOO_HOT, WAITING, SAVING }
+    enum class Drive { RUNNING, RECORDING, NO_CAMERA, NO_WARNINGS, BLIND, TOO_HOT, WAITING, SAVING }
 
     private val manager = NotificationManagerCompat.from(context)
     val allowed get() = manager.areNotificationsEnabled()
@@ -31,6 +31,7 @@ internal class Notifications(private val context: Context) {
     fun drive(what: Drive): Notification {
         val (title, text) = when (what) {
             Drive.RUNNING -> R.string.drive_running to R.string.drive_running_text
+            Drive.RECORDING -> R.string.drive_recording to R.string.drive_recording_text
             Drive.NO_CAMERA -> R.string.drive_running to R.string.drive_no_camera_text
             Drive.NO_WARNINGS -> R.string.drive_running to R.string.drive_no_warnings_text
             Drive.BLIND -> R.string.drive_running to R.string.drive_blind_text

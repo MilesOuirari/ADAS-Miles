@@ -69,6 +69,7 @@ fun PrivacyScreen(deps: UiDeps, go: (String) -> Unit, back: () -> Unit) {
         Fact(Icons.share, R.string.privacy_share, R.string.privacy_share_text)
         Fact(Icons.help, R.string.accident_help, R.string.privacy_accident_text)
         Fact(Icons.record, R.string.privacy_video, R.string.privacy_video_text)
+        Fact(Icons.mountains, R.string.offroad, R.string.privacy_offroad_text)
         Fact(Icons.bluetooth, R.string.link, R.string.privacy_link_text)
         Section(stringResource(R.string.privacy_delete))
         Hint(stringResource(R.string.privacy_delete_text), Modifier.padding(vertical = Space.s))

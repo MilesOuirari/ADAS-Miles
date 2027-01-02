@@ -44,12 +44,12 @@ class ToneMakerTest {
     }
 
     @Test fun `urgent sounds are louder than hints`() {
-        val hints = listOf(Tone.NOTE, Tone.SIGHT, Tone.GO, Tone.SPEED).maxOf { loudness(all.getValue(it)) }
+        val hints = listOf(Tone.NOTE, Tone.SIGHT, Tone.GO, Tone.SPEED, Tone.TILT).maxOf { loudness(all.getValue(it)) }
         for (t in listOf(Tone.CAUTION, Tone.BRAKE, Tone.PERSON)) assertTrue("$t", loudness(all.getValue(t)) > 2 * hints)
     }
 
     @Test fun `sounds can be told apart by pitch or length`() {
-        val pitches = listOf(185.0, 494.0, 523.0, 659.0, 784.0, 988.0, 1319.0, 1760.0, 2093.0, 2349.0)
+        val pitches = listOf(185.0, 392.0, 494.0, 523.0, 659.0, 784.0, 988.0, 1319.0, 1760.0, 2093.0, 2349.0)
         val main = all.mapValues { (_, s) -> pitches.maxBy { pitch(s, it) } }
         val keys = main.map { (t, p) -> p to ToneMaker.millis(t) / 100 }
         assertEquals("$main", keys.size, keys.toSet().size)

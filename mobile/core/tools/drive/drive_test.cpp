@@ -12,10 +12,13 @@
  * --record keeps what the detector saw, so that replay can repeat tracking and warnings without the pictures.
  * --eye <road.tflite> takes the own movement from the camera alone, as the switch "Camera only" does.
  * --pose pitch,yaw,roll,height starts with a position of an earlier drive.
+ * --offroad <way file> switches the off-road mode on, with --ground <tflite> also its network; imu.csv then counts as what the sensors deliver.
+ * --street N is the tier of the scene network (0 = almost rests, as the app does in the off-road mode).
  * --slower N imitates a phone that needs N times the computing time: pictures that come during the analysis are lost.
  */
 #include "miles/engine.hpp"
 #include "miles/log.hpp"
+#include "miles/offroad.hpp"
 #include "recording.hpp"
 #include <algorithm>
 #include <chrono>
@@ -45,11 +48,18 @@ std::vector<std::vector<double>> table(const std::string& path) {
     return rows;
 }
 
+/// Of this thread alone, so that other programs on the computer do not count [ms].
+double worked() {
+    timespec t{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return 1e3 * static_cast<double>(t.tv_sec) + 1e-6 * static_cast<double>(t.tv_nsec);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     std::map<std::string, std::string> o{{"--size", "1164x874"}, {"--focal", "910"}, {"--every", "2"}, {"--slower", "0"},
-                                         {"--threads", "2"}, {"--tier", "1"}, {"--car", "1.85,1.7,0"}};
+                                         {"--threads", "2"}, {"--tier", "1"}, {"--street", "2"}, {"--car", "1.85,1.7,0"}};
     for (int i = 1; i + 1 < argc; i += 2) o[argv[i]] = argv[i + 1];
     if (!o.count("--drive") || !o.count("--detector") || !o.count("--out")) {
         std::fprintf(stderr, "usage: see drive_test.cpp\n");
@@ -71,7 +81,14 @@ int main(int argc, char** argv) {
     config.warnings.lane_drift = true;
     Engine engine;
     if (!engine.start(config)) { std::fprintf(stderr, "engine did not start\n"); return 1; }
-    engine.setTier(std::atoi(o["--tier"].c_str()));
+    engine.setTier(std::atoi(o["--tier"].c_str()), std::atoi(o["--street"].c_str()));
+    const bool rough = o.count("--offroad") > 0;
+    if (rough) {
+        OffRoadConfig c;
+        c.way_file = o["--offroad"];
+        c.ground_model = o["--ground"];
+        if (!engine.setOffRoad(&c)) return 1;
+    }
 
     if (o.count("--eye") && !engine.setCameraOnly(o["--eye"])) return 1;
     if (o.count("--pose")) {
@@ -99,13 +116,14 @@ int main(int argc, char** argv) {
     const double slower = std::strtod(o["--slower"].c_str(), nullptr);
     Time busy_until = -1e18;
     size_t i_imu = 0, i_gps = 0, i_baro = 0, n = 0;
-    std::vector<double> times;
+    std::vector<double> times, own;
     auto f = [](const std::vector<double>& r, size_t i) { return static_cast<float>(r[i]); };
     for (; n < frames.size() && std::fread(buffer.data(), 1, buffer.size(), stdin) == buffer.size(); ++n) {
         const Time t = frames[n][0];
         for (; i_imu < imu.size() && imu[i_imu][0] <= t; ++i_imu) {
             const auto& r = imu[i_imu];
             engine.imu(r[0], {f(r, 1), f(r, 2), f(r, 3)}, {f(r, 4), f(r, 5), f(r, 6)});
+            if (rough) { engine.accel(r[0], {f(r, 1), f(r, 2), f(r, 3)}); engine.gyro(r[0], {f(r, 4), f(r, 5), f(r, 6)}); }
         }
         for (; i_gps < gps.size() && gps[i_gps][0] <= t; ++i_gps) {
             const auto& r = gps[i_gps];
@@ -132,7 +150,9 @@ int main(int argc, char** argv) {
             p.y_stride = w; p.uv_stride = w / 2; p.uv_step = 1;
             const auto a = std::chrono::steady_clock::now();
             const std::clock_t work = std::clock();
+            const double before = worked();
             engine.picture(p);
+            own.push_back(worked() - before);
             ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
             times.push_back(ms);
             busy_until = t + slower * static_cast<double>(std::clock() - work) / CLOCKS_PER_SEC;
@@ -162,8 +182,9 @@ int main(int argc, char** argv) {
     if (o.count("--trip") && !engine.stopTrip()) return 1;
     if (!times.empty()) {
         std::sort(times.begin(), times.end());
-        std::printf("%zu pictures, %zu analysed, median %.1f ms, 95%% %.1f ms\n", n, times.size(), times[times.size() / 2],
-                    times[times.size() * 95 / 100]);
+        std::sort(own.begin(), own.end());
+        std::printf("%zu pictures, %zu analysed, median %.1f ms, 95%% %.1f ms, work of the vision thread %.2f ms\n", n, times.size(), times[times.size() / 2],
+                    times[times.size() * 95 / 100], own[own.size() / 2]);
     }
     return n > 0 ? 0 : 1;
 }

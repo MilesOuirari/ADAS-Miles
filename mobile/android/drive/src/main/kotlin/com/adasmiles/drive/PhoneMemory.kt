@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.adasmiles.contracts.OffRoadPacket
 import kotlinx.coroutines.flow.first
 import java.io.IOException
 
@@ -40,8 +41,26 @@ internal class PhoneMemory(private val store: DataStore<Preferences>) {
         } catch (_: IOException) { /* The next drive learns it again. */ }
     }
 
+    /** What the off-road mode learned about the phone in this car and position, above all the zero of its tilt meter. Null = nothing. */
+    suspend fun offRoad(car: Long, turn: Int): FloatArray? = try {
+        store.data.first()[rough(car, turn)]?.split(' ')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == OffRoadPacket.KEPT && it.none(Float::isNaN) }?.toFloatArray()
+    } catch (_: IOException) { null }
+
+    suspend fun keepOffRoad(car: Long, turn: Int, values: FloatArray) {
+        // Infinite is how the core says that it does not know how exact a value is.
+        if (values.size != OffRoadPacket.KEPT || values.any(Float::isNaN)) return
+        try { store.edit { it[rough(car, turn)] = values.joinToString(" ") } } catch (_: IOException) { /* The driver sets zero again. */ }
+    }
+
+    /** The phone was moved: of this car nothing is true any more, in no position. */
+    suspend fun forgetOffRoad(car: Long) {
+        try { store.edit { p -> TURNS.forEach { p -= rough(car, it) } } } catch (_: IOException) { }
+    }
+
     private companion object {
         const val POSE_SIZE = 6
+        val TURNS = listOf(0, 90, 180, 270)
+        fun rough(car: Long, turn: Int) = stringPreferencesKey("offRoad.$car.$turn")
         val pose = stringPreferencesKey("pose")
         val carId = longPreferencesKey("carId")
         val turn = intPreferencesKey("turn")

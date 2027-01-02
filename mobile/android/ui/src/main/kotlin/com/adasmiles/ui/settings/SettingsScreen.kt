@@ -52,6 +52,8 @@ import com.adasmiles.ui.design.TextButton
 import com.adasmiles.ui.design.Type
 import com.adasmiles.ui.format
 import com.adasmiles.ui.milesModel
+import com.adasmiles.ui.offroad.OffRoadSection
+import com.adasmiles.ui.offroad.withCameraOnly
 import com.adasmiles.ui.pro.planText
 import java.util.Currency
 import kotlin.math.abs
@@ -96,11 +98,13 @@ fun SettingsScreen(deps: UiDeps, go: (String) -> Unit) {
         SwitchRow(stringResource(R.string.incident_keep), s.incidentVideo, { v -> if (v) video = true else model.change { it.copy(incidentVideo = false) } }, detail = stringResource(R.string.incident_about), last = deps.incidents == null)
         if (deps.incidents != null) ListRow(stringResource(R.string.incidents), icon = Icons.record, onClick = { go(Routes.INCIDENTS) }, last = true, trailing = { more() })
 
+        if (deps.offRoad != null) OffRoadSection(s, model::change, go)
+
         Section(stringResource(R.string.set_app))
         ListRow(stringResource(R.string.accident_help), detail = stringResource(R.string.accident_help_text), icon = Icons.help, onClick = { go(Routes.ACCIDENTS) }, trailing = { more() })
         ListRow(stringResource(R.string.privacy), icon = Icons.shield, onClick = { go(Routes.PRIVACY) }, trailing = { more() })
         ListRow(stringResource(R.string.about), icon = Icons.info, onClick = { go(Routes.ABOUT) }, trailing = { more() })
-        SwitchRow(stringResource(R.string.camera_only), s.cameraOnly, { v -> model.change { it.copy(cameraOnly = v) } }, detail = stringResource(R.string.camera_only_text))
+        SwitchRow(stringResource(R.string.camera_only), s.cameraOnly, { v -> model.change { it.withCameraOnly(v) } }, detail = stringResource(R.string.camera_only_text))
         SwitchRow(stringResource(R.string.set_diagnosis), s.showDiagnostics, { v -> model.change { it.copy(showDiagnostics = v) } }, detail = stringResource(R.string.set_diagnosis_text), last = deps.chips == null)
         if (deps.chips != null) ListRow(stringResource(R.string.chips), detail = stringResource(R.string.chips_row), icon = Icons.phone, onClick = { go(Routes.CHIPS) }, last = true, trailing = { more() })
     }
@@ -123,7 +127,7 @@ private fun currencyName(code: String): String {
 }
 
 @Composable
-private fun Named(name: String, detail: String? = null, content: @Composable () -> Unit) {
+internal fun Named(name: String, detail: String? = null, content: @Composable () -> Unit) {
     Text(name, Modifier.padding(top = Space.m, bottom = if (detail == null) Space.s else 2.dp))
     if (detail != null) Hint(detail, Modifier.padding(bottom = Space.s))
     content()

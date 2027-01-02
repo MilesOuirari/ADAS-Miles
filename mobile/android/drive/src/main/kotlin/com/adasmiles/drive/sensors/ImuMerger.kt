@@ -42,6 +42,21 @@ internal class ImuMerger(
     private companion object { const val MAX_GYRO_AGE = 100_000_000L }
 }
 
+/** Lets about 100 samples per second through, however fast and uneven they come. */
+internal class Thinner {
+    private var last = Long.MIN_VALUE / 2
+
+    fun take(nanos: Long): Boolean {
+        // An earlier time: the clock of the sensor began again.
+        if (nanos >= last && nanos - last < GAP) return false
+        last = nanos
+        return true
+    }
+
+    /** Less than 10 ms, because nothing comes exactly in time: sensors with 100 per second lose nothing. */
+    private companion object { const val GAP = 7_000_000L }
+}
+
 /** Shaking of the phone: tells a car with running engine from a parked one while GPS is silent. */
 internal class ShakeMeter {
     private var mean = 9.81f

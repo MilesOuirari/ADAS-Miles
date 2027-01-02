@@ -80,6 +80,18 @@ object Icons {
     val home = icon("home", "M4.5,11L12,4.5l7.5,6.5M6.5,9.5v10h11v-10M10.3,19.3v-5h3.4v5")
     val work = icon("work", "M5,20V5h8.5v15M13.5,10H19v10M3.5,20h17M8,8.5h2.5M8,12h2.5M8,15.5h2.5M16.2,13.5v0.01M16.2,16.5v0.01")
 
+    // Off-road
+    val mountains = icon("mountains", "M2.5,18.5L8.8,7L15,18.5zM12.2,13.2L15.6,8.3L21.5,18.5H15")
+    /** An angle on level ground. */
+    val tilt = icon("tilt", "M20.5,18.5h-17L18,8M13,18.5a9.5,9.5 0 0,0 -1.8,-5.6")
+    /** Spirit level. */
+    val level = icon("level", "M4,8h16a1.2,1.2 0 0,1 1.2,1.2v5.6a1.2,1.2 0 0,1 -1.2,1.2H4a1.2,1.2 0 0,1 -1.2,-1.2V9.2A1.2,1.2 0 0,1 4,8zM8.6,8v8M15.4,8v8", dot(12.0, 12.0, 1.9))
+    val compass = icon("compass", dot(12.0, 12.0, 8.5) + "M15.8,8.2l-2.2,5.4l-5.4,2.2l2.2,-5.4z")
+    val wayBack = icon("wayback", "M7.5,20V9.5a4.7,4.7 0 0,1 9.4,0v7.3M12.9,13l4,4l4,-4", stroke = 2f)
+    val flag = icon("flag", "M6,20.5V4M6,4.8h11.5l-2.6,3.8l2.6,3.8H6")
+    val bendLeft = icon("bendleft", "M17.5,20v-7.5a3.5,3.5 0 0,0 -3.5,-3.5H5.5M9.7,4.8L5.3,9l4.4,4.2", stroke = 2.2f)
+    val bendRight = icon("bendright", "M6.5,20v-7.5a3.5,3.5 0 0,1 3.5,-3.5h8.5M14.3,4.8L18.7,9l-4.4,4.2", stroke = 2.2f)
+
     // After an accident
     /** Lifebuoy. */
     val help = icon("help", dot(12.0, 12.0, 8.5) + dot(12.0, 12.0, 3.4) + "M6,6l3.5,3.5M18,6l-3.5,3.5M6,18l3.5,-3.5M18,18l-3.5,-3.5")

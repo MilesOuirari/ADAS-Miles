@@ -21,6 +21,15 @@ constexpr double kUnknown     = 6;      ///< Speed with a larger sigma counts as
 constexpr double kSettling    = 15;     ///< Until the attitude is exact after a new start [s]
 constexpr double kPressStep   = 0.2;    ///< Barometer samples are averaged over this time [s]
 
+/// How much the ground can lean before it must be the phone that was turned.
+struct Ground {
+    double slope, bank;                 ///< Beyond these, the second against the average [m/m], [rad]
+    double patience;                    ///< For this long [s]
+    double level;                       ///< How far gradients usually are from zero [m/m]
+    double shown;                       ///< Largest gradient that is given out [m/m]
+};
+constexpr Ground kRoads{0.35, 0.25, 1, 0.2, 0.4}, kOffRoad{0.9, 0.7, 3, 0.6, 0.9};
+
 constexpr double sq(double v) { return v * v; }
 bool finite(const Vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 V3   wide(const Vec3& v) { return {v.x, v.y, v.z}; }
@@ -50,6 +59,7 @@ struct MotionFilter::Impl {
     bool levelled = false;              ///< Inertial samples can be used
     Time now      = 0;                  ///< The state belongs to this moment
     Time odd      = -1;                 ///< Time stamp that did not fit, waiting for a second one
+    const Ground* ground = &kRoads;
     bool imu_seen = false;              ///< Since the last GPS fix
 
     // Collecting the first samples to find out what is level
@@ -268,7 +278,7 @@ void MotionFilter::Impl::check(double dt) {
     // Roads are nearly level on average. This weak knowledge keeps the attitude
     // bounded in long tunnels and gives a gradient when there is no height at all.
     since_slope += dt;
-    if (since_slope >= 1) { correct([&] { est.assumeSlope(0, 0.2); }); since_slope = 0; }
+    if (since_slope >= 1) { correct([&] { est.assumeSlope(0, ground->level); }); since_slope = 0; }
 
     slope_ok = est.sigma(SPEED) < 3 && est.climbSigma() < (slope_ok ? 0.016 : 0.012);
 
@@ -277,9 +287,9 @@ void MotionFilter::Impl::check(double dt) {
         bank += std::max(dt / bank_time, share(dt, 60)) * (est[BANK] - bank);
     }
     // No road is that steep: somebody has turned the phone.
-    const bool impossible = std::fabs(slope) > 0.35 || std::fabs(est[BANK] - bank) > 0.25;
+    const bool impossible = std::fabs(slope) > ground->slope || std::fabs(est[BANK] - bank) > ground->bank;
     tilted = impossible ? tilted + dt : 0;
-    if (tilted > 1) lose(now);
+    if (tilted > ground->patience) lose(now);
 }
 
 // ---------------------------------------------------------------- phone turned in its holder
@@ -535,8 +545,12 @@ void MotionFilter::Impl::pressure(Time t, float hpa) {
 
 MotionFilter::MotionFilter() : impl_(new Impl) {}
 MotionFilter::~MotionFilter() = default;
-void MotionFilter::setOffRoad(bool on) {}
-void MotionFilter::reset() { *impl_ = Impl(); }
+void MotionFilter::setOffRoad(bool on) { impl_->ground = on ? &kOffRoad : &kRoads; }
+void MotionFilter::reset() {
+    const Ground* ground = impl_->ground;                  // a wish of the driver, nothing that was learned
+    *impl_ = Impl();
+    impl_->ground = ground;
+}
 void MotionFilter::pushImu(Time t, const Vec3& accel, const Vec3& gyro) { impl_->imu(t, accel, gyro); }
 void MotionFilter::pushGps(const GpsFix& fix) { impl_->gps(fix); }
 void MotionFilter::pushPressure(Time t, float hpa) { impl_->pressure(t, hpa); }
@@ -560,7 +574,7 @@ EgoMotion MotionFilter::at(Time t) const {
     e.lateral     = static_cast<float>(m.lateral);
     e.yaw_rate    = static_cast<float>(m.yaw_rate);
     e.pitch_offset = static_cast<float>(m.pitch);
-    e.slope       = static_cast<float>(std::clamp(m.slope, -0.4, 0.4));
+    e.slope       = static_cast<float>(std::clamp(m.slope, -s.ground->shown, s.ground->shown));
     e.slope_valid = s.slope_ok && ahead < 2;
     e.gps_ok      = s.have_fix && t - s.fix.t < 2.5 && s.fix.accuracy < 50;
     if (s.place.known()) {

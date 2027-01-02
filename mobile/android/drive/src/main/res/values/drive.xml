@@ -5,6 +5,8 @@
     <string name="drive_channel_about">Shown while you drive, with a button to end the drive. Always silent.</string>
     <string name="drive_running">Drive in progress</string>
     <string name="drive_running_text">Warnings are on, also while another app is in front.</string>
+    <string name="drive_recording">Recording off the road</string>
+    <string name="drive_recording_text">Camera pictures, motion and place are being stored. Warnings are on.</string>
     <string name="drive_no_camera_text">Speed and trip are recorded. The camera is off, so there are no warnings about traffic.</string>
     <string name="drive_no_warnings_text">The camera does not work right now, so there are no warnings about traffic. Speed and trip go on.</string>
     <string name="drive_blind_text">The camera sees nothing, so there are no warnings about traffic. Speed and trip go on.</string>
@@ -31,7 +33,7 @@
 
     <!-- Shown before Android asks -->
     <string name="permission_camera">Camera</string>
-    <string name="permission_camera_reason">The camera watches the road: vehicles ahead, lanes and speed limit signs. The pictures are analysed on your phone only. They are not stored, unless you switch on videos of incidents yourself.</string>
+    <string name="permission_camera_reason">The camera watches the road: vehicles ahead, lanes and speed limit signs. The pictures are analysed on your phone only. They are not stored, unless you switch on videos of incidents or start an off-road recording yourself.</string>
     <string name="permission_location">Precise location</string>
     <string name="permission_location_reason">GPS gives your exact speed and the route of your trips. It is used only during a drive, also while another app is in front or the screen is off. Your trips stay on your phone. Only to find the addresses of start and destination, Android sends these two points to its address service. You can switch that off.</string>
     <string name="permission_notifications">Notifications</string>

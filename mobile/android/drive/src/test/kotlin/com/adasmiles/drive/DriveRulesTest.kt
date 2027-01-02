@@ -12,6 +12,7 @@ import com.adasmiles.drive.ParkedWatch.Course.DRIVING
 import com.adasmiles.drive.ParkedWatch.Course.OVER
 import com.adasmiles.drive.ParkedWatch.Course.WAITING
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -21,12 +22,12 @@ class DriveRulesTest {
     /** Runs one second per step until the drive is over; returns every change with its second. */
     private fun courses(
         seconds: Int, shaking: (Int) -> Float? = { 0f }, charging: (Int) -> Boolean = { false }, gone: (Int) -> Boolean = { false }, gravity: (Int) -> FloatArray? = { null },
-        speed: (Int) -> Float?,
+        offRoad: Boolean = false, speed: (Int) -> Float?,
     ): List<Pair<Int, ParkedWatch.Course>> {
         val w = ParkedWatch()
         val all = mutableListOf<Pair<Int, ParkedWatch.Course>>()
         for (i in 0..seconds) {
-            val c = w.update(1000.0 + i, speed(i), shaking(i), charging(i), gone(i), gravity(i))
+            val c = w.update(1000.0 + i, speed(i), shaking(i), charging(i), gone(i), gravity(i), offRoad)
             if (c != (all.lastOrNull()?.second ?: DRIVING)) all += i to c
             if (c == OVER) break
         }
@@ -61,6 +62,30 @@ class DriveRulesTest {
 
     @Test fun `walking around with the phone is not driving`() {
         assertEquals(listOf(100 + 300 to WAITING, 100 + 2700 to OVER), courses(5000, shaking = { 3f }) { if (it <= 100) 14f else 1.5f })
+    }
+
+    @Test fun `off the road creeping and shaking are driving`() {
+        val usual = { _: Int -> floatArrayOf(0f, 9.5f, 2.4f) }
+        assertEquals("hard shaking looks like steps on a road", listOf(300 to WAITING), courses(1000, shaking = { 2f }, gravity = usual) { 1.2f })
+        assertEquals(NOTHING, courses(1199, shaking = { 2f }, gravity = usual, offRoad = true) { 1.2f })
+        assertEquals("the phone charges", NOTHING, courses(3600, shaking = { 2f }, charging = { true }, gravity = usual, offRoad = true) { 1.2f })
+        assertEquals("a better piece now and then", NOTHING, courses(7200, shaking = { 2f }, gravity = usual, offRoad = true) { if (it % 900 < 5) 3f else 1.2f })
+        assertEquals("over stones", NOTHING, courses(3600, gravity = usual, offRoad = true) { 0.6f })
+        assertEquals("the engine runs, for example in a rest", NOTHING, courses(3600, shaking = { 0.4f }, gravity = usual, offRoad = true) { 0f })
+        assertEquals("parked", listOf(100 + 300 to WAITING, 100 + 2700 to OVER), courses(5000, gravity = usual, offRoad = true) { if (it <= 100) 3f else 0.1f })
+        assertEquals("taken along on foot", listOf(100 + 300 to WAITING, 100 + 2700 to OVER),
+            courses(5000, shaking = { if (it <= 100) 1f else 3f }, gravity = { if (it <= 100) usual(0) else floatArrayOf(3f, -9f, -2f) }, offRoad = true) { if (it <= 100) 3f else 1.5f })
+    }
+
+    @Test fun `off the road too the drive ends for who walks around with the phone upright`() {
+        val usual = { _: Int -> floatArrayOf(0f, 9.5f, 2.4f) }
+        fun foot(gone: Boolean) = courses(6000, shaking = { if (it <= 100) 1f else if (it % 200 < 20) 0.5f else 2f }, gone = { gone && it > 100 }, gravity = usual, offRoad = true) { if (it <= 100) 3f else if (it % 200 < 20) 0f else 1.5f }
+        assertEquals("the radio of the car is gone", listOf(100 + 300 to WAITING, 100 + 2700 to OVER), foot(gone = true))
+        val alone = foot(gone = false)
+        assertEquals(listOf(WAITING, OVER), alone.map { it.second })
+        assertTrue("$alone", alone[0].first in 1300..1700 && alone[1].first in 3700..4200)
+        assertEquals("only the radio was switched off", NOTHING, courses(3600, shaking = { 0.5f }, gone = { it > 100 }, gravity = usual, offRoad = true) { 1.2f })
+        assertEquals("on better ground", listOf(400 to WAITING, 900 to DRIVING), courses(1000, shaking = { 2f }, gone = { it > 100 }, gravity = usual, offRoad = true) { if (it in 101..899) 1.5f else 3f })
     }
 
     @Test fun `with unknown speed shaking decides`() {

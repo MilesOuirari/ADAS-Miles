@@ -41,10 +41,12 @@ internal class PictureRate(private val offered: List<Rate>) {
 /** Halves the 30 pictures per second of a dark road when the phone should save work. The engine skips more in the lowest tier. */
 internal class PicturePace {
     @Volatile var tier = 1
+    /** The off-road mode can do nothing with more than 20 per second, in no tier. */
+    @Volatile var offRoad = false
     private var last = Long.MIN_VALUE / 2
 
     fun take(nanos: Long): Boolean {
-        if (tier < 2 && nanos - last < GAP) return false
+        if ((tier < 2 || offRoad) && nanos - last < GAP) return false
         last = nanos
         return true
     }

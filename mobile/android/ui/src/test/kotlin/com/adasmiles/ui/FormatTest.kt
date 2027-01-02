@@ -41,6 +41,29 @@ class FormatTest {
         assertText("40 m", british.gap(41.9))
     }
 
+    /** Somebody looks for that place through the windscreen: no finer than it can be known, no coarser than it helps. */
+    @Test fun shortDistancesHaveTheStepsOfTheEye() {
+        assertText("0 m", german.shortDistance(1.9))
+        assertText("0 m", german.shortDistance(-3.0))
+        assertText("85 m", german.shortDistance(83.0))
+        assertText("410 m", german.shortDistance(412.0))
+        assertText("990 m", german.shortDistance(994.0))
+        assertText("1,0 km", german.shortDistance(995.0))
+        assertText("23,4 km", german.shortDistance(23_400.0))
+        assertText("450 yd", british.shortDistance(412.0))
+        assertText("14.5 mi", british.shortDistance(23_400.0))
+    }
+
+    @Test fun degreesAndFileSizes() {
+        assertText("25°", german.degrees(25.4))
+        assertText("0°", german.degrees(-0.3))
+        assertText("0 MB", german.size(0))
+        assertText("1 MB", german.size(20_000))
+        assertText("338 MB", german.size(338_000_000))
+        assertText("2,4 GB", german.size(2_350_000_000))
+        assertText("1.0 GB", british.size(999_600_000))
+    }
+
     @Test fun consumptionFollowsTheEngine() {
         assertText("6,8 l/100 km", german.use(6.84, Energy.PETROL))
         assertText("17,2 kWh/100 km", german.use(17.2, Energy.ELECTRIC))

@@ -34,6 +34,7 @@ import com.adasmiles.drive.Steps
 import com.adasmiles.drive.camera.CameraPicture
 import com.adasmiles.drive.incident.Incidents
 import com.adasmiles.drive.models.ModelPaths
+import com.adasmiles.drive.offroad.FakeRecorder
 import com.adasmiles.drive.storage.CarStore
 import com.adasmiles.drive.storage.MilesDatabase
 import com.adasmiles.drive.storage.TripFiles
@@ -81,12 +82,12 @@ class ComebackTest {
         val comeback = Comeback(app, scope, DriveMark(markFile) { steps.nanos() / 1_000_000 })
         val control = DriveControl(
             DriveParts(
-                app, engine = { FakeEngine(steps).also { engines += it } }, camera = { _, turn, onFrame -> FakeCamera(turn, onFrame) }, speaker = { FakeSpeaker() },
+                app, recorder = { FakeRecorder() }, engine = { FakeEngine(steps).also { engines += it } }, camera = { _, turn, onFrame -> FakeCamera(turn, onFrame) }, speaker = { FakeSpeaker() },
                 encoder = { _, _ -> error("no video chip") }, models = { ModelPaths(listOf("small", "large"), "signs") }, measured = { null },
                 careful = { careful += it }, nanos = steps.nanos, millis = steps.millis, pause = steps.pause,
             ),
             DriveStores(trips, files, Incidents(app, db.incidents(), TripFiles(File(app.noBackupFilesDir, "incidents"), "mp4")),
-                PhoneMemory(preferences(app, "phone${System.nanoTime()}", scope)), MutableStateFlow(Settings()), Notifications(app)),
+                PhoneMemory(preferences(app, "phone${System.nanoTime()}", scope)), MutableStateFlow(settings), Notifications(app)),
             CarStore(db.cars(), db.trips(), scope, "My car"), scope, CameraPicture(), { visible }, comeback = comeback,
         )
         fun phase() = control.state.value.phase
@@ -111,6 +112,7 @@ class ComebackTest {
 
     @After fun close() { db.close(); DriveWatch.leaving = {} }
 
+    private var settings = Settings()
     private var left = 0
     private fun offered() = shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(Notifications.OFFER_ID)
         ?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
@@ -153,6 +155,38 @@ class ComebackTest {
         assertTrue("$trips", trips.all { it.totals.distanceM in 600.0..850.0 && it.file != null })
         assertFalse("it has ended as it should", next.control.wasCutOff())
         next.die()
+    }
+
+    @Test fun `off the road the way is there again, and the driver still on his way back`() {
+        // Nobody may keep where he was: all the more it must not vanish in the middle of the drive.
+        settings = Settings(offRoad = true, savePlaces = false)
+        val way = File(files.folder.parentFile, "way/way.bin")
+        for (byHand in listOf(false, true)) {
+            begun().apply {
+                steps.until("off-road") { engines.last().offRoad.on }
+                drive(1)
+                control.offRoad!!.goBack(true)
+                steps.until("going back") { steps.run(2); control.state.value.offRoad?.way?.goingBack == true }
+                drive(6)
+                engines.last().offRoad.stop(keepWay = true)         // as the core leaves it
+                way.setLastModified(System.currentTimeMillis() - 20 * 60_000)
+                die()
+            }
+            val next = if (byHand) begun() else broughtBack()
+            next.apply {
+                steps.until("off-road again") { engines.last().offRoad.on }
+                assertEquals(true, engines.last().offRoad.sameDrive)
+                assertTrue(way.readText(), way.readText().startsWith("way back way"))
+                drive(1)
+                assertTrue(control.state.value.offRoad!!.way.goingBack)
+                control.stop()
+                steps.until("idle") { phase() == DrivePhase.IDLE }
+                assertFalse(way.exists())
+                die()
+            }
+        }
+        settings = Settings(offRoad = true)
+        begun().apply { steps.until("off-road") { engines.last().offRoad.on }; assertEquals("another drive", false, engines.last().offRoad.sameDrive); control.stop(); steps.until("idle") { phase() == DrivePhase.IDLE }; die() }
     }
 
     @Test fun `nothing comes back by itself without a reason`() {

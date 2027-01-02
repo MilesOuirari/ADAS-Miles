@@ -348,10 +348,13 @@ fun Empty(icon: ImageVector, title: String, text: String, modifier: Modifier = M
 
 /** A question before something that cannot be undone. The harmless answer comes first and is the larger target. */
 @Composable
-fun Confirm(title: String, text: String, action: String, onConfirm: () -> Unit, onDismiss: () -> Unit, danger: Boolean = true) = AlertDialog(
+fun Confirm(
+    title: String, text: String, action: String, onConfirm: () -> Unit, onDismiss: () -> Unit, danger: Boolean = true,
+    /** The other answer, where it is more than leaving everything as it is. */ other: String = stringResource(R.string.cancel), onOther: () -> Unit = onDismiss,
+) = AlertDialog(
     onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(text, style = Type.body) }, shape = Shapes.panel,
     confirmButton = { TextButton(action, onConfirm, color = if (danger) Miles.colors.alarmInk else Miles.colors.accentInk) },
-    dismissButton = { TextButton(stringResource(R.string.cancel), onDismiss) },
+    dismissButton = { TextButton(other, onOther) },
 )
 
 /** Nothing was shared, because the file for it could not be written. */

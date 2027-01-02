@@ -28,14 +28,15 @@ class CameraRulesTest {
     @Test fun `middle of the exposure includes the rolling shutter`() {
         assertEquals(1000 + 10 * ms + 8 * ms, CameraTime.middle(1000, 20 * ms, 16 * ms))
         val log = ExposureLog()
-        assertEquals("nothing known", 0, log.shift(1))
+        assertEquals("nothing known", 0, log.of(1).shift)
         log.add(1, 10 * ms, 0); log.add(2, 30 * ms, 0)
-        assertEquals(5 * ms, log.shift(1))
-        assertEquals("not known yet: like the latest", 15 * ms, log.shift(3))
+        assertEquals(5 * ms, log.of(1).shift)
+        assertEquals("not known yet: like the latest", 15 * ms, log.of(3).shift)
         repeat(20) { log.add(100L + it, 8 * ms, 4 * ms) }
-        assertEquals("long forgotten", 6 * ms, log.shift(1))
+        assertEquals("long forgotten", 6 * ms, log.of(1).shift)
+        assertEquals("both parts go on to the off-road mode", Exposure(8 * ms, 4 * ms), log.of(119))
         log.add(200, -5, Long.MAX_VALUE)
-        assertTrue(log.shift(200) in 0..200 * ms)
+        assertTrue(log.of(200).shift in 0..200 * ms)
     }
 
     private fun rate(vararg r: Pair<Int, Int>) = PictureRate(r.map { Rate(it.first, it.second) })
@@ -68,9 +69,11 @@ class CameraRulesTest {
     }
 
     @Test fun `only the highest tier takes thirty pictures per second`() {
-        fun taken(tier: Int, gap: Int): Int { val p = PicturePace(); p.tier = tier; return (0 until 200).count { p.take(1000 * s + it * gap * ms + (it % 3) * ms) } }
+        fun taken(tier: Int, gap: Int, offRoad: Boolean = false): Int { val p = PicturePace(); p.tier = tier; p.offRoad = offRoad; return (0 until 200).count { p.take(1000 * s + it * gap * ms + (it % 3) * ms) } }
         assertEquals(listOf(200, 200, 200), (0..2).map { taken(it, 50) })
         assertEquals(listOf(100, 100, 200), (0..2).map { taken(it, 33) })
+        assertEquals("off the road 15 to 20 per second in every tier", listOf(100, 100, 100), (0..2).map { taken(it, 33, offRoad = true) })
+        assertEquals(listOf(200, 200, 200), (0..2).map { taken(it, 50, offRoad = true) })
     }
 
     @Test fun `the main camera is found among wide and tele lenses`() {
