@@ -10,6 +10,9 @@
 
 namespace miles {
 
+class OffRoad;
+struct OffRoadConfig;
+
 struct EngineConfig {
     std::string  detector_model;      ///< File paths
     std::string  sign_model;          ///< Empty = no sign reading
@@ -58,6 +61,14 @@ public:
     /// any more, only the place of the car still comes from them. An empty path ends that. `road_model` is the road network.
     /// Loads it, so call it from a background thread. False if it cannot be used; then everything stays as it was.
     bool setCameraOnly(const std::string& road_model, int threads = 2);
+
+    /// Off-road mode on top of everything else; null ends it (`keep_way`: the file of the way stays). Ends the camera only mode.
+    /// Opens the ground network, so call it from a background thread. Movement, warnings and trips of the engine do not use it.
+    bool setOffRoad(const OffRoadConfig* config, bool keep_way = true);
+    std::shared_ptr<OffRoad> offRoad() const;         ///< Null while it is off. Any thread
+    /// As the sensors deliver them, 200 per second, body axes. Only for the off-road mode; imu() stays as it is.
+    void accel(Time t, const Vec3& force);
+    void gyro(Time t, const Vec3& rate);
 
     void imu(Time t, const Vec3& accel, const Vec3& gyro);
     void gps(const GpsFix& fix);

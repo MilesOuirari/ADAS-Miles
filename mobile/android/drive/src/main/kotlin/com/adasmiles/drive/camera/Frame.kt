@@ -16,6 +16,8 @@ internal class Frame(
     val rotation: Int,
     /** Of the upright picture. */
     val lens: PictureLens,
+    /** Of the picture, and from the first to the last row of the buffer; 0 = not known. */
+    val exposureNanos: Long = 0, val readoutNanos: Long = 0,
 )
 
 /** Someone who wants to see the pictures after they were analysed. Called on the vision thread: be quick. */

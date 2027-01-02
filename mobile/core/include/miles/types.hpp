@@ -44,6 +44,7 @@ struct Picture {
     int            width = 0, height = 0;   ///< Of the buffer, before turning
     const uint8_t *y = nullptr, *u = nullptr, *v = nullptr;
     int            y_stride = 0, uv_stride = 0, uv_step = 1;   ///< uv_step 2 = interleaved
+    float          exposure = 0, readout = 0;  ///< Of the picture; first to last row of the buffer [s], 0 = not known
 };
 
 /// Upright 8-bit picture owned by the core. `rgb` is packed RGB, `gray` one byte per pixel.

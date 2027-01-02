@@ -33,6 +33,8 @@ data class DriveState(
     val cameraOnly: Boolean = false,
     /** What GPS says meanwhile, only to compare [m/s]; null = nothing fresh. */
     val gpsSpeed: Float? = null,
+    /** Only while [Settings.offRoad] is on. */
+    val offRoad: OffRoad? = null,
 )
 
 interface DriveController {
@@ -111,6 +113,10 @@ data class Settings(
     val holderPhone: String = "",
     /** For testing the vision: GPS and motion sensors have no part in speed, distances and warnings. */
     val cameraOnly: Boolean = false,
+    /** Tilt meter, way back and ground ahead instead of lanes and limits. Never together with [cameraOnly]. */
+    val offRoad: Boolean = false,
+    /** The driver's own limits of the tilt meter in degrees, 5 to 45. */
+    val tiltSideLimit: Int = 25, val tiltNoseLimit: Int = 30,
 )
 
 interface SettingsRepository {

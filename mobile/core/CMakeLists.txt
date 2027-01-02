@@ -46,7 +46,9 @@ miles_part(vision  miles_base)                # detector, tracker
 miles_part(road    miles_base)                # motion, lanes, calibration, sight
 miles_part(signs   miles_base)                # speed limit signs
 miles_part(world   miles_base)                # map of the surroundings
-miles_part(drive   miles_base miles_vision miles_road miles_signs miles_world)   # engine, warnings, trips
+miles_part(slam    miles_base)                # own movement in three dimensions
+miles_part(offroad miles_slam)                # tilt, way back, ground without roads
+miles_part(drive   miles_base miles_vision miles_road miles_signs miles_world miles_offroad)   # engine, warnings, trips
 
 # Demo drive: traffic of the simulator in this repository.
 add_library(miles_sim STATIC
@@ -80,7 +82,7 @@ if(ANDROID OR MILES_JNI)
 elseif(MILES_TESTS)
     enable_testing()
     # tests/<part>/test_*.cpp -> one program each, linked with that part.
-    foreach(part base vision road signs world drive demo view)
+    foreach(part base vision road signs world slam offroad drive demo view)
         if(TARGET miles_${part})
             file(GLOB tests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/${part}/test_*.cpp)
             foreach(t ${tests})

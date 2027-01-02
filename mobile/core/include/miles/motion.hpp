@@ -46,6 +46,8 @@ public:
     void pushGps(const GpsFix& fix);
     void pushPressure(Time t, float hpa);
 
+    void setOffRoad(bool on);                         ///< Steep ground is no reason to think the phone was turned
+
     /// Movement at time `t`, extrapolated at most 0.5 s. Bridges GPS gaps such as
     /// tunnels; speed_sigma grows accordingly.
     EgoMotion at(Time t) const;

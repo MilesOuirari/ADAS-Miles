@@ -535,6 +535,7 @@ void MotionFilter::Impl::pressure(Time t, float hpa) {
 
 MotionFilter::MotionFilter() : impl_(new Impl) {}
 MotionFilter::~MotionFilter() = default;
+void MotionFilter::setOffRoad(bool on) {}
 void MotionFilter::reset() { *impl_ = Impl(); }
 void MotionFilter::pushImu(Time t, const Vec3& accel, const Vec3& gyro) { impl_->imu(t, accel, gyro); }
 void MotionFilter::pushGps(const GpsFix& fix) { impl_->gps(fix); }

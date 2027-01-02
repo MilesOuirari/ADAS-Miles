@@ -9,6 +9,7 @@ import com.adasmiles.contracts.AlertKind
 import com.adasmiles.contracts.CarRepository
 import com.adasmiles.contracts.DriveController
 import com.adasmiles.contracts.Navigation
+import com.adasmiles.contracts.OffRoadControl
 import com.adasmiles.contracts.PhoneChips
 import com.adasmiles.contracts.ProAccess
 import com.adasmiles.contracts.Reading
@@ -46,6 +47,8 @@ class UiDeps(
     val secondPhone: SecondPhone? = null,
     /** Which chips work for the camera; null hides everything about them. */
     val chips: PhoneChips? = null,
+    /** Off-road mode; null hides everything about it. */
+    val offRoad: OffRoadControl? = null,
 ) {
     val disk = Disk()
     /** What was typed about trips and found no room when their page was left, by the id of the trip. */

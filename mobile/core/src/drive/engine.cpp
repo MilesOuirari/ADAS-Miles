@@ -578,6 +578,11 @@ bool Engine::setCameraOnly(const std::string& road_model, int threads) {
     return true;
 }
 
+bool Engine::setOffRoad(const OffRoadConfig* config, bool keep_way) { return false; }
+std::shared_ptr<OffRoad> Engine::offRoad() const { return nullptr; }
+void Engine::accel(Time t, const Vec3& force) {}
+void Engine::gyro(Time t, const Vec3& rate) {}
+
 CameraPose Engine::pose() const {
     {
         const std::lock_guard<std::mutex> lock(impl_->wishes);
