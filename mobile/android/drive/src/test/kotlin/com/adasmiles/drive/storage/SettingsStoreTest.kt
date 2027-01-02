@@ -43,7 +43,7 @@ class SettingsStoreTest {
         val all = Settings().let { d ->
             // Turn each switch away from its default.
             on.copy(sound = !d.sound, vibration = !d.vibration, warnClosingIn = !d.warnClosingIn, warnTooClose = !d.warnTooClose, warnPerson = !d.warnPerson,
-                warnSpeeding = !d.warnSpeeding, warnLeadMoved = !d.warnLeadMoved, recordTrips = !d.recordTrips, savePlaces = !d.savePlaces, headUpFlipped = !d.headUpFlipped, remindBreak = !d.remindBreak, surroundings = !d.surroundings)
+                warnSpeeding = !d.warnSpeeding, warnLeadMoved = !d.warnLeadMoved, recordTrips = !d.recordTrips, savePlaces = !d.savePlaces, headUpFlipped = !d.headUpFlipped, remindBreak = !d.remindBreak, surroundings = !d.surroundings, cameraOnly = !d.cameraOnly)
         }
         assertEquals("every setting differs from its default in this test", emptyList<String>(), same(all, Settings()))
         appStart { s, _ -> s.update { all }; assertEquals("at once", all, s.settings.value) }

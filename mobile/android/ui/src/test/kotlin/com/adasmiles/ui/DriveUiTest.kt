@@ -40,6 +40,13 @@ class DriveUiTest {
     private fun message(r: Reading?, problems: Set<Problem> = emptySet(), phase: DrivePhase = DrivePhase.DRIVING) = DriveUiMaker.messageOf(state(r, problems, phase))
     private fun alert(kind: AlertKind, level: AlertLevel) = Alert(kind, level, 1, 1)
 
+    @Test fun cameraOnlyShowsTheSpeedOfGpsBesideItsOwn() {
+        val d = state(good.copy(speed = 20f)).copy(cameraOnly = true, gpsSpeed = 21f)
+        val u = DriveUiMaker().make(d, Samples.settings, pro, Samples.golf, format)
+        assertEquals(listOf(true, 72, 76), listOf(u.cameraOnly, u.speed, u.gpsSpeed))
+        assertEquals(null, DriveUiMaker().make(d.copy(gpsSpeed = Float.NaN), Samples.settings, pro, Samples.golf, format).gpsSpeed)
+    }
+
     @Test fun nothingToSayWhenAllIsWell() = assertNull(message(good))
 
     /** From the least to the most urgent: each one replaces all before it, although their causes are still there. */

@@ -43,12 +43,14 @@ private:
  */
 class Calibrator {
 public:
+    /// Where the car drives to, seen by somebody else. Takes the place of vanishing point and gravity.
+    struct Direction { float pitch = 0, yaw = 0; };
     Calibrator();
     ~Calibrator();
     void       reset();
     void       restore(const CameraPose& saved);   ///< From the last trip; re-checked before use
     void       update(const Image& image, const LaneFinder& finder, const LaneState& lanes,
-                      const EgoMotion& ego, const MotionFilter& motion);
+                      const EgoMotion& ego, const MotionFilter& motion, const Direction* course = nullptr);
     CameraPose pose() const;
 
 private:

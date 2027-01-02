@@ -1,7 +1,8 @@
 # Road network
 
 Reads lane lines, road edges, the vehicle ahead and the own movement from two camera pictures 0.2 s apart.
-Used by `core/include/miles/road_net.hpp`. It is not trained by us and the weights are unchanged.
+Used by `core/include/miles/road_net.hpp`. In the app it works only while Settings → "Camera only" is on: then it tells the own
+speed and turns instead of GPS and motion sensors (`core/src/drive/eye_motion.hpp`), and lanes and vehicles are not taken from it. It is not trained by us and the weights are unchanged.
 
 | | |
 |---|---|

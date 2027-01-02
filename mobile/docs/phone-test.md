@@ -61,7 +61,21 @@ at home, the rest with **somebody else watching the phone** while you drive.
 | Our own traffic light in the sun | It stands out from the others, and its colour can be read at a glance |
 | Warnings | Note every one: right, too late, or without a reason |
 
-## 4. Longer drives
+## 4. Camera only
+
+Shows how good the vision is without any help. Settings → "Camera only", or the button in the camera view during a drive. Speed,
+turns, distances and warnings then come from the camera; GPS and motion sensors only note the way on the map and notice a parked car.
+**Do not rely on the warnings in this mode**, and let somebody else watch the phone.
+
+| Do | Expect |
+|---|---|
+| Make one normal drive first | The height of the phone above the road is measured with the sensors. Without that the speed can be wrong by more |
+| Switch it on, drive | "Camera · GPS 52" at the top: the large number is the speed of the camera, the small one that of GPS. Note both at 30, 50, 100 |
+| Stop at a light | 0 within about a second, and it stays 0 while others pass |
+| A dark road, rain, a tunnel, a bend | Note where the two numbers part |
+| Switch back while driving | "Camera is still learning" for some seconds, then as before |
+
+## 5. Longer drives
 
 * **Heat:** 30 minutes in the sun with the display on. In heat the surroundings go first: note when they do and whether warnings and distances go on. Which chip do the networks show at the end, with how many ms? Is the picture rate still above 10 per second? Does "Phone is too hot" appear?
 * **Battery:** does the phone still charge in the holder?
@@ -73,7 +87,7 @@ at home, the rest with **somebody else watching the phone** while you drive.
 * **Consumption:** compare a few trips with the display of the car; then fill up twice and enter both.
 * **Purchases:** only work after the products exist in the Play Console and the app comes from a test track.
 
-## 5. Second phone, 15 minutes
+## 6. Second phone, 15 minutes
 
 Both phones have the app and are paired in Android's Bluetooth settings. **A** stays in the holder, **B** lies on the dashboard.
 Do the first five lines at home with the demo on A.
@@ -89,7 +103,7 @@ Do the first five lines at home with the demo on A.
 | B in the windscreen, by day and at night | Speed and warnings can be read at a glance, nothing dazzles |
 | One hour with both | A is not hotter than without B. Note the battery of B |
 
-## 6. Accident help, 10 minutes, at home
+## 7. Accident help, 10 minutes, at home
 
 Nothing here calls anybody by itself, but the phone app opens with real emergency numbers: **do not press call.**
 

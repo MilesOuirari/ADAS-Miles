@@ -13,6 +13,7 @@ internal object Native {
     external fun engineConfigure(h: Long, car: FloatArray, warn: FloatArray)
     external fun engineTier(h: Long, tier: Int, street: Int)
     external fun engineSurroundings(h: Long, on: Boolean)
+    external fun engineCameraOnly(h: Long, road: String, threads: Int): Boolean
     external fun engineImu(h: Long, nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float)
     /** NaN = value missing. */
     external fun engineGps(h: Long, nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float,

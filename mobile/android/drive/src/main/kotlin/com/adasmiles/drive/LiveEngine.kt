@@ -25,6 +25,8 @@ internal interface LiveEngine : LiveSource {
     fun tier(tier: Int, street: Int)
     /** Whether the phone has room for a chip that was left because of the heat. */
     fun cool(yes: Boolean) = Unit
+    /** See [Engine.cameraOnly]. */
+    fun cameraOnly(road: String, threads: Int): Boolean
     fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float)
     fun gps(nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float, heading: Float, accuracy: Float, speedAccuracy: Float)
     fun pressure(nanos: Long, hpa: Float)
@@ -42,6 +44,7 @@ internal class NativeEngine(private val engine: Engine = Engine()) : LiveEngine 
     override fun start(nets: DriveNets, threads: Int) = engine.start(nets, threads)
     override fun configure(car: CarProfile, settings: Settings) = engine.configure(car, settings)
     override fun tier(tier: Int, street: Int) = engine.tier(tier, street)
+    override fun cameraOnly(road: String, threads: Int) = engine.cameraOnly(road, threads)
     override fun cool(yes: Boolean) = Networks.phoneCool(yes)
     override fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float) = engine.imu(nanos, ax, ay, az, gx, gy, gz)
     override fun gps(nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float, heading: Float, accuracy: Float, speedAccuracy: Float) =

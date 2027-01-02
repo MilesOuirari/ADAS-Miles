@@ -141,7 +141,7 @@ Calibrator::Calibrator() : impl_(std::make_unique<Impl>()) {}
 Calibrator::~Calibrator() = default;
 void Calibrator::reset() { impl_->pose = CameraPose(); }
 void Calibrator::restore(const CameraPose& p) { impl_->pose = p; ++fake::restored; }
-void Calibrator::update(const Image&, const LaneFinder&, const LaneState&, const EgoMotion&, const MotionFilter&) {
+void Calibrator::update(const Image&, const LaneFinder&, const LaneState&, const EgoMotion&, const MotionFilter&, const Direction*) {
     if (fake::learning) return;
     impl_->pose.progress = std::min(1.0f, impl_->pose.progress + 0.25f);
     impl_->pose.valid = impl_->pose.progress >= 1;

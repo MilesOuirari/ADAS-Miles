@@ -29,6 +29,10 @@ data class DriveState(
     val restAfterS: Double? = null,
     /** The car stands for so long that the camera rests. The drive goes on by itself when the car moves. */
     val waiting: Boolean = false,
+    /** Own speed and turns come from the camera alone, see [Settings.cameraOnly]. */
+    val cameraOnly: Boolean = false,
+    /** What GPS says meanwhile, only to compare [m/s]; null = nothing fresh. */
+    val gpsSpeed: Float? = null,
 )
 
 interface DriveController {
@@ -105,6 +109,8 @@ data class Settings(
     val secondPhone: Boolean = false,
     /** On the second phone: Bluetooth address of the phone in the holder; empty = none chosen yet. */
     val holderPhone: String = "",
+    /** For testing the vision: GPS and motion sensors have no part in speed, distances and warnings. */
+    val cameraOnly: Boolean = false,
 )
 
 interface SettingsRepository {

@@ -68,6 +68,7 @@ class DriveViewModel(private val deps: UiDeps) : ViewModel() {
     fun end() { panelFlow.value = DrivePanel.NONE; deps.drive.stop() }
     fun saveIncident() = deps.drive.saveIncident()
     fun recalibrate() = deps.drive.recalibrate()
+    fun switchCameraOnly() { viewModelScope.launch { deps.settings.update { it.copy(cameraOnly = !it.cameraOnly) } } }
 
     companion object {
         fun frequentPlaces(trips: List<TripRecord>): List<String> = trips.filter { !it.demo && it.endPlace.isNotBlank() }

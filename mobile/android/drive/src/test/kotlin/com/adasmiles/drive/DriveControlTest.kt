@@ -598,6 +598,50 @@ class DriveControlTest {
         steps.until("configured") { "configure:1.3" in engine.calls }
     }
 
+    @Test fun `camera only is shown, compared with GPS and ends at once`() {
+        found = ModelPaths(listOf("small"), "signs", listOf("/m/road.tflite"))
+        settings.value = Settings(cameraOnly = true)
+        prepare = { pose = floatArrayOf(0.1f, 0f, 0f, 1.3f, 1f, 1f) }
+        drive()
+        assertTrue("cameraOnly:/m/road.tflite" in engine.calls)
+        move(20f, 10) { copy(calibrated = true) }
+        assertTrue(state.cameraOnly)
+        assertNull("no GPS yet", state.gpsSpeed)
+        assertFalse("sensors that take no part are not missed", Problem.NO_GYROSCOPE in state.problems)
+        settings.value = Settings()
+        steps.until("sensors again") { engine.calls.last { it.startsWith("cameraOnly") } == "cameraOnly:" }
+        move(20f, 1)
+        assertFalse(state.cameraOnly)
+        control.stop(); ended()
+    }
+
+    @Test fun `the position found by the camera alone is not kept`() {
+        found = ModelPaths(listOf("small"), "signs", listOf("/m/road.tflite"))
+        settings.value = Settings(cameraOnly = true)
+        prepare = { pose = floatArrayOf(0.1f, 0f, 0f, 1.3f, 1f, 1f) }
+        drive()
+        move(20f, 10) { copy(calibrated = true) }
+        control.stop(); ended()
+        drive()
+        move(20f, 1)
+        assertFalse("restorePose" in engine.calls)
+    }
+
+    @Test fun `camera only without its network is a problem and no claim`() {
+        settings.value = Settings(cameraOnly = true)
+        drive()
+        move(20f, 2)
+        assertFalse(state.cameraOnly)
+        assertTrue(Problem.MODEL_FAILED in state.problems)
+        found = ModelPaths(listOf("small"), "signs", listOf("/m/road.tflite"))
+        prepare = { roadLoads = false }
+        control.stop(); ended()
+        drive()
+        move(20f, 2)
+        assertFalse(state.cameraOnly)
+        assertTrue(Problem.MODEL_FAILED in state.problems)
+    }
+
     @Test fun `mounting is remembered for the same car only`() {
         prepare = { pose = floatArrayOf(0.1f, 0f, 0f, 1.3f, 1f, 1f) }
         drive()

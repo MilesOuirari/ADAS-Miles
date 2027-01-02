@@ -58,6 +58,12 @@ class Engine : Source(Native.engineCreate()) {
     /** 0..2 each. `street`: for the network that sees the street around; it never works more than the others. */
     fun tier(tier: Int, street: Int = tier) = use(Unit) { Native.engineTier(it, tier, street) }
 
+    /**
+     * Own movement from the camera alone, with the road network at `road`; empty = from the sensors again. Takes up to some
+     * seconds. False if the network cannot be used: then nothing changes.
+     */
+    fun cameraOnly(road: String, threads: Int) = use(false) { Native.engineCameraOnly(it, road, threads) }
+
     /** Axes fixed to the upright camera picture: x forward, y right, z down. SI units. */
     fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float) =
         use(Unit) { Native.engineImu(it, nanos, ax, ay, az, gx, gy, gz) }

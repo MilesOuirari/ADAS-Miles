@@ -165,7 +165,7 @@ The release APK with everything has 108 MB:
 **Packs.** `users.tflite`, `users.int8.tflite` and `users_large.tflite` hold the same weights three times. The build stores all files of such a
 family as one pack (`android/pack`): the 8-bit weights once, and 4 more bits for the files with floats. The app makes the files out of it
 once after the installation, in 1 to 3 seconds per pack on a desktop core. YOLOX-s without the additions (last line) stays out of the app. The
-road network (`road.tflite`) is not in the app either: it has no 8-bit file, and its pack would add 26 MB.
+road network (`road.tflite`) has no 8-bit file; its pack adds about 26 MB. It is loaded only while "Camera only" is on.
 
 | | Files | Pack |
 |---|---|---|

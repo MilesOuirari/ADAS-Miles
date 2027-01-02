@@ -613,6 +613,10 @@
     <string name="set_bluetooth_on">Wenn sich das Handy mit %1$s verbindet</string>
     <string name="set_bluetooth_none">Nicht erinnern</string>
     <string name="set_app">App</string>
+    <string name="camera_only">Nur Kamera</string>
+    <string name="camera_only_gps">Kamera · GPS %1$d</string>
+    <string name="camera_with_sensors">Mit Sensoren</string>
+    <string name="camera_only_text">Zum Testen der Bilderkennung. Tempo, Abstände und Warnungen kommen dann allein aus der Kamera, ohne GPS und Bewegungssensoren. Das ist ungenauer: Verlass dich nicht auf die Warnungen. Auch Strecke und Kosten der Fahrt kommen dann aus der Kamera.</string>
     <string name="set_diagnosis">Messwerte zeigen</string>
     <string name="set_diagnosis_text">Zahlen in der Kameraansicht, um die Halterung zu prüfen</string>
     <string name="chips">Chips dieses Handys</string>

@@ -147,6 +147,9 @@ class ScreensTest(private val shot: Shot) {
             add(Shot("demo", Device.Tall, { app(Samples.driving.copy(phase = DrivePhase.DEMO, reading = Samples.following.copy(demo = true))) }, driving = true))
             add(Shot("top", Device.Tall, { app(Samples.driving, Samples.settings.copy(view = ViewMode.TOP)) }, driving = true))
             for (l in listOf(Device.Tall, Device.Wide)) add(Shot("camera", l, { app(Samples.driving.copy(reading = Samples.following.copy(roadUsers = seen, lights = lights, rightEdge = rightEdge)), Samples.settings.copy(view = ViewMode.CAMERA, showDiagnostics = l == Device.Tall)) }, driving = true))
+            for (l in listOf(Device.Tall, Device.Wide, Device.Small, Device.SmallWide, Device.Large)) {
+                add(Shot("cameraonly", l, { app(Samples.driving.copy(cameraOnly = true, gpsSpeed = 33f), Samples.settings.copy(view = ViewMode.CAMERA, cameraOnly = true, showDiagnostics = l == Device.Large)) }, driving = true))
+            }
             for (l in listOf(Device.Pip, Device.Pip.copy(name = "pipday", qualifiers = "en-rGB-w240dp-h135dp-land-notnight-xhdpi"), Device.Pip.copy(name = "pip43", qualifiers = "de-rDE-w200dp-h150dp-land-night-xhdpi"))) {
                 add(Shot("drive", l, { app(Samples.driving) }, pip = true))
                 add(Shot("critical", l, { app(Samples.with(AlertKind.CLOSING_IN, AlertLevel.CRITICAL, near)) }, pip = true, moment = if (l.name == "pip") "critical" else "drive"))

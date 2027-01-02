@@ -54,6 +54,11 @@ public:
     void setTier(int tier, int street = 2);
     void setSurroundings(bool on);    ///< The street around: computed and shown, or nothing of it. On by default
 
+    /// Own movement from the camera alone: GPS and motion sensors say nothing to the analysis, the display and the warnings
+    /// any more, only the place of the car still comes from them. An empty path ends that. `road_model` is the road network.
+    /// Loads it, so call it from a background thread. False if it cannot be used; then everything stays as it was.
+    bool setCameraOnly(const std::string& road_model, int threads = 2);
+
     void imu(Time t, const Vec3& accel, const Vec3& gyro);
     void gps(const GpsFix& fix);
     void pressure(Time t, float hpa);

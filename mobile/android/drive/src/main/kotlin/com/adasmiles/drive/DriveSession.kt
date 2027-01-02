@@ -37,6 +37,7 @@ import com.adasmiles.drive.incident.VideoEncoder
 import com.adasmiles.drive.models.DetectorChoice
 import com.adasmiles.drive.models.ModelPaths
 import com.adasmiles.drive.models.ModelStore
+import com.adasmiles.drive.sensors.Fix
 import com.adasmiles.drive.sensors.GpsFeed
 import com.adasmiles.drive.sensors.MountTurn
 import com.adasmiles.drive.sensors.SensorHub
@@ -53,7 +54,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,6 +97,7 @@ internal class DriveStores(
 /** What a drive tells its surroundings ten times per second, twice while it waits. */
 internal class Moment(
     val reading: Reading?, val totals: TripTotals, val energyNow: Double?, val problems: Set<Problem>, val plan: HeatPlan, val restAfterS: Double?, val waiting: Boolean,
+    val cameraOnly: Boolean, val gpsSpeed: Float?,
 )
 
 /**
@@ -120,6 +124,7 @@ internal class DriveSession(
     private val sensors = SensorHub(context, turn, engine, ::turned)
     private val yaw = YawFromGps()
     private val gps = GpsFeed(context) { f ->
+        lastFix = f
         engine.gps(f.nanos, f.lat, f.lon, f.altitude, f.speed, f.heading, f.accuracy, f.speedAccuracy)
         if (!sensors.hasGyroscope) sensors.substituteYaw(yaw.update(f))
     }
@@ -149,6 +154,11 @@ internal class DriveSession(
     @Volatile private var started = false
     @Volatile private var stumbled = false
     @Volatile private var last = LastDrive()
+    /** Own speed and turns come from the camera alone. GPS and motion sensors only note the way and notice a parked car. */
+    @Volatile private var cameraOnly = false
+    @Volatile private var eyeFailed = false
+    @Volatile private var lastFix: Fix? = null
+    private var road = ""
     private var detector: Int? = null
 
     // Only used by tick()
@@ -183,6 +193,7 @@ internal class DriveSession(
         jobs = listOf(
             scope.launch { while (isActive) { carefully { tick() }; parts.pause(TICK_MS * pace) } },
             scope.launch { stores.settings.collect { engine.configure(car, it) } },
+            scope.launch(Dispatchers.IO) { stores.settings.map { it.cameraOnly }.distinctUntilChanged().collect(::useCameraOnly) },
             scope.launch {
                 CarBluetooth.changes.collect { e ->
                     if (e.address.equals(settings.autoStartDevice, ignoreCase = true)) carGone = !e.connected
@@ -199,6 +210,16 @@ internal class DriveSession(
         engine.recalibrate()
         restorePose()
     }
+
+    private fun useCameraOnly(on: Boolean) {
+        // Without the network it stays as it is; to show the sensors' speed as that of the camera would be a lie.
+        val done = if (on) road.isNotEmpty() && engine.cameraOnly(road, 1) else engine.cameraOnly("", 1)
+        cameraOnly = on && done
+        eyeFailed = on && !done
+        if (eyeFailed) Log.e("miles", "camera only: no road network")
+    }
+
+    private fun gpsSpeed(now: Double): Float? = lastFix?.takeIf { now - it.nanos * 1e-9 in -1.0..FRESH_S && it.speed.isFinite() }?.speed
 
     private suspend fun beginTrip() {
         val file = if (settings.recordTrips && stores.tripFiles.roomToStart) stores.tripFiles.create(wallStart) else null
@@ -217,12 +238,15 @@ internal class DriveSession(
         put("zone", ZoneId.systemDefault().id)
         put("app", context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "")
         put("energy", car.energy.name)
+        put("cameraOnly", settings.cameraOnly)
         put("widthM", car.widthM)
         put("lensToBumperM", car.lensToBumperM)
     }.toString()
 
     private suspend fun loadModels() = withContext(Dispatchers.IO) {
         val models = parts.models()
+        road = models.find("road").orEmpty()
+        if (settings.cameraOnly) useCameraOnly(true)
         val first = DetectorChoice.next(models.detectors.size, last.detector, last.latencyMs, last.tier, models.detectors.map { ModelPaths.time(it, parts.measured) })
         // If the chosen detector does not load, a smaller one may; and it must not suffer from a broken sign model.
         for (signs in listOf(models.signs, "").distinct()) for (i in first downTo 0) {
@@ -268,7 +292,7 @@ internal class DriveSession(
                 recorder.add(r, parts.millis())
                 if (settings.incidentVideo && incident.update(r)) video.save()
             }
-            onMoment(Moment(r, recorder.totals, if (waiting) null else recorder.energyNow, problems, heat.plan, restAfterS, waiting))
+            onMoment(Moment(r, recorder.totals, if (waiting) null else recorder.energyNow, problems, heat.plan, restAfterS, waiting, cameraOnly, if (cameraOnly) gpsSpeed(now) else null))
         }
         count += pace
     }
@@ -286,7 +310,8 @@ internal class DriveSession(
         camera.tier(plan.tier)
 
         val speed = r?.speed
-        val course = parked.update(now, speed, sensors.shaking, phone.charging, carGone, turn.gravity)
+        // Whether the car stands for good must not depend on a camera that is switched off then.
+        val course = parked.update(now, if (cameraOnly) gpsSpeed(now) else speed, sensors.shaking, phone.charging, carGone, turn.gravity)
         // All the time it waited the car stood. Else the trip would guess a way from the speed with which it drives off.
         if (waiting && course != ParkedWatch.Course.WAITING && r != null) recorder.add(r.copy(speed = 0f), parts.millis())
         waiting = course == ParkedWatch.Course.WAITING
@@ -337,7 +362,8 @@ internal class DriveSession(
     private fun problems(plan: HeatPlan): Set<Problem> = buildSet {
         addAll(standingProblems(permissions, gps.switchedOn, stores.notifications.allowed))
         if (!sensors.hasGyroscope) add(Problem.NO_GYROSCOPE)
-        if (modelFailed) add(Problem.MODEL_FAILED)
+        if (cameraOnly) removeAll(SENSORS)
+        if (modelFailed || eyeFailed) add(Problem.MODEL_FAILED)
         if (storageFull) add(Problem.STORAGE_FULL)
         if (parts.networksMissing()) add(Problem.NETWORKS_MISSING)
         if (!plan.camera) add(Problem.TOO_HOT)
@@ -359,7 +385,8 @@ internal class DriveSession(
     }
 
     private suspend fun rememberDrive() {
-        val pose = engine.pose()?.takeIf { it.size == 6 && it[5] > 0.5f }
+        // What the camera found out alone is less exact: the next normal drive goes on with the last measured position.
+        val pose = if (cameraOnly) last.pose?.takeIf { last.carId == car.id && last.turn == turn.degrees } else engine.pose()?.takeIf { it.size == 6 && it[5] > 0.5f }
         val tier = if (tiers.any { it > 0 }) tiers.indices.maxBy { tiers[it] } else 1
         stores.memory.write(LastDrive(pose, car.id, turn.degrees, detector, latency, tier))
     }
@@ -411,6 +438,9 @@ internal class DriveSession(
         /** Long enough to notice it between two looks at the road. */
         private const val REST_SHOWN_S = 30.0
         private const val STORAGE_S = 10
+        private const val FRESH_S = 3.0
+        /** Nobody misses these while the camera works alone. */
+        private val SENSORS = setOf(Problem.NO_LOCATION_PERMISSION, Problem.LOCATION_OFF, Problem.NO_GYROSCOPE)
         private const val WAKE_MS = 60_000L
 
         private fun displayTurn(context: Context) =

@@ -614,6 +614,10 @@
     <string name="set_bluetooth_on">When the phone connects to %1$s</string>
     <string name="set_bluetooth_none">Do not remind</string>
     <string name="set_app">App</string>
+    <string name="camera_only">Camera only</string>
+    <string name="camera_only_gps">Camera · GPS %1$d</string>
+    <string name="camera_with_sensors">With sensors</string>
+    <string name="camera_only_text">For testing the vision. Speed, distances and warnings then use the camera alone, without GPS and motion sensors. This is less exact: do not rely on the warnings. The distance and cost of a trip come from the camera too.</string>
     <string name="set_diagnosis">Show measurements</string>
     <string name="set_diagnosis_text">Numbers in the camera view, for checking the holder</string>
     <string name="chips">Chips of this phone</string>

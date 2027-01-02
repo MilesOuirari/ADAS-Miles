@@ -10,6 +10,8 @@
  * --facing and --scene add the closer look at road users and the street around; they come into the trip file.
  * --every N analyses every Nth picture (2 = 10 per second for a 20 Hz video).
  * --record keeps what the detector saw, so that replay can repeat tracking and warnings without the pictures.
+ * --eye <road.tflite> takes the own movement from the camera alone, as the switch "Camera only" does.
+ * --pose pitch,yaw,roll,height starts with a position of an earlier drive.
  * --slower N imitates a phone that needs N times the computing time: pictures that come during the analysis are lost.
  */
 #include "miles/engine.hpp"
@@ -70,6 +72,14 @@ int main(int argc, char** argv) {
     Engine engine;
     if (!engine.start(config)) { std::fprintf(stderr, "engine did not start\n"); return 1; }
     engine.setTier(std::atoi(o["--tier"].c_str()));
+
+    if (o.count("--eye") && !engine.setCameraOnly(o["--eye"])) return 1;
+    if (o.count("--pose")) {
+        CameraPose p;
+        if (std::sscanf(o["--pose"].c_str(), "%f,%f,%f,%f", &p.pitch, &p.yaw, &p.roll, &p.height) != 4) return 2;
+        p.valid = true;
+        engine.restorePose(p);
+    }
 
     const auto frames = table(o["--drive"] + "/frames.csv"), imu = table(o["--drive"] + "/imu.csv"),
                gps = table(o["--drive"] + "/gps.csv"), baro = table(o["--drive"] + "/pressure.csv");

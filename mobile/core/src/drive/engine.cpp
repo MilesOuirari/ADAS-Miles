@@ -5,6 +5,7 @@
 #include "miles/road.hpp"
 #include "miles/signs.hpp"
 #include "braking.hpp"
+#include "eye_motion.hpp"
 #include "recorder.hpp"
 #include "scene_worker.hpp"
 #include "state_math.hpp"
@@ -126,6 +127,14 @@ struct Engine::Impl {
     std::optional<VehicleShape> wish_car;
     std::optional<CameraPose>   wish_pose;
     bool         wish_recalibrate = false;
+    std::optional<std::shared_ptr<EyeMotion>> wish_eye;
+
+    std::shared_ptr<EyeMotion> eye;       ///< Of the vision thread: own movement from the camera alone, if that is wanted
+    float        known_height = 0;        ///< Of the lens, measured with the help of the sensors; 0 = not yet [m]
+    const MotionFilter nothing;           ///< What the sensors say then
+    std::mutex   eyes;
+    std::shared_ptr<EyeMotion> shown_eye; ///< The same for everybody else
+    std::mutex   opening;
 
     std::mutex   sensors;
     MotionFilter motion;
@@ -153,6 +162,8 @@ struct Engine::Impl {
     void fulfil();
     void forgetScene();
     void add(const Sample& s, Time t);
+    EgoMotion movement(Time t) const { return eye ? eye->at(t) : own.at(t); }
+    void useEye(std::shared_ptr<EyeMotion> e);
     bool learning(Time t);
     bool detectorRests(Time t);
     void analyse(const Picture& p, double entered, bool rests);
@@ -170,17 +181,30 @@ struct Engine::Impl {
 void Engine::Impl::fulfil() {
     std::optional<VehicleShape> car;
     std::optional<CameraPose>   pose;
+    std::optional<std::shared_ptr<EyeMotion>> other;
     bool again;
     {
         const std::lock_guard<std::mutex> lock(wishes);
         car.swap(wish_car);
         pose.swap(wish_pose);
+        other.swap(wish_eye);
         again = wish_recalibrate;
         wish_recalibrate = false;
     }
     if (car) setCar(*car);
-    if (again) { calibrator.reset(); forgetScene(); }
-    if (pose) calibrator.restore(*pose);
+    if (other) useEye(std::move(*other));
+    if (again) { calibrator.reset(); forgetScene(); known_height = 0; }
+    if (pose) { calibrator.restore(*pose); known_height = pose->valid ? pose->height : 0; }
+}
+
+/// What was seen so far was measured with another movement. The position of the camera is checked again and mostly stays.
+void Engine::Impl::useEye(std::shared_ptr<EyeMotion> e) {
+    const CameraPose pose = calibrator.pose();
+    if (!eye && pose.valid) known_height = pose.height;
+    eye = std::move(e);
+    calibrator.reset();
+    forgetScene();
+    if (pose.valid) calibrator.restore(pose);
 }
 
 /// Nothing in sight has to do with what was there before.
@@ -213,7 +237,7 @@ void Engine::picture(const Picture& p) {
 /// The camera does not know its position yet and can find it out now.
 bool Engine::Impl::learning(Time t) {
     if (calibrator.pose().valid) return false;
-    const EgoMotion ego = own.at(t);
+    const EgoMotion ego = movement(t);
     return speedKnown(ego) && ego.speed > 4;
 }
 
@@ -249,7 +273,8 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     has_picture = true;
 
     const Effort& effort = kEfforts[tier];
-    const EgoMotion ego = own.at(p.t);
+    if (eye) eye->offer(p, calibrator.pose(), known_height, step_by_step);
+    const EgoMotion ego = movement(p.t);
     auto s = std::make_shared<Seen>();
     s->t = p.t;
     s->ego = ego;
@@ -259,7 +284,14 @@ void Engine::Impl::analyse(const Picture& p, double entered, bool rests) {
     sight.setPose(calibrator.pose());
     s->view = sight.update(image, ego);
     s->lanes = finder.update(image, calibrator.pose(), ego);
-    calibrator.update(image, finder, s->lanes, ego, own);
+    if (eye) {
+        Heading h;
+        Calibrator::Direction d;
+        if (eye->heading(h)) d = {h.pitch, h.yaw}; else d.pitch = kInf;
+        calibrator.update(image, finder, s->lanes, ego, nothing, &d);
+    } else {
+        calibrator.update(image, finder, s->lanes, ego, own);
+    }
     s->pose = calibrator.pose();
 
     std::vector<Detection> detections;
@@ -364,6 +396,15 @@ void Engine::Impl::compose(Time t, LiveState& out) {
             out.ego.speed_sigma = kInf;
             out.ego.gps_ok = out.ego.slope_valid = false;
         }
+    }
+    std::shared_ptr<EyeMotion> seeing;
+    { const std::lock_guard<std::mutex> lock(eyes); seeing = shown_eye; }
+    if (seeing) {
+        EgoMotion seen = seeing->at(t);
+        // Where the car is only matters for the map of the trip.
+        seen.gps_ok = out.ego.gps_ok; seen.lat = out.ego.lat; seen.lon = out.ego.lon; seen.gps_accuracy = out.ego.gps_accuracy;
+        seen.altitude = out.ego.altitude; seen.heading = out.ego.heading;
+        out.ego = seen;
     }
     const std::shared_ptr<const Seen> s = latest();
     const float age = s ? static_cast<float>(std::clamp(t - s->t, -0.2, 1e6)) : kInf;
@@ -478,6 +519,7 @@ bool Engine::start(const EngineConfig& config) {
         e.signs.reset();
         e.limit = SpeedLimit();
         e.own.reset();
+        if (e.eye) e.eye->reset();
         e.recent.clear();
         e.has_picture = false;
         e.analysed = 0;
@@ -516,6 +558,24 @@ void Engine::setTier(int tier, int street) {
 
 void Engine::setSurroundings(bool on) {
     if (impl_->surroundings.exchange(on) && !on) impl_->scene.clear();
+}
+
+bool Engine::setCameraOnly(const std::string& road_model, int threads) {
+    Impl& e = *impl_;
+    const std::lock_guard<std::mutex> one(e.opening);
+    std::shared_ptr<EyeMotion> eye;
+    {
+        const std::lock_guard<std::mutex> lock(e.eyes);
+        if (road_model.empty() == !e.shown_eye) return true;
+    }
+    if (!road_model.empty()) {
+        eye = std::make_shared<EyeMotion>();
+        if (!eye->open(road_model, std::clamp(threads, 1, 8))) { logError("engine: no road network, the sensors stay"); return false; }
+    }
+    { const std::lock_guard<std::mutex> lock(e.wishes); e.wish_eye = eye; }
+    const std::lock_guard<std::mutex> lock(e.eyes);
+    e.shown_eye = std::move(eye);
+    return true;
 }
 
 CameraPose Engine::pose() const {

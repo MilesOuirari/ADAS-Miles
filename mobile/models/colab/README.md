@@ -79,7 +79,7 @@ The result is `result_night.zip`. The networks are candidates: they come into th
     python kaggle/go.py state --owner NAME
     python kaggle/go.py fetch --owner NAME --to FOLDER
 
-Both runs are private and have to stay so, because of the licences of the pictures. Not tried on Kaggle itself yet.
+Both runs are private and have to stay so, because of the licences of the pictures. First run there: 1 January 2027.
 
 ## Two weak processor cores and a fast card
 

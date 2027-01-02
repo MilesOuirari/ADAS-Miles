@@ -197,8 +197,14 @@ private fun BoxScope.Shade(wide: Boolean, top: Float, bottom: Float, side: Float
 @Composable
 private fun Status(ui: DriveUi, clock: String, s: DriveScale) = Row(Modifier.fillMaxWidth().heightIn(min = s.dp(34)), Arrangement.SpaceBetween, Alignment.CenterVertically) {
     Text(clock, style = Type.driveValue(s.text(24)), color = Miles.colors.ink, maxLines = 1)
-    if (ui.demo) Text(
-        stringResource(R.string.demo_tag), Modifier.clip(RoundedCornerShape(s.dp(8))).background(Miles.colors.accent).padding(horizontal = s.dp(12), vertical = s.dp(3)),
+    val tag = when {
+        ui.demo -> stringResource(R.string.demo_tag)
+        ui.cameraOnly && ui.gpsSpeed != null -> stringResource(R.string.camera_only_gps, ui.gpsSpeed)
+        ui.cameraOnly -> stringResource(R.string.camera_only)
+        else -> null
+    }
+    if (tag != null) Text(
+        tag, Modifier.clip(RoundedCornerShape(s.dp(8))).background(Miles.colors.accent).padding(horizontal = s.dp(12), vertical = s.dp(3)),
         style = Type.drive(s.text(21)), color = Miles.colors.onAccent, maxLines = 1,
     )
 }

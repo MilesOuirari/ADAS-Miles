@@ -61,6 +61,7 @@ internal class FakeEngine(private val steps: Steps) : LiveEngine {
     @Volatile var now = Reading(0.0)
     @Volatile var loads: (String) -> Boolean = { true }
     @Volatile var signsLoad = true
+    @Volatile var roadLoads = true
     @Volatile var pose: FloatArray? = null
     @Volatile var tier = -1
     @Volatile var street = -1
@@ -75,6 +76,7 @@ internal class FakeEngine(private val steps: Steps) : LiveEngine {
         return loads(nets.users) && (signsLoad || nets.signs.isEmpty())
     }
     override fun configure(car: CarProfile, settings: Settings) { calls += "configure:${settings.sensitivity}" }
+    override fun cameraOnly(road: String, threads: Int): Boolean { calls += "cameraOnly:$road"; return roadLoads || road.isEmpty() }
     override fun tier(tier: Int, street: Int) { this.tier = tier; this.street = street }
     override fun imu(nanos: Long, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float) = Unit
     override fun gps(nanos: Long, lat: Double, lon: Double, altitude: Float, speed: Float, heading: Float, accuracy: Float, speedAccuracy: Float) { calls += "gps" }

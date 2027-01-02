@@ -27,6 +27,7 @@ Checker Framework annotations (inside the libraries of Google) | checkerframewor
 JSR 305 annotations (inside the libraries of Google) | jcp.org/en/jsr/detail?id=305 | BSD 3-Clause License | JSR305 expert group
 apksig, Error Prone annotations, Guava, J2ObjC annotations, JsInterop annotations, JSR 250 annotations, SafeParcelable (inside the libraries of Google) | source.android.com, github.com/google | Apache License 2.0 | Google LLC, The Android Open Source Project, The Guava Authors
 A2D2, Audi Autonomous Driving Dataset (street pictures for training the networks for road, buildings, lights and directions; no picture is part of the app) | a2d2.audi | CC BY-ND 4.0 | Audi AG
+openpilot 0.11.0, road network (own speed from the camera, only used with "Camera only") | github.com/commaai/openpilot | MIT License | Comma.ai, Inc.
 comma10k (street pictures for training the network for the road; no picture is part of the app) | github.com/commaai/comma10k | MIT License | comma.ai
 comma2k19 (street pictures as backgrounds for training the sign reader; no picture is part of the app) | github.com/commaai/comma2k19 | MIT License | comma.ai
 Panoramax (street pictures as backgrounds and real French signs for training the sign reader; no picture is part of the app) | panoramax.xyz | Open Licence 2.0 (Etalab) | Panoramax and its contributors
@@ -1324,7 +1325,8 @@ of the public licenses.
 
 Creative Commons may be contacted at creativecommons.org.
 
-== MIT License (comma10k, comma2k19)
+== MIT License (openpilot, comma10k, comma2k19)
+Copyright (c) 2018, Comma.ai, Inc.
 Copyright (c) 2020, Comma.ai, Inc.
 Copyright (c) 2018 comma.ai
 

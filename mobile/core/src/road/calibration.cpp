@@ -118,6 +118,7 @@ struct Calibrator::Impl {
     Time       last = 0;
     bool       started = false;
     bool       gravity = false;
+    bool       level = false;                ///< Nothing measures roll: most holders are straight
     float      gravity_pitch = 0, gravity_roll = 0;
     Estimate   now;
     CameraPose pose;
@@ -142,7 +143,7 @@ Belief Calibrator::Impl::start() const {
     Belief b;
     b.add(PITCH, gravity ? gravity_pitch : 0.0, (gravity ? 2.5 : 6.0) * kDegree);
     b.add(YAW, 0, (trusted ? 20 : 5) * kDegree);           // Whoever turned the phone had a reason
-    b.add(ROLL, gravity ? gravity_roll : 0.0, (gravity ? 1.5 : 2.5) * kDegree);
+    b.add(ROLL, gravity ? gravity_roll : 0.0, (gravity || level ? 1.5 : 2.5) * kDegree);
     b.add(SIZE, std::log(kUsualHeight), kUnsureHeight);
     // Lanes differ in width between countries and roads, so this counts little. Only those of motorways are alike.
     const bool motorway = fast_widths.size() >= kLanes;
@@ -400,7 +401,7 @@ void Calibrator::restore(const CameraPose& saved) {
 }
 
 void Calibrator::update(const Image& image, const LaneFinder& finder, const LaneState& lanes,
-                        const EgoMotion& ego, const MotionFilter& motion) {
+                        const EgoMotion& ego, const MotionFilter& motion, const Direction* course) {
     Impl& m = *impl_;
     const float used = pose().height;                      // The finder has measured with this one
     const float dt = m.started ? static_cast<float>(image.t - m.last) : 0.0f;
@@ -418,6 +419,7 @@ void Calibrator::update(const Image& image, const LaneFinder& finder, const Lane
         m.take(turn);
     }
     if (ego.speed < kNearlyStanding) m.admitDoubt();
+    m.level = course != nullptr;
     const Intrinsics& cam = image.cam;
     const bool picture = cam.width > 32 && cam.height > 32 && cam.fx > 0 && cam.fy > 0 &&
                          image.gray.size() >= static_cast<size_t>(cam.width) * static_cast<size_t>(cam.height);
@@ -443,9 +445,16 @@ void Calibrator::update(const Image& image, const LaneFinder& finder, const Lane
     const bool  straight = pull < 0.6f && bend < 1e-3f, gentle = pull < 2 && bend < 2e-3f;
     bool useful = false;
 
-    // Vanishing point of the lane borders.
     float u, v, confidence;
-    if (gentle && ego.speed > 8 && image.t > m.turned + kStaleLines &&
+    if (course && gentle && ego.speed > 8 && std::isfinite(course->pitch) && std::isfinite(course->yaw)) {
+        m.pitch.push_back(course->pitch);
+        m.yaw.push_back(course->yaw);
+        if (m.claim.isOpen()) m.claim.sees(course->pitch, course->yaw);
+        m.side_pull = std::max(m.side_pull, pull);
+        useful = true;
+    }
+    // Vanishing point of the lane borders.
+    if (!course && gentle && ego.speed > 8 && image.t > m.turned + kStaleLines &&
         finder.vanishingPoint(u, v, confidence) && confidence > (straight ? 0.3f : 0.5f)) {
         float p, y;
         lanes::aimAt((u - cam.cx) / cam.fx, (v - cam.cy) / cam.fy, m.pose.roll, p, y);
@@ -463,7 +472,7 @@ void Calibrator::update(const Image& image, const LaneFinder& finder, const Lane
         useful = true;
     }
     // Drifting inside the lane turns the lane borders against the driving direction.
-    if (gentle && lanes.valid && (lanes.left.confidence > 0.5f || lanes.right.confidence > 0.5f)) {
+    if (!course && gentle && lanes.valid && (lanes.left.confidence > 0.5f || lanes.right.confidence > 0.5f)) {
         const float side = 0.5f * (lanes.left.c0 + lanes.right.c0);
         if (!m.side_known || std::fabs(side - m.side_last) > 0.15f + 0.03f * ahead) {
             m.side_known = true;

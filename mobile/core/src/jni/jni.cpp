@@ -178,6 +178,10 @@ JNI(void, engineSurroundings)(JNIEnv*, jobject, jlong h, jboolean on) {
     guard("engineSurroundings", 0, [&] { if (engine(h)) engine(h)->setSurroundings(on); return 0; });
 }
 
+JNI(jboolean, engineCameraOnly)(JNIEnv* env, jobject, jlong h, jstring road, jint threads) {
+    return guard("engineCameraOnly", jboolean{false}, [&]() -> jboolean { return engine(h) && engine(h)->setCameraOnly(text(env, road), threads); });
+}
+
 JNI(void, engineImu)(JNIEnv*, jobject, jlong h, jlong t, jfloat ax, jfloat ay, jfloat az, jfloat gx, jfloat gy, jfloat gz) {
     guard("engineImu", 0, [&] { if (engine(h)) engine(h)->imu(seconds(t), {ax, ay, az}, {gx, gy, gz}); return 0; });
 }

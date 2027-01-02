@@ -143,7 +143,7 @@ internal class DriveControl(
     private fun moment(m: Moment) {
         stateFlow.update {
             if (it.phase != DrivePhase.DRIVING && it.phase != DrivePhase.STARTING) it
-            else it.copy(reading = m.reading, trip = m.totals, energyNow = m.energyNow, problems = m.problems, restAfterS = m.restAfterS, waiting = m.waiting)
+            else it.copy(reading = m.reading, trip = m.totals, energyNow = m.energyNow, problems = m.problems, restAfterS = m.restAfterS, waiting = m.waiting, cameraOnly = m.cameraOnly, gpsSpeed = m.gpsSpeed)
         }
         comeback.alive()
         blind = if (m.reading?.sight == Sight.BLIND && !m.waiting) blind + 1 else 0

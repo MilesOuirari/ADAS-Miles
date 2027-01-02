@@ -208,9 +208,12 @@ internal fun boxOf(o: SeenRoadUser, size: Size): Rect? {
 
 /** Learning again after the holder was moved, and on request the numbers behind the picture. */
 @Composable
-internal fun CameraTools(r: Reading?, numbers: Boolean, onRecalibrate: () -> Unit, s: DriveScale, chips: PhoneChips? = null) {
-    val again = @Composable { DriveButton(Icons.camera, stringResource(R.string.camera_learn_again), onRecalibrate, s) }
-    if (!numbers || r == null) again() else Row(
+internal fun CameraTools(r: Reading?, numbers: Boolean, onRecalibrate: () -> Unit, s: DriveScale, chips: PhoneChips? = null, cameraOnly: Boolean = false, onCameraOnly: () -> Unit = {}) {
+    val buttons = @Composable {
+        DriveButton(Icons.view, stringResource(if (cameraOnly) R.string.camera_with_sensors else R.string.camera_only), onCameraOnly, s)
+        DriveButton(Icons.camera, stringResource(R.string.camera_learn_again), onRecalibrate, s)
+    }
+    if (!numbers || r == null) Row(horizontalArrangement = Arrangement.spacedBy(s.dp(8))) { buttons() } else Row(
         Modifier.clip(RoundedCornerShape(s.dp(18))).background(Miles.colors.panel.copy(alpha = 0.94f)).padding(start = s.dp(16)), Arrangement.spacedBy(s.dp(12)), Alignment.CenterVertically,
     ) {
         val f = format
@@ -221,6 +224,6 @@ internal fun CameraTools(r: Reading?, numbers: Boolean, onRecalibrate: () -> Uni
             Text(stringResource(R.string.diagnosis_pose, degrees(r.posePitch), degrees(r.poseYaw), degrees(r.poseRoll), f.number(r.poseHeight.toDouble(), 2)), style = style)
             if (chips != null) for (n in atWork(chips)) Text(networkLine(n, f), style = style)
         }
-        again()
+        Column(verticalArrangement = Arrangement.spacedBy(s.dp(8)), horizontalAlignment = Alignment.CenterHorizontally) { buttons() }
     }
 }

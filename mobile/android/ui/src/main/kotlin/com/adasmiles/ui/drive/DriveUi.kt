@@ -50,6 +50,10 @@ data class GapUi(val distance: Measure, val time: Measure?, val close: Boolean)
 data class DriveUi(
     val phase: DrivePhase = DrivePhase.IDLE,
     val demo: Boolean = false,
+    /** Own speed from the camera alone. */
+    val cameraOnly: Boolean = false,
+    /** To compare with it. */
+    val gpsSpeed: Int? = null,
     /** null = not known; the place stays empty. */
     val speed: Int? = null,
     /** Slow enough to look at the phone and to type. Unknown speed does not count as standing. */
@@ -82,6 +86,8 @@ class DriveUiMaker {
         return DriveUi(
             phase = state.phase,
             demo = state.phase == DrivePhase.DEMO || r?.demo == true,
+            cameraOnly = state.cameraOnly,
+            gpsSpeed = state.gpsSpeed?.takeIf { it.isFinite() && it >= 0 }?.let { format.speedNumber(it.toDouble()) },
             speed = speed?.let(format::speedNumber),
             standing = standing,
             sign = sign,

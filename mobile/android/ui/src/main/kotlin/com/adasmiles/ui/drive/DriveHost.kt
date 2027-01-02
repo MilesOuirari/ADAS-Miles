@@ -95,7 +95,7 @@ fun DriveHost(deps: UiDeps, night: Boolean, small: Boolean, destination: String?
                     ),
                     notice = if (refused == DriveViewModel.Refusal.NOT_WHILE_DRIVING) stringResource(R.string.drive_not_moving) else null,
                     onNoticeSeen = model::refusalSeen,
-                    extra = if (settings.view == ViewMode.CAMERA && !ui.demo) ({ s -> CameraTools(state.reading, settings.showDiagnostics, model::recalibrate, s, deps.chips) }) else null,
+                    extra = if (settings.view == ViewMode.CAMERA && !ui.demo) ({ s -> CameraTools(state.reading, settings.showDiagnostics, model::recalibrate, s, deps.chips, settings.cameraOnly, model::switchCameraOnly) }) else null,
                     picture = picture,
                 )
             }
